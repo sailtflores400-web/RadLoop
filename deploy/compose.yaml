@@ -1,0 +1,15 @@
+services:
+  pg:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: labowner
+      POSTGRES_PASSWORD: ${LAB_OWNER:?}
+      POSTGRES_DB: postgres
+    ports: ["127.0.0.1:${PG_LOCAL}:5432"]
+    volumes: ["pgdata:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD","pg_isready","-U","labowner","-d","postgres"]
+      interval: 1s
+      retries: 30
+volumes:
+  pgdata:

@@ -1,0 +1,44 @@
+[Git clone · frontend]
+ Test Files  12 passed (12)
+      Tests  33 passed (33)
+[browserfinal]
+Live OpenAPI matches snapshot: 11 RadLoop paths
+Chromium 158.0.8127.0
+E01 staff authenticated
+E03 session doctor
+E04 one open
+E05 assigned and signed
+E11 old owner 403, no write
+E02 otp login unbound
+E06 published on mobile
+E10 separate contexts
+E07 one ack
+E08 reload
+E09 cleared
+MULTI two plans, distinct quotes
+F_LIST filter, open, restore
+F_ADMIN admin isolated from clinical routes
+F_SWITCH doctor to manager in one tab
+E12 actual stopped API
+BROWSER OK
+[fresh.log]
+Lockfile is up to date, resolution step is skipped
+PASS 1  初始病例和预约顺序
+PASS 2  两次追加均不携带预约和任务快照
+PASS 3  原对象评价互换，仅正文改变
+PASS 4  相同预约，三种任务情况
+PASS 5  只改变任务来源可用性
+PASS mock only: 4 patient states, 5 staff cases, 2 opposite quotes, review and 4 job states
+Ran 10 tests in 1.531s
+OK
+Ran 8 tests in 0.009s
+OK
+PASS starter checks only. Application, browser, database and SGLang require separate tests.
+✓ built in 654ms
+accounts 8 departments=2 seeded
+{"status":"ready"} API + UI + session check OK
+Live OpenAPI matches snapshot: 11 RadLoop paths
+{"status":"ready"} API + UI + session check OK
+Live OpenAPI matches snapshot: 11 RadLoop paths
+server stopped
+CLEAN_OK

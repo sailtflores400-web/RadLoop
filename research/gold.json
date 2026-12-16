@@ -1,0 +1,82 @@
+{
+  "531": {
+    "pair": 1,
+    "contrast": "左右侧互换",
+    "label": "support"
+  },
+  "839": {
+    "pair": 1,
+    "contrast": "左右侧互换",
+    "label": "insufficient"
+  },
+  "286": {
+    "pair": 2,
+    "contrast": "仅有病史",
+    "label": "support"
+  },
+  "320": {
+    "pair": 2,
+    "contrast": "仅有病史",
+    "label": "insufficient"
+  },
+  "512": {
+    "pair": 3,
+    "contrast": "否定范围",
+    "label": "support"
+  },
+  "169": {
+    "pair": 3,
+    "contrast": "否定范围",
+    "label": "insufficient"
+  },
+  "136": {
+    "pair": 4,
+    "contrast": "将来与现在",
+    "label": "support"
+  },
+  "240": {
+    "pair": 4,
+    "contrast": "将来与现在",
+    "label": "insufficient"
+  },
+  "780": {
+    "pair": 5,
+    "contrast": "跨句指代",
+    "label": "support"
+  },
+  "290": {
+    "pair": 5,
+    "contrast": "跨句指代",
+    "label": "insufficient"
+  },
+  "826": {
+    "pair": 6,
+    "contrast": "插入修饰语",
+    "label": "support"
+  },
+  "590": {
+    "pair": 6,
+    "contrast": "插入修饰语",
+    "label": "insufficient"
+  },
+  "461": {
+    "pair": 7,
+    "contrast": "同一文档内更正",
+    "label": "support"
+  },
+  "808": {
+    "pair": 7,
+    "contrast": "同一文档内更正",
+    "label": "insufficient"
+  },
+  "861": {
+    "pair": 8,
+    "contrast": "缺少结论与否定结果",
+    "label": "support"
+  },
+  "299": {
+    "pair": 8,
+    "contrast": "缺少结论与否定结果",
+    "label": "insufficient"
+  }
+}

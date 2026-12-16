@@ -1,0 +1,348 @@
+.access-root {
+  min-height: 100dvh;
+  background: linear-gradient(150deg, #eaf2ff, #f3f7fc 50%, #e8f7f7);
+  display: flex;
+  flex-direction: column;
+  color: #172d4f;
+}
+.access-head,
+.access-row,
+.local-code,
+.agree,
+.match-card,
+.access-steps {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.access-head {
+  padding: 24px 4vw;
+}
+.access-flag {
+  font-size: 13px;
+  color: #4b6182;
+  border: 1px solid #d6e2f4;
+  border-radius: 6px;
+  padding: 4px 10px;
+  background: #ffffff90;
+}
+.access-shell {
+  width: min(990px, 94%);
+  margin: auto auto max(6vh, 36px);
+  flex: 1;
+  display: grid;
+  grid-template-columns: 1fr 460px;
+  align-items: center;
+  gap: 5%;
+  padding: 10px 0 28px;
+}
+.access-story {
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  padding: 0 12px 36px;
+}
+.access-story strong {
+  font-size: 30px;
+  letter-spacing: 1px;
+  color: #152f5d;
+}
+.access-story span {
+  font-size: 16px;
+  color: #476384;
+  line-height: 1.7;
+}
+.access-story svg {
+  width: min(330px, 90%);
+  margin-bottom: 16px;
+}
+.access-main {
+  text-align: center;
+  min-width: 0;
+}
+.access-form {
+  text-align: left;
+  padding: 34px 36px;
+  background: #fff;
+  border: 1px solid #dfe8f5;
+  border-radius: 20px;
+  box-shadow: 0 12px 42px #1845800d;
+}
+.access-form > .access-art {
+  display: none;
+}
+.access-form h1 {
+  font-size: 26px;
+  line-height: 1.4;
+}
+.access-sub {
+  font-size: 15px;
+  margin: 8px 0 24px;
+  color: #556783;
+}
+.access-form label,
+.access-row {
+  margin: 0 0 8px;
+  line-height: 24px;
+  font-size: 15px;
+  color: #243c61;
+}
+.access-row label,
+.agree label {
+  margin: 0;
+}
+.access-form .arco-input-inner-wrapper {
+  min-height: 46px;
+  padding: 0 12px;
+  background: #f7f9fd;
+  border: 1px solid #dae4f1;
+  border-radius: 9px;
+}
+.access-form .arco-input-inner-wrapper:focus-within {
+  border-color: var(--rl-brand);
+  background: white;
+}
+.access-form .arco-input {
+  font-size: 16px;
+  background: none;
+  min-width: 0;
+}
+.access-form .arco-input-group-wrapper + label,
+.access-form .arco-input-inner-wrapper + label {
+  margin-top: 18px;
+}
+.access-link,
+.access-bottom,
+.access-other {
+  color: #144fc9;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 24px;
+}
+.access-link:hover,
+.access-bottom:hover,
+.access-other:hover {
+  text-decoration: underline;
+}
+.access-form .arco-btn.access-submit {
+  height: 48px;
+  border-radius: 9px;
+  font-size: 16px;
+  margin-top: 24px;
+  font-weight: 500;
+}
+.access-submit svg {
+  margin-left: 10px;
+}
+.access-switch {
+  text-align: center;
+  margin-top: 18px;
+  font-size: 15px;
+  color: #536782;
+}
+.access-switch button {
+  font-size: 15px;
+  font-weight: 600;
+}
+.access-switch svg,
+.access-bottom svg,
+.access-hint svg {
+  vertical-align: -2px;
+}
+.access-hint {
+  font-size: 13px;
+  line-height: 21px;
+  margin: 18px auto 6px;
+  color: #526681;
+}
+.access-hint svg {
+  margin-right: 6px;
+}
+.access-bottom {
+  padding: 7px 12px;
+  color: #385986;
+}
+.code-line {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px;
+}
+.code-line .send {
+  padding: 0 13px;
+  background: #ecf3ff;
+  border-radius: 9px;
+  color: #134dc6;
+  font-weight: 500;
+  min-height: 46px;
+}
+.local-code,
+.match-card {
+  margin-top: 14px;
+  background: #eff5ff;
+  padding: 12px;
+  color: #244b89;
+  border-radius: 10px;
+}
+.local-code b {
+  letter-spacing: 1px;
+}
+.match-card {
+  justify-content: flex-start;
+  gap: 14px;
+  font-size: 18px;
+  padding: 20px;
+}
+.match-card svg {
+  font-size: 26px;
+  color: #1660f2;
+}
+.match-card p,
+.access-small {
+  font-size: 14px;
+  line-height: 1.7;
+  margin-top: 8px;
+  color: #526783;
+}
+.local-code button {
+  flex-shrink: 0;
+}
+.local-code span {
+  font-size: 13px;
+  line-height: 1.5;
+}
+.access-other {
+  margin: 16px auto 0;
+  display: block;
+}
+.access-error {
+  margin-top: 14px;
+  color: #ac2834;
+  line-height: 1.6;
+}
+.agree {
+  margin-top: 18px;
+  flex-wrap: wrap;
+}
+.agree .arco-checkbox {
+  padding: 0;
+  font-size: 14px;
+}
+.access-steps {
+  margin: 0 0 22px;
+  color: #5e708c;
+  gap: 8px;
+}
+.access-steps span {
+  font-size: 13px;
+  flex: 1;
+  white-space: nowrap;
+  border-top: 3px solid #e1e9f4;
+  padding-top: 7px;
+}
+.access-steps .active {
+  color: #154ec6;
+  border-color: var(--rl-brand);
+}
+.staff-examples {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 19px;
+}
+.staff-examples > div {
+  width: 100%;
+  font-size: 13px;
+  color: #546782;
+}
+.staff-examples button {
+  border: 1px solid #dce5f0;
+  border-radius: 7px;
+  padding: 7px 9px;
+  font-size: 14px;
+  text-align: left;
+  flex: 1;
+  min-width: 29%;
+}
+.staff-examples button span {
+  display: block;
+  font-size: 12px;
+  color: #576980;
+  margin-top: 4px;
+}
+.staff-examples button.active,
+.staff-examples button:hover {
+  border-color: #82afff;
+  background: #eef5ff;
+  color: #144fc9;
+}
+@media (max-width: 850px) {
+  .access-head {
+    padding: 16px 20px;
+  }
+  .access-story {
+    display: none;
+  }
+  .access-shell {
+    width: min(480px, 100%);
+    display: block;
+    margin: 3vh auto 0;
+    padding: 0 16px 18px;
+  }
+  .access-form {
+    position: relative;
+    padding: 26px 22px;
+    border-radius: 18px;
+  }
+  .access-form h1 {
+    font-size: 24px;
+  }
+  .access-root[data-screen="patient"] .access-form > .access-art {
+    display: block;
+    width: 112px;
+    margin: 0 auto 12px;
+  }
+  .access-root[data-screen="patient"] :is(h1, .access-sub) {
+    text-align: center;
+  }
+  .access-sub {
+    font-size: 14px;
+    margin-bottom: 20px;
+  }
+  .access-flag {
+    font-size: 12px;
+  }
+}
+@media (max-width: 360px) {
+  .access-shell {
+    padding-inline: 10px;
+    margin-top: 6px;
+  }
+  .access-form {
+    padding: 22px 15px;
+  }
+  .access-head {
+    padding: 12px 14px;
+  }
+  .code-line .send {
+    padding: 0 9px;
+    font-size: 13px;
+  }
+  .access-form .arco-input {
+    font-size: 14px;
+  }
+  .access-root[data-screen="patient"] .access-form > .access-art {
+    width: 84px;
+  }
+  .access-row .access-link,
+  .access-steps span,
+  .local-code,
+  .local-code button {
+    font-size: 12px;
+  }
+  .staff-examples button {
+    padding: 7px;
+  }
+}
