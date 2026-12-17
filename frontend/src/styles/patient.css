@@ -1,0 +1,206 @@
+.patient-shell {
+  max-width: 600px;
+  margin: auto;
+  min-height: 100dvh;
+  background: #f4f7f7;
+}
+.patient-top,
+.bottom-nav {
+  width: min(100%, 600px);
+  background: #fff;
+  z-index: 12;
+}
+.patient-top {
+  height: 62px;
+  padding: 0 18px;
+  position: sticky;
+  top: 0;
+  border-bottom: 1px solid #edf0f0;
+}
+.patient-top .brand {
+  font-size: 19px;
+  color: var(--deep);
+}
+.patient-top .brand img {
+  width: 33px;
+  height: 33px;
+}
+.patient-top .arco-icon {
+  font-size: 21px;
+  color: var(--muted);
+}
+.patient-top .row {
+  gap: 16px;
+}
+.patient-content {
+  padding: 16px 16px calc(96px + env(safe-area-inset-bottom));
+}
+.bottom-nav {
+  position: fixed;
+  bottom: 0;
+  display: flex;
+  border-top: 1px solid #e8eded;
+  padding-bottom: env(safe-area-inset-bottom);
+}
+.bottom-nav a {
+  flex: 1;
+  height: 64px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: 4px;
+  color: #737e8d;
+  font-size: 12px;
+}
+.bottom-nav a.selected {
+  color: var(--brand);
+  font-weight: 600;
+}
+.bottom-nav .arco-icon {
+  font-size: 22px;
+}
+.bottom-nav .arco-badge {
+  line-height: 1;
+}
+.patient-home {
+  gap: 14px;
+}
+.patient-shell .arco-card {
+  border-radius: 8px;
+}
+.patient-content .arco-btn-size-large {
+  height: 44px;
+}
+.next-card {
+  background: var(--brand);
+  border-radius: 10px;
+  position: relative;
+  padding: 19px 20px;
+  overflow: hidden;
+  color: white;
+}
+.next-card .row {
+  font-size: 14px;
+  color: #d5f8f1;
+  gap: 7px;
+}
+.next-card h2 {
+  font-size: 26px;
+  color: white;
+  margin: 6px 0 2px;
+  position: relative;
+  z-index: 1;
+  font-variant-numeric: tabular-nums;
+}
+.next-card p {
+  color: #d5f8f1;
+  font-size: 14px;
+}
+.next-card a {
+  background: white;
+  color: var(--brand);
+  font-weight: 500;
+  border-radius: 5px;
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+  margin-top: 17px;
+  padding: 8px 15px;
+}
+.next-card > svg {
+  position: absolute;
+  right: -8px;
+  bottom: -9px;
+  color: #ffffff20;
+  transform: rotate(-12deg);
+  pointer-events: none;
+}
+.patient-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.patient-actions a {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 15px 12px;
+  border-radius: 8px;
+  background: #fff;
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 500;
+}
+.patient-actions .metric-icon {
+  width: 36px;
+  height: 36px;
+  flex-shrink: 0;
+  font-size: 21px;
+}
+.patient-timeline {
+  padding: 6px 2px;
+}
+.patient-timeline .arco-timeline-item:last-child {
+  min-height: 0;
+  padding-bottom: 0;
+}
+.patient-timeline p {
+  font-size: 13px;
+  margin-top: 4px;
+}
+.patient-ops {
+  display: flex;
+  gap: 10px;
+}
+.switcher.arco-radio-group {
+  width: 100%;
+  display: flex;
+}
+.switcher .arco-radio-button {
+  flex: 1;
+  text-align: center;
+  height: 39px;
+  line-height: 38px;
+}
+.profile-links > a,
+.profile-links button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: none;
+  border: none;
+  width: 100%;
+  height: 46px;
+  padding: 0;
+  color: var(--ink);
+}
+.profile-links > * + * {
+  border-top: 1px solid var(--border);
+}
+.profile-links .arco-icon {
+  color: var(--soft);
+}
+@media (max-width: 395px) {
+  .patient-content {
+    padding: 14px 12px 90px;
+  }
+  .patient-actions a {
+    padding: 12px 10px;
+    gap: 8px;
+    font-size: 14px;
+  }
+  .patient-actions .metric-icon {
+    height: 33px;
+    width: 33px;
+  }
+  .patient-home {
+    gap: 12px;
+  }
+  .next-card {
+    padding: 17px;
+  }
+  .patient-top {
+    padding: 0 14px;
+  }
+}

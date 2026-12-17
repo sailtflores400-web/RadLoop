@@ -1,0 +1,198 @@
+.staff {
+  --side: 220px;
+  min-height: 100dvh;
+}
+.staff.collapsed {
+  --side: 62px;
+}
+.sidebar {
+  position: fixed;
+  inset: 0 auto 0 0;
+  width: var(--side);
+  display: flex;
+  flex-direction: column;
+  z-index: 20;
+  background: #fff;
+  border-right: 1px solid var(--border);
+  transition: width 0.18s;
+  overflow: hidden;
+}
+.side-logo {
+  height: 60px;
+  min-height: 60px;
+  display: flex;
+  align-items: center;
+  padding: 0 20px;
+  color: var(--deep);
+  border-bottom: 1px solid var(--border);
+}
+.collapsed .side-logo {
+  padding: 0 12px;
+}
+.side-bottom {
+  padding: 16px 22px;
+  border-top: 1px solid var(--border);
+  font-size: 12px;
+  color: #788490;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+.side-bottom .arco-icon {
+  font-size: 16px;
+  color: var(--brand);
+}
+.main-menu {
+  padding-top: 12px;
+  flex: 1;
+  overflow: auto;
+}
+.main-menu .arco-menu-item {
+  font-size: 14px;
+  color: var(--muted);
+  margin-bottom: 5px;
+  border-radius: 5px;
+  line-height: 44px;
+}
+.main-menu .arco-menu-item .arco-icon {
+  font-size: 18px;
+  margin-right: 13px;
+  color: inherit;
+}
+.main-menu .arco-menu-item.arco-menu-selected {
+  background: var(--light);
+  color: var(--brand);
+  font-weight: 600;
+}
+.main-menu.arco-menu-collapse {
+  width: 60px;
+}
+.main-menu.arco-menu-collapse .arco-menu-item .arco-icon {
+  margin: 0;
+}
+.side-drawer .arco-drawer-body {
+  padding: 0;
+  background: #fff;
+  display: flex;
+  flex-direction: column;
+}
+.topbar {
+  position: fixed;
+  left: var(--side);
+  top: 0;
+  right: 0;
+  height: 60px;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 24px 0 15px;
+  z-index: 18;
+  background: #fff;
+  transition: left 0.18s;
+}
+.toolbar-icon.arco-btn {
+  color: var(--muted);
+  font-size: 19px;
+  height: 36px;
+  width: 36px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+}
+.toolbar-icon .arco-badge {
+  line-height: 1;
+}
+.toolbar-right {
+  gap: 21px;
+}
+.toolbar-right > i {
+  height: 24px;
+  border-left: 1px solid var(--border);
+}
+.account-toggle {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: transparent;
+  padding: 0;
+  border: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+.who {
+  display: flex;
+  flex-direction: column;
+  align-items: start;
+  line-height: 1.45;
+  margin-right: 4px;
+}
+.who b {
+  font-size: 14px;
+  color: var(--ink);
+  font-weight: 500;
+}
+.who small {
+  font-size: 12px;
+  color: var(--soft);
+}
+.person.arco-avatar {
+  background: #d7eee9;
+  color: var(--brand);
+  font-weight: 600;
+}
+.staff-content {
+  margin-left: var(--side);
+  padding: 80px 22px 32px;
+  transition: margin 0.18s;
+  min-width: 0;
+}
+.fade {
+  animation: enter 0.16s ease-out;
+}
+@keyframes enter {
+  from {
+    opacity: 0.5;
+    transform: translateY(2px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@media (max-width: 939px) {
+  .staff,
+  .staff.collapsed {
+    --side: 0px;
+  }
+  .staff-content {
+    padding: 76px 14px 24px;
+  }
+  .topbar {
+    padding: 0 14px 0 8px;
+  }
+}
+@media (max-width: 620px) {
+  .who,
+  .account-toggle > .arco-icon,
+  .toolbar-right > i,
+  .topbar .arco-breadcrumb-item:first-child,
+  .topbar .arco-breadcrumb-item-separator {
+    display: none;
+  }
+  .toolbar-right {
+    gap: 12px;
+  }
+  .staff-content {
+    padding: 72px 10px 22px;
+  }
+  .side-logo {
+    padding-left: 15px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fade {
+    animation: none;
+  }
+}

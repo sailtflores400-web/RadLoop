@@ -1,24 +1,26 @@
-name: RadLoop starter
+name: RadLoop frontend
 on:
   push:
     branches: [main]
   pull_request:
+    branches: [main]
 permissions:
   contents: read
 jobs:
   starter:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
         with:
-          python-version: '3.11'
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - run: bash scripts/check-team.sh
-      - run: npx --yes pnpm@8.15.9 install --frozen-lockfile
-        working-directory: frontend
-      - run: npx --yes pnpm@8.15.9 test
-        working-directory: frontend
-      - run: bash scripts/radloop.sh build
+      - run: npm ci
+      - run: npm run check
+      - run: npm run build
+      - run: npm run test:contract

@@ -1,0 +1,681 @@
+import { it, expect, describe } from 'vitest'
+import { transaction } from '../../src/mocks/repositories/store'
+import { ok, send, setup, login } from './client'
+import type { CaseInput } from '../../src/contracts/clinical'
+setup()
+const original: CaseInput = {
+  patientId: 'patient0',
+  exam: '胸部 CT',
+  examDate: '2026-04-10',
+  department: '放射科',
+  reportIds: ['reportR1', 'reportM1'],
+  reportVersionIds: ['reportR1v1', 'reportM1v1'],
+  fileIds: [],
+  content: '原始记录',
+  opinion: '需对比右肺上叶',
+  targetId: 'target0',
+  targetLabel: '右肺上叶结节',
+  period: { precision: 'MONTH', month: '2026-09' },
+  requirements: '按会诊意见复查',
+}
+async function scan(doctor: string, patientId?: string) {
+  const j = await ok('createJob', doctor, patientId ? { scope: 'PATIENT', patientId } : { scope: 'ALL' })
+  const state = await ok('job', doctor, {}, j.jobId)
+  expect(state.status).toBe('QUEUED')
+  await transaction((db) => {
+    db.jobs.find((x) => x.id === j.jobId)!.createdAt = new Date(Date.now() - 1000).toISOString()
+  })
+  expect((await ok('job', doctor, {}, j.jobId)).status).toBe('RUNNING')
+  await transaction((db) => {
+    db.jobs.find((x) => x.id === j.jobId)!.createdAt = new Date(Date.now() - 3000).toISOString()
+  })
+  return ok('job', doctor, {}, j.jobId)
+}
+describe('业务一致性与人工闭环', () => {
+  it('病例单更正后新回执独立，患者无法查看撤回和历史发布', async () => {
+    const d = await login('chen'),
+      p = await login('13800000001')
+    const draft = await ok('createCase', d, original)
+    expect((await send('case', p, {}, draft.id)).status).toBe(403)
+    const publication = await ok('publish', d, { expectedVersion: draft.version }, draft.id)
+    const detail = await ok('case', p, {}, draft.id)
+    expect(detail.taskStatus).toBeNull()
+    const first = await ok(
+      'acknowledge',
+      p,
+      { expectedVersion: publication.version, publicationId: detail.publication!.id },
+      draft.id,
+    )
+    const second = await ok(
+      'correct',
+      d,
+      { ...original, reason: '更正', content: '更正后内容', expectedVersion: first.version },
+      draft.id,
+    )
+    const history = await ok('versions', d, {}, draft.id)
+    expect(history.map((v) => v.receipt?.status)).toEqual(['PENDING', 'ACKNOWLEDGED'])
+    expect(history.map((v) => v.content)).toEqual(['更正后内容', '原始记录'])
+    expect((await send('versions', p, {}, draft.id)).status).toBe(403)
+    expect(
+      (
+        await send(
+          'acknowledge',
+          p,
+          { expectedVersion: second.version, publicationId: detail.publication!.id },
+          draft.id,
+        )
+      ).status,
+    ).toBe(409)
+    await ok('withdraw', d, { reason: '重新审核', expectedVersion: second.version }, draft.id)
+    expect((await send('case', p, {}, draft.id)).status).toBe(403)
+  })
+  it('相同核查重复执行不产生重复事项，覆盖不足仅提示数据缺失，证据逐字定位', async () => {
+    const d = await login('chen')
+    expect((await scan(d)).status).toBe('PARTIAL_FAILED')
+    const initial = await ok('findings', d, { pageSize: 200 })
+    await scan(d)
+    const findings = await ok('findings', d, { pageSize: 200 })
+    expect(findings.total).toBe(initial.total)
+    for (const f of findings.items) {
+      const detail = await ok('finding', d, {}, f.id)
+      for (const ref of detail.evidence) {
+        const doc = detail.reports.find(
+          (d) => d.id === ref.documentId && d.current.id === ref.documentVersionId,
+        )!
+        expect(doc.current.content.slice(ref.start, ref.end)).toBe(ref.quote)
+        expect(ref.patientId).toBe(f.patientId)
+      }
+      if (['patient7', 'patient8'].includes(f.patientId)) expect(f.kind).toBe('DATA_GAP')
+    }
+    expect(findings.items.some((f) => !f.roundId && f.kind === 'MISSING')).toBe(true)
+    expect(findings.items.filter((f) => f.patientId === 'patient0' && f.kind === 'MISSING')).toHaveLength(1)
+    const r = await ok('round', d, {}, 'round0')
+    expect(r.plan.period).toEqual({ precision: 'MONTH', month: '2026-09' })
+    expect(r.task).toBeNull()
+  })
+  it('登记复用预约，两个医生命令不能重复登记', async () => {
+    const d = await login('chen'),
+      r = await ok('round', d, {}, 'round2')
+    const b = { roundId: r.id, planId: r.plan.id, expectedVersion: r.version, comment: '已核对' }
+    const res = await Promise.all([send('register', d, b), send('register', d, b)])
+    expect(res.map((x) => x.status).sort()).toEqual([200, 409])
+    const after = await ok('round', d, {}, r.id)
+    expect(after.task?.appointmentId).toBe(r.appointments[0].id)
+    expect(after.appointments).toHaveLength(1)
+  })
+  it('AI 关闭后从手工计划、任务、材料审核到正式完成均独立可用', async () => {
+    const admin = await login('admin'),
+      d = await login('chen'),
+      p = await login('13800000001'),
+      n = await login('li')
+    const { id: _, createdAt: _a, updatedAt: _b, version, ...s } = await ok('settings', admin)
+    await ok('updateSettings', admin, { ...s, aiEnabled: false, expectedVersion: version })
+    expect((await send('createJob', d, { scope: 'ALL' })).code).toBe('AI_DISABLED')
+    const r = await ok('createPlan', d, {
+      plan: {
+        patientId: 'patient0',
+        targetId: null,
+        targetLabel: '右肺上叶结节',
+        exam: '胸部 CT',
+        period: { precision: 'MONTH', month: '2026-09' },
+        requirements: '独立病灶，人工核对序列',
+        sourceVersionId: null,
+        caseId: null,
+      },
+    })
+    const v = await ok('round', d, {}, r.id)
+    expect(v.targetId).not.toBe('target0')
+    const task = await ok('register', d, {
+      roundId: r.id,
+      expectedVersion: r.version,
+      planId: v.plan.id,
+      comment: '人工登记',
+    })
+    const a = await ok('assign', d, { nurseId: 'li', expectedVersion: task.version }, task.id)
+    const accepted = await ok('accept', n, { expectedVersion: a.version }, task.id)
+    const file = await ok('upload', p, {
+      file: new File(['检查报告'], 'report.txt', { type: 'text/plain' }),
+    })
+    const report = await ok('submitReport', p, {
+      taskId: task.id,
+      expectedVersion: accepted.version,
+      fileIds: [file.id],
+      examDate: '2026-09-12',
+      hospital: '市中心医院',
+      content: '右肺上叶结节形态稳定。',
+      supplementsVersionId: null,
+    })
+    await ok(
+      'verify',
+      n,
+      { expectedVersion: report.version, matches: true, comment: '核对材料' },
+      report.id,
+    )
+    const rv = await ok('report', d, {}, report.id),
+      t = await ok('task', n, {}, task.id)
+    await ok(
+      'submitReview',
+      n,
+      { expectedVersion: t.version, reportVersionIds: [rv.current.id], comment: '申请审核' },
+      task.id,
+    )
+    const pending = await ok('round', d, {}, r.id)
+    const body = {
+      expectedVersion: pending.version,
+      evidenceIds: [rv.current.id],
+      decision: 'CONFIRM_COMPLETE' as const,
+      comment: '依据序列 4 人工对比，评价稳定',
+    }
+    expect((await send('complete', d, body, r.id)).code).toBe('TARGET_NOT_VERIFIED')
+    expect((await send('complete', n, body, r.id)).status).toBe(403)
+    const reviewed = await ok(
+      'confirmTarget',
+      d,
+      { expectedVersion: pending.version, evidenceIds: body.evidenceIds, comment: body.comment },
+      r.id,
+    )
+    await ok('complete', d, { ...body, expectedVersion: reviewed.version }, r.id)
+    const result = await ok('round', p, {}, r.id)
+    expect(result.task?.status).toBe('COMPLETED')
+    expect(result.result).toBe(body.comment)
+    expect(result.reviews).toHaveLength(0)
+    expect((await send('download', admin, {}, file.id)).status).toBe(403)
+  })
+  it('旧版本证据和过时的审核决定不能完成本轮', async () => {
+    const d = await login('chen')
+    const r = await ok('round', d, {}, 'round12')
+    const old = r.reports.find((x) => x.kind === 'RECHECK')!
+    const f = (await ok('findings', d, { roundId: r.id })).items[0]
+    expect(f.kind).toBe('INSUFFICIENT')
+    const body = {
+      decision: 'CONFIRM_COMPLETE',
+      comment: '复查审核',
+      evidenceIds: [old.current.id],
+      expectedVersion: r.version,
+    }
+    expect((await send('complete', d, body, r.id)).code).toBe('TARGET_NOT_VERIFIED')
+    await ok(
+      'correctReport',
+      d,
+      {
+        expectedVersion: old.version,
+        reason: '补充评价',
+        content: '原目标已核实',
+        targetIds: [r.targetId],
+      },
+      old.id,
+    )
+    expect((await ok('finding', d, {}, f.id)).status).toBe('STALE')
+    expect((await send('complete', d, body, r.id)).code).toBe('VERSION_CONFLICT')
+    const next = await ok('round', d, {}, r.id)
+    expect(next.status).toBe('OPEN')
+    expect(next.task?.status).toBe('IN_PROGRESS')
+    expect(await ok('documentVersions', d, {}, old.id)).toHaveLength(2)
+  })
+  it('导入独立报告，失败行可重试且成功记录不重复', async () => {
+    const d = await login('chen'),
+      admin = await login('admin')
+    const b = await ok('import', admin, {
+      source: 'REPORT',
+      fileName: 'test.csv',
+      rows: [
+        {
+          number: 'RL-10001',
+          exam: '胸部 CT',
+          code: 'T1',
+          date: '2026-01-01',
+          content: '建议 2026 年 7 月复查',
+        },
+        { number: 'bad' },
+      ],
+    })
+    const item = (await ok('imports', admin)).items[0]
+    expect(item.status).toBe('PARTIAL_FAILED')
+    await ok('retryImport', admin, { expectedVersion: b.version }, b.id)
+    const docs = await ok('documents', d, { keyword: 'T1' })
+    expect(docs.items.filter((x) => x.code === 'T1')).toHaveLength(1)
+    await scan(d, 'patient0')
+    expect(
+      (await ok('findings', d, { patientId: 'patient0', kind: 'MISSING' })).items.some(
+        (f) => f.roundId === null,
+      ),
+    ).toBe(true)
+  })
+})
+
+describe('版本引用与跨对象审核', () => {
+  it('草稿引用旧报告时禁止发布，未发布的报告更正不能被患者读取', async () => {
+    const d = await login('chen'),
+      p = await login('13800000001')
+    const draft = await ok('createCase', d, original)
+    const published = await ok('publishForm', d, { draft: original })
+    const initial = await ok('report', p, {}, 'reportR1')
+    const changed = await ok(
+      'correctReport',
+      d,
+      { expectedVersion: initial.version, content: '院内修订记录', targetIds: [], reason: '更正原文' },
+      initial.id,
+    )
+    expect(changed.version).toBeGreaterThan(initial.version)
+    expect((await send('report', p, {}, initial.id)).status).toBe(403)
+    expect((await ok('case', p, {}, published.id)).current.reportVersionIds).toContain(
+      initial.currentVersionId,
+    )
+    expect((await send('publish', d, { expectedVersion: draft.version }, draft.id)).code).toBe(
+      'REPORT_CHANGED',
+    )
+    expect((await ok('case', d, {}, draft.id)).status).toBe('DRAFT')
+    const after = await ok('report', d, {}, initial.id)
+    await ok(
+      'correct',
+      d,
+      {
+        ...original,
+        expectedVersion: published.version,
+        reason: '确认新版本',
+        content: after.current.content,
+        reportVersionIds: [after.current.id, 'reportM1v1'],
+      },
+      published.id,
+    )
+    expect((await ok('report', p, {}, initial.id)).current.content).toBe('院内修订记录')
+  })
+  it('一份报告提供两个目标的证据，更正会暂停两轮原结论并要求重新签收', async () => {
+    const d = await login('chen'),
+      n = await login('li')
+    const first = await ok('round', d, {}, 'round18')
+    const source = first.reports.find((x) => x.kind === 'RECHECK')!
+    const second = await ok('createPlan', d, {
+      plan: {
+        patientId: first.patientId,
+        targetId: null,
+        targetLabel: '同次检查的另一目标',
+        exam: first.plan.exam,
+        period: first.plan.period,
+        requirements: '比对不同图像层面',
+        caseId: null,
+        sourceVersionId: null,
+      },
+    })
+    const r = await ok('round', d, {}, second.id)
+    const task = await ok('register', d, {
+      roundId: r.id,
+      expectedVersion: r.version,
+      planId: r.plan.id,
+      comment: '登记第二目标',
+    })
+    const a = await ok('assign', d, { nurseId: 'li', expectedVersion: task.version }, task.id)
+    await ok('accept', n, { expectedVersion: a.version }, task.id)
+    const before = await ok('round', d, {}, r.id)
+    const ref = {
+      expectedVersion: before.version,
+      reportVersionId: source.currentVersionId,
+      comment: '原报告序列 3 图像分别覆盖两项目标',
+    }
+    expect((await send('linkEvidence', n, ref, r.id)).status).toBe(403)
+    expect((await send('linkEvidence', d, { ...ref, reportVersionId: 'reportF12v1' }, r.id)).status).toBe(
+      422,
+    )
+    await ok('linkEvidence', d, ref, r.id)
+    const linked = await ok('round', n, {}, r.id)
+    expect(linked.reports[0].shared).toBe(true)
+    expect(linked.reports[0].currentVersionId).toEqual(source.currentVersionId)
+    await ok(
+      'submitReview',
+      n,
+      {
+        expectedVersion: linked.task!.version,
+        reportVersionIds: [source.currentVersionId],
+        comment: '材料已核对',
+      },
+      task.id,
+    )
+    const submitted = await ok('round', d, {}, r.id)
+    const result = await ok(
+      'complete',
+      d,
+      {
+        expectedVersion: submitted.version,
+        decision: 'CONFIRM_COMPLETE',
+        evidenceIds: [source.currentVersionId],
+        comment: '第二目标稳定',
+      },
+      r.id,
+    )
+    expect((await ok('round', d, {}, first.id)).result).toBe(first.result)
+    await ok(
+      'correctReport',
+      d,
+      { expectedVersion: source.version, content: '更正复查评价', reason: '补充说明', targetIds: [] },
+      source.id,
+    )
+    for (const id of [first.id, result.id]) {
+      const updated = await ok('round', d, {}, id)
+      expect(updated.status).toBe('OPEN')
+      expect(updated.result).toBe('')
+      expect(updated.resultUnderReview).toBe(true)
+      expect(updated.task?.ownerId).toBeNull()
+      expect(updated.task?.status).toBe('PENDING_ACCEPTANCE')
+      expect(updated.reviews.some((x) => x.decision === 'CONFIRM_COMPLETE')).toBe(true)
+      expect(updated.reports.every((x) => x.currentVersionId !== source.currentVersionId)).toBe(true)
+    }
+    const stale = await ok('round', d, {}, r.id)
+    await ok('accept', n, { expectedVersion: stale.task!.version }, task.id)
+    const active = await ok('task', n, {}, task.id)
+    expect(
+      (
+        await send(
+          'submitReview',
+          n,
+          {
+            expectedVersion: active.version,
+            reportVersionIds: [source.currentVersionId],
+            comment: '过期证据',
+          },
+          task.id,
+        )
+      ).code,
+    ).toBe('INVALID_EVIDENCE')
+  })
+})
+
+describe('核查任务与人工处置衔接', () => {
+  it('从独立签发文档补建有效计划，再扫描去重并完成登记', async () => {
+    const d = await login('chen')
+    const f = (await ok('findings', d, { patientId: 'patient14', kind: 'MISSING' })).items[0]
+    const initial = await ok('finding', d, {}, f.id)
+    expect(initial.round).toBeNull()
+    const plan = await ok('createPlan', d, {
+      findingId: f.id,
+      expectedVersion: f.version,
+      plan: {
+        patientId: f.patientId,
+        targetId: f.targetId,
+        targetLabel: '独立目标',
+        caseId: null,
+        exam: initial.reports[0].exam,
+        period: { precision: 'MONTH', month: '2027-02' },
+        requirements: '原始报告与图像人工核实',
+        sourceVersionId: f.versionIds[0],
+      },
+    })
+    await scan(d, f.patientId)
+    const findings = await ok('findings', d, {
+      patientId: f.patientId,
+      kind: 'MISSING',
+      status: 'PENDING_REVIEW',
+    })
+    expect(findings.total).toBe(1)
+    const attached = await ok('finding', d, {}, f.id)
+    expect(attached.round?.id).toBe(plan.id)
+    expect(attached.evidence[0].roundId).toBe(plan.id)
+    expect(attached.summary).toContain('2027 年 2 月')
+    await ok('register', d, {
+      roundId: plan.id,
+      planId: attached.round!.plan.id,
+      expectedVersion: plan.version,
+      findingId: f.id,
+      findingVersion: attached.version,
+      comment: '已人工确认',
+    })
+    expect((await ok('finding', d, {}, f.id)).status).toBe('RESOLVED')
+  })
+  it('推理重试复用输入版本，运行中更正文档不会按旧快照生成结论', async () => {
+    const d = await login('chen'),
+      admin = await login('admin')
+    const failed = (await ok('jobs', admin, { status: 'FAILED' })).items[0]
+    const retry = await ok('retryJob', admin, { expectedVersion: failed.version }, failed.id)
+    const state = await ok('job', d, {}, retry.jobId)
+    expect(state.retryOf).toBe(failed.id)
+    expect(state.versionIds.length).toBe(failed.documentCount)
+    expect((await send('retryJob', admin, { expectedVersion: failed.version }, failed.id)).status).toBe(409)
+    const report = await ok('report', d, {}, 'reportR1')
+    await ok(
+      'correctReport',
+      d,
+      {
+        expectedVersion: report.version,
+        reason: '版本已变更',
+        content: '新原文，建议 10 月复查',
+        targetIds: [],
+      },
+      report.id,
+    )
+    await transaction((db) => {
+      db.jobs.find((x) => x.id === state.id)!.createdAt = new Date(Date.now() - 3000).toISOString()
+    })
+    const stale = await ok('job', d, {}, state.id)
+    expect(stale.status).toBe('PARTIAL_FAILED')
+    expect(stale.errors.join('')).toContain('报告版本已更正')
+    const results = await ok('findings', d, { patientId: 'patient0' })
+    expect(results.items).toHaveLength(0)
+    expect(stale.errors.join('')).toContain('同轮次证据已变化')
+    const refreshed = await scan(d, 'patient0')
+    expect(refreshed.status).toBe('SUCCEEDED')
+    const findings = await ok('findings', d, { patientId: 'patient0' })
+    expect(findings.items.length).toBeGreaterThan(0)
+    expect(findings.items.some((f) => f.versionIds.includes(report.currentVersionId))).toBe(false)
+  })
+  it('核查期间收到新的复查报告时停止该轮核查，再次发起后才评价新材料', async () => {
+    const d = await login('chen')
+    const n = await login('li')
+    const task = await ok('task', n, {}, 'task6')
+    const file = await ok('upload', n, {
+      file: new File(['示例报告'], 'recheck.txt', { type: 'text/plain' }),
+    })
+    const { jobId } = await ok('createJob', d, { scope: 'PATIENT', patientId: task.patientId })
+    const submitted = await ok('submitReport', n, {
+      expectedVersion: task.version,
+      taskId: task.id,
+      hospital: '市中心检查科',
+      fileIds: [file.id],
+      content: '本次仅评价左肺下叶，未评价原随访对象。',
+      examDate: '2026-12-17',
+      supplementsVersionId: null,
+    })
+    const report = await ok('report', d, {}, submitted.id)
+    await transaction((db) => {
+      db.jobs.find((j) => j.id === jobId)!.createdAt = new Date(Date.now() - 3000).toISOString()
+    })
+    const partial = await ok('job', d, {}, jobId)
+    expect(partial.versionIds).not.toContain(report.currentVersionId)
+    expect(partial.status).toBe('PARTIAL_FAILED')
+    expect(partial.errors.join('')).toContain('同轮次证据已变化')
+    const q = { patientId: task.patientId, kind: 'INSUFFICIENT' as const }
+    expect((await ok('findings', d, q)).total).toBe(0)
+    const fresh = await scan(d, task.patientId)
+    expect(fresh.status).toBe('SUCCEEDED')
+    const items = (await ok('findings', d, q)).items
+    expect(items).toHaveLength(1)
+    expect(items[0].jobId).toBe(fresh.id)
+    expect(items[0].versionIds).toContain(report.currentVersionId)
+  })
+  it('关闭 AI 取消在途任务，未产生医疗计划或审核结论', async () => {
+    const admin = await login('admin'),
+      d = await login('chen')
+    const j = await ok('createJob', d, { scope: 'PATIENT', patientId: 'patient0' })
+    const { id: _, createdAt: _a, updatedAt: _b, version, ...settings } = await ok('settings', admin)
+    await ok('updateSettings', admin, { ...settings, aiEnabled: false, expectedVersion: version })
+    expect((await ok('job', d, {}, j.jobId)).status).toBe('CANCELLED')
+    expect((await ok('findings', d, { patientId: 'patient0' })).total).toEqual(0)
+    expect((await ok('round', d, {}, 'round0')).task).toBeNull()
+  })
+  it('会诊讨论保留候选时间与原有效计划，正式调整重新判定改期审批范围', async () => {
+    const d = await login('chen'),
+      n = await login('li'),
+      p = await login('13800000001')
+    const f = (await ok('findings', d, { patientId: 'patient11', kind: 'PLAN_CHANGE' })).items[0]
+    const detail = await ok('finding', d, {}, f.id)
+    expect(detail.changes[0].confirmed).toBe(false)
+    expect(detail.round?.plan.period.precision).toBe('RANGE')
+    const r = await ok('round', d, {}, 'round0')
+    const t = await ok('register', d, {
+      roundId: r.id,
+      planId: r.plan.id,
+      expectedVersion: r.version,
+      comment: '人工核实',
+    })
+    const a = await ok('assign', d, { nurseId: 'li', expectedVersion: t.version }, t.id)
+    const accepted = await ok('accept', n, { expectedVersion: a.version }, t.id)
+    const booking = await ok('book', n, {
+      taskId: t.id,
+      expectedVersion: accepted.version,
+      hospital: '市中心医院',
+      date: '2026-09-05',
+      slot: '上午',
+    })
+    const req = await ok('reschedule', p, {
+      appointmentId: booking.id,
+      expectedVersion: booking.version,
+      desiredDate: '2026-09-28',
+      reason: '调整',
+      notes: '',
+    })
+    expect((await ok('changes', n)).items[0].needsDoctor).toBe(false)
+    const before = await ok('round', d, {}, r.id)
+    await ok(
+      'amendPlan',
+      d,
+      {
+        expectedVersion: before.version,
+        period: { precision: 'RANGE', start: '2026-09-01', end: '2026-09-21' },
+        requirements: '按会诊要求调整',
+        comment: '核实范围',
+        sourceVersionId: null,
+      },
+      before.id,
+    )
+    const change = (await ok('changes', n)).items[0]
+    expect(change.needsDoctor).toBe(true)
+    expect(
+      (await send('approve', n, { expectedVersion: req.version, comment: '同意' }, req.id)).status,
+    ).toBe(409)
+    const coordinated = await ok(
+      'coordinate',
+      n,
+      { expectedVersion: change.version, comment: '请审批' },
+      req.id,
+    )
+    await ok('reject', d, { expectedVersion: coordinated.version, comment: '保留原预约' }, req.id)
+    const result = await ok('round', p, {}, r.id)
+    expect(result.appointments[0].date).toBe('2026-09-05')
+    expect(result.changes[0].status).toBe('REJECTED')
+  })
+  it('更正操作中途校验失败时，原发布记录和回执均回滚', async () => {
+    const d = await login('chen'),
+      p = await login('13800000001')
+    const pub = await ok('publishForm', d, { draft: original })
+    const saved = await ok('case', p, {}, pub.id)
+    const invalid = { ...original, expectedVersion: pub.version, reason: '错误关联', targetId: 'target1' }
+    expect((await send('correct', d, invalid, pub.id)).status).toBe(422)
+    expect(await ok('case', p, {}, pub.id)).toEqual(saved)
+    expect(await ok('versions', d, {}, pub.id)).toHaveLength(1)
+  })
+})
+
+it('文件移除仅对本人暂存文件生效，已引用的历史附件始终保留', async () => {
+  const d = await login('chen'),
+    p = await login('13800000001')
+  const file = new File(['仅供虚构演示'], '演示.txt', { type: 'text/plain' })
+  const f = await ok('upload', d, { file })
+  expect((await send('discardFile', p, { expectedVersion: f.version }, f.id)).status).toBe(403)
+  expect((await send('download', p, {}, f.id)).status).toBe(403)
+  await ok('discardFile', d, { expectedVersion: f.version }, f.id)
+  expect((await send('download', d, {}, f.id)).status).toBe(404)
+  const attached = await ok('upload', d, { file })
+  const sheet = await ok('publishForm', d, { draft: { ...original, fileIds: [attached.id] } })
+  const bytes = await ok('download', p, {}, attached.id)
+  expect(Buffer.from(bytes.base64, 'base64').toString()).toBe('仅供虚构演示')
+  expect(await transaction((db) => Object.keys(db.fileData).length, false)).toBe(0)
+  await ok('withdraw', d, { reason: '审核撤回', expectedVersion: sheet.version }, sheet.id)
+  expect((await send('download', p, {}, attached.id)).status).toBe(403)
+  expect((await send('discardFile', d, { expectedVersion: attached.version }, attached.id)).code).toBe(
+    'FILE_REFERENCED',
+  )
+})
+
+it('补证应回应所指定版本，患者无需获得尚未发布的报告原件', async () => {
+  const d = await login('chen'),
+    n = await login('li'),
+    p = await login('13800000001')
+  const r = await ok('round', d, {}, 'round0')
+  const task = await ok('register', d, {
+    roundId: r.id,
+    expectedVersion: r.version,
+    planId: r.plan.id,
+    comment: '核对登记',
+  })
+  const a = await ok('assign', d, { nurseId: 'li', expectedVersion: task.version }, task.id)
+  const accepted = await ok('accept', n, { expectedVersion: a.version }, task.id)
+  const file = await ok('upload', n, { file: new File(['未发布报告'], 'r2.txt', { type: 'text/plain' }) })
+  const submitted = await ok('submitReport', n, {
+    expectedVersion: accepted.version,
+    taskId: task.id,
+    hospital: '检查中心',
+    fileIds: [file.id],
+    content: '未评价原对象',
+    examDate: '2026-09-12',
+    supplementsVersionId: null,
+  })
+  const report = await ok('report', n, {}, submitted.id)
+  await ok('returnReport', n, { expectedVersion: report.version, reason: '请补充医师签章' }, report.id)
+  const visible = await ok('round', p, {}, r.id)
+  expect(visible.reports).toHaveLength(0)
+  expect(visible.requests[0].reportVersionId).toBe(report.currentVersionId)
+  expect((await send('download', p, {}, file.id)).status).toBe(403)
+  const material = await ok('upload', p, { file: new File(['补充材料'], 's1.txt', { type: 'text/plain' }) })
+  const body = {
+    taskId: task.id,
+    expectedVersion: visible.task!.version,
+    examDate: '2026-09-13',
+    hospital: '检查中心',
+    content: '已签章',
+    fileIds: [material.id],
+    supplementsVersionId: report.currentVersionId,
+  }
+  expect((await send('submitReport', p, { ...body, supplementsVersionId: null })).status).toBe(422)
+  expect((await send('submitReport', p, { ...body, signedAt: '2026-09-12T14:00:00Z' })).status).toBe(422)
+  const issued = '2026-09-12T16:30:00Z'
+  const added = await ok('submitReport', p, { ...body, signedAt: issued })
+  const update = await ok('round', p, {}, r.id)
+  expect(update.requests[0].status).toBe('SUBMITTED')
+  expect(update.reports.map((x) => x.id)).toEqual([added.id])
+  expect(update.reports[0].current.signedAt).toBe(issued)
+  expect(update.reports[0].supplementsVersionId).toBe(report.currentVersionId)
+})
+
+it('否定随访和仅描述既往复查不判漏登，未确认会诊不会改变正式计划', async () => {
+  const a = await login('admin'),
+    d = await login('chen')
+  const base = { number: 'RL-10001', exam: '胸部 CT', date: '2026-04-10' }
+  await ok('import', a, {
+    source: 'REPORT',
+    fileName: '独立报告.csv',
+    rows: [
+      { ...base, code: 'NEG', content: '小结节稳定，无需定期复查。' },
+      { ...base, code: 'PAST', content: '既往复查资料已阅，未发现新的影像学改变。' },
+      { ...base, code: 'POS', content: '右肺上叶见结节。建议 10 月复查胸部 CT。' },
+      { ...base, code: 'ERR', content: '错误时间', signedAt: '2026-01-01T00:00:00+08:00' },
+    ],
+  })
+  expect((await ok('imports', a)).items[0].count).toBe(3)
+  await ok('import', a, {
+    source: 'CONSULT',
+    fileName: '会诊记录.csv',
+    rows: [{ ...base, code: 'DISCUSS', content: '讨论拟提前到 8 月复查。', roundId: 'round0' }],
+  })
+  await scan(d, 'patient0')
+  const all = (await ok('findings', d, { patientId: 'patient0' })).items
+  const standalone = all.filter((f) => f.kind === 'MISSING' && !f.roundId)
+  expect(standalone).toHaveLength(1)
+  const detail = await ok('finding', d, {}, standalone[0].id)
+  expect(detail.reports[0].code).toBe('POS')
+  expect(detail.evidence).toHaveLength(2)
+  expect(detail.extractions[0].facts.map((x) => x.kind)).toEqual(['SCHEDULE', 'TARGET'])
+  const change = await ok('finding', d, {}, all.find((x) => x.kind === 'PLAN_CHANGE')!.id)
+  expect(
+    change.changes.find((x) => x.proposed.precision === 'MONTH' && x.proposed.month === '2026-08')
+      ?.confirmed,
+  ).toBe(false)
+  expect(change.round?.plan.period).toEqual({ precision: 'MONTH', month: '2026-09' })
+})

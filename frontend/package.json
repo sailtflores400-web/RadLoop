@@ -1,45 +1,61 @@
 {
-  "name": "radloop-portal",
-  "type": "module",
-  "version": "3.12.0",
+  "name": "radloop-next",
   "private": true,
-  "packageManager": "pnpm@8.15.9",
-  "description": "RadLoop · Arco Enterprise Admin edition",
-  "license": "MIT",
+  "version": "4.0.0-phase1",
+  "type": "module",
   "engines": {
-    "node": ">=22.12.0",
-    "pnpm": ">=8.15.0"
+    "node": "^20.19.0 || >=22.12.0"
   },
   "scripts": {
-    "dev": "vite",
-    "build": "tsc -b && vite build",
-    "preview": "vite preview",
-    "typecheck": "tsc -b",
-    "test": "vitest run --maxWorkers=2",
-    "api:generate": "openapi-typescript ../docs/team/openapi-v3.9.json -o src/api/schema.d.ts --default-non-nullable false",
-    "api:check": "openapi-typescript ../docs/team/openapi-v3.9.json -o src/api/schema.d.ts --default-non-nullable false --check"
+    "dev": "vite --host 127.0.0.1 --port 15174 --strictPort",
+    "preview": "vite preview --host 127.0.0.1 --port 15174 --strictPort",
+    "typecheck": "tsc --noEmit",
+    "build": "npm run typecheck && vite build",
+    "contract": "tsx scripts/openapi.ts",
+    "check": "tsx scripts/check.ts",
+    "test": "vitest run",
+    "test:contract": "vitest run --mode contract",
+    "e2e": "playwright test",
+    "test:production": "tsx scripts/production-smoke.ts",
+    "format": "prettier --write src scripts tests"
   },
   "dependencies": {
-    "@arco-design/web-react": "2.66.16",
-    "@arco-themes/react-arco-pro": "0.0.7",
-    "@tanstack/react-query": "5.102.8",
-    "axios": "1.20.0",
-    "react": "18.3.1",
-    "react-dom": "18.3.1",
-    "react-router-dom": "7.18.3"
+    "@arco-design/web-react": "^2.66.0",
+    "@fontsource-variable/noto-sans-sc": "^5.2.0",
+    "@tanstack/react-query": "^5.90.0",
+    "axios": "^1.13.0",
+    "dayjs": "^1.11.0",
+    "echarts": "^6.0.0",
+    "idb": "^8.0.0",
+    "msw": "^2.12.0",
+    "papaparse": "^5.7.2",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "react-router-dom": "^6.30.0",
+    "zod": "^4.2.0",
+    "zustand": "^5.0.0"
   },
   "devDependencies": {
-    "@testing-library/jest-dom": "7.0.1",
-    "@testing-library/react": "16.3.3",
-    "@testing-library/user-event": "14.6.7",
-    "@types/node": "26.4.1",
-    "@types/react": "18.3.27",
-    "@types/react-dom": "18.3.7",
-    "@vitejs/plugin-react": "6.1.1",
-    "jsdom": "30.0.1",
-    "openapi-typescript": "7.13.0",
-    "typescript": "5.9.3",
-    "vite": "8.2.2",
-    "vitest": "5.0.0"
+    "@apidevtools/swagger-parser": "^12.1.0",
+    "@playwright/test": "^1.57.0",
+    "@types/node": "^24.0.0",
+    "@types/papaparse": "^5.5.3",
+    "@types/react": "^18.3.0",
+    "@types/react-dom": "^18.3.0",
+    "@vitejs/plugin-react": "^5.1.0",
+    "ajv": "^8.20.0",
+    "ajv-formats": "^3.0.1",
+    "fake-indexeddb": "^6.2.0",
+    "prettier": "^3.6.2",
+    "tsx": "^4.20.0",
+    "typescript": "~5.9.3",
+    "vite": "^7.2.0",
+    "vitest": "^4.0.0",
+    "yaml": "^2.8.0"
+  },
+  "msw": {
+    "workerDirectory": [
+      "public"
+    ]
   }
 }

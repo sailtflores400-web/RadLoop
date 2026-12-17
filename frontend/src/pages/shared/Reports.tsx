@@ -1,0 +1,174 @@
+import { Link, useParams } from 'react-router-dom'
+import { Card, Tag, Timeline } from '@arco-design/web-react'
+import { useData, useList } from '@/hooks/data'
+import { documentService, followupPlanService, reportService } from '@/services'
+import { useMe } from '@/stores/session'
+import { col, DataTable, Info, PageTitle, Status } from '@/components/common/Views'
+import { Async } from '@/pages/exception/Exception'
+import { label, options } from '@/utils/labels'
+import { fmt } from '@/utils/period'
+import { Attachments } from '@/components/business/Attachments'
+import { Command, commentField, reasonField } from '@/components/forms/Command'
+import { MaterialActions, SubmitReview } from '@/components/business/NurseActions'
+import type { ReportView } from '@/contracts/clinical'
+import { reportTypes } from './Followups'
+
+export function Reports({ patientId }: { patientId?: string }) {
+  const list = useList('reports', reportService.list, { patientId })
+  const me = useMe()
+  return (
+    <div className="stack">
+      {!patientId && <PageTitle title="报告管理" sub="核对身份与材料完整性" />}
+      <DataTable<ReportView>
+        state={list}
+        width={1000}
+        filters={{
+          placeholder: '患者、报告编号或医院',
+          kinds: reportTypes,
+          statuses: options('SUBMITTED', 'PENDING_CHECK', 'NEEDS_SUPPLEMENT', 'VERIFIED'),
+          date: true,
+        }}
+        columns={[
+          col(
+            '报告编号',
+            (r) => <Link to={'/' + me.role.toLowerCase() + '/reports/' + r.id}>{r.code}</Link>,
+            100,
+          ),
+          col('患者', (r) => r.patient.name, 95),
+          col('报告类型', (r) => label(r.kind), 116),
+          col('检查项目', (r) => r.exam, 115),
+          col('检查医院', (r) => r.hospital),
+          col('检查日期', (r) => r.examDate, 125),
+          col('材料状态', (r) => <Status value={r.status} />, 110),
+          col(
+            '操作',
+            (r) => (
+              <Link to={'/' + me.role.toLowerCase() + '/reports/' + r.id}>
+                {me.permissions.includes('report.verifyMaterials') &&
+                me.id === r.ownerId &&
+                !r.shared &&
+                ['SUBMITTED', 'PENDING_CHECK'].includes(r.status)
+                  ? '核对材料'
+                  : '查看报告'}
+              </Link>
+            ),
+            105,
+          ),
+        ]}
+      />
+    </div>
+  )
+}
+export function ReportDetail() {
+  const { id = '' } = useParams()
+  const query = useData('report', () => reportService.getById(id), id)
+  return <Async query={query}>{(d) => <ReportPage report={d} />}</Async>
+}
+function ReportPage({ report: d }: { report: ReportView }) {
+  const me = useMe(),
+    doctor = me.role === 'DOCTOR'
+  const versions = useData('report-versions', () => documentService.getVersions(d.id), d.id)
+  const query = useData(
+    'round',
+    () => followupPlanService.getById(d.roundId!),
+    d.roundId,
+    !!d.roundId && me.permissions.includes('followup.read'),
+  )
+  const r = query.data
+  const back = doctor ? '/doctor/patients/' + d.patientId + '?tab=reports' : '/nurse/reports'
+  return (
+    <div className="stack">
+      <PageTitle title={d.code + ' · ' + label(d.kind)} back={back} sub={d.patient.name}>
+        {doctor && me.permissions.includes('report.medicalReview') && (
+          <Command
+            label="更正报告"
+            fields={[
+              { ...commentField('更正后的完整报告', 'content', d.current.content), max: 5000 },
+              reasonField('更正原因'),
+            ]}
+            submit={(v) =>
+              documentService.correct(d.id, {
+                expectedVersion: d.version,
+                content: v.content,
+                reason: v.reason,
+                targetIds: [],
+              })
+            }
+          >
+            保留原文与历史版本，关联核查结论将失效。若更正已用于结案的报告，原结论将暂停使用，需重新核实目标和材料。
+          </Command>
+        )}
+        {r && <Link to={(doctor ? '/doctor/followups/' : '/nurse/tasks/') + r.id}>查看随访任务</Link>}
+      </PageTitle>
+      <div className="section-grid wide-left">
+        <div className="stack">
+          <Card title="报告预览" extra={<Tag>V{d.current.version}</Tag>}>
+            <div className="report-paper">
+              <h2 className="center">{d.hospital}</h2>
+              <p className="center muted">
+                {d.exam} · {label(d.kind)}
+              </p>
+              <div className="paper-line" />
+              <Info
+                columns={2}
+                items={[
+                  ['患者姓名', d.patient.name],
+                  ['档案编号', d.patient.number],
+                  ['性别', d.patient.sex],
+                  ['年龄', d.patient.age + ' 岁'],
+                  ['检查项目', d.exam],
+                  ['检查日期', d.examDate],
+                ]}
+              />
+              <div className="paper-line" />
+              <p className="pre">{d.current.content}</p>
+              <div className="paper-line" />
+              <div className="between muted small">
+                <span>签发　{fmt(d.current.signedAt)}</span>
+                <span>接收　{fmt(d.current.receivedAt)}</span>
+              </div>
+            </div>
+            <Attachments files={d.files} />
+          </Card>
+        </div>
+        <div className="stack">
+          <Card title="材料信息" extra={<Status value={d.status} />}>
+            <Info
+              items={[
+                ['材料来源', label(d.source)],
+                ['档案匹配', d.patient.name + ' · ' + d.patient.number],
+                ['目标标识', d.target?.identifier],
+                ['复查对象', d.target?.label],
+                ['关联任务', d.taskId],
+                ['材料说明', d.checkNote],
+                ['补充原件', d.supplementsVersionId],
+              ]}
+            />
+            {r && (
+              <>
+                <MaterialActions d={d} active={r.task?.status === 'IN_PROGRESS'} />
+                <div className="mt">
+                  <SubmitReview r={r} />
+                </div>
+              </>
+            )}
+          </Card>
+          <Card title="历史版本">
+            <Async query={versions}>
+              {(rows) => (
+                <Timeline>
+                  {rows.map((v) => (
+                    <Timeline.Item key={v.id} label={fmt(v.receivedAt)}>
+                      <b>V{v.version}</b>
+                      <p className="pre">{v.content}</p>
+                    </Timeline.Item>
+                  ))}
+                </Timeline>
+              )}
+            </Async>
+          </Card>
+        </div>
+      </div>
+    </div>
+  )
+}

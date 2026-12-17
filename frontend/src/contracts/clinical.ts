@@ -1,0 +1,372 @@
+import { z } from 'zod'
+import { id, text, note, name, date, time, entity, period, version } from './base'
+import { patientRef } from './access'
+
+export const fileRecord = z.strictObject({
+  ...entity,
+  name,
+  type: name,
+  size: z.number().int().positive(),
+  ownerId: id,
+})
+export const target = z.strictObject({
+  ...entity,
+  patientId: id,
+  label: name,
+  identifier: name,
+  description: note,
+})
+export const caseInput = z.strictObject({
+  patientId: id,
+  exam: name,
+  examDate: date,
+  department: name,
+  reportIds: z.array(id),
+  reportVersionIds: z.array(id),
+  fileIds: z.array(id),
+  content: text,
+  opinion: text,
+  targetId: id.nullable(),
+  targetLabel: note,
+  period: period.nullable(),
+  requirements: note,
+})
+export const caseVersion = caseInput.extend({ ...entity, caseId: id, authorId: id, reason: note })
+export const receipt = z.strictObject({
+  ...entity,
+  publicationId: id,
+  caseVersionId: id,
+  patientId: id,
+  status: z.enum(['PENDING', 'ACKNOWLEDGED']),
+  receivedAt: time.nullable(),
+  userId: id.nullable(),
+})
+export const publication = z.strictObject({
+  ...entity,
+  caseVersionId: id,
+  caseId: id,
+  publisherId: id,
+  publisherName: name,
+  status: z.enum(['PUBLISHED', 'WITHDRAWN', 'SUPERSEDED', 'VOIDED']),
+  reason: note,
+})
+export const caseSheet = z.strictObject({
+  ...entity,
+  number: name,
+  patientId: id,
+  doctorId: id,
+  currentVersionId: id,
+  status: z.enum(['DRAFT', 'PUBLISHED', 'WITHDRAWN', 'SUPERSEDED', 'VOIDED']),
+})
+export const caseView = caseSheet.extend({
+  patient: patientRef,
+  current: caseVersion,
+  publication: publication.nullable(),
+  receipt: receipt.nullable(),
+  taskStatus: z.string().nullable(),
+  roundId: id.nullable(),
+  files: z.array(fileRecord),
+})
+export const historyItem = caseVersion.extend({
+  publication: publication.nullable(),
+  receipt: receipt.nullable(),
+})
+
+export const round = z.strictObject({
+  ...entity,
+  patientId: id,
+  targetId: id,
+  sequence: version,
+  resultUnderReview: z.boolean(),
+  status: z.enum(['OPEN', 'COMPLETED', 'CANCELLED']),
+  caseId: id.nullable(),
+  result: note,
+  completedAt: time.nullable(),
+})
+export const plan = z.strictObject({
+  ...entity,
+  roundId: id,
+  doctorId: id,
+  exam: name,
+  period,
+  requirements: text,
+  status: z.enum(['PENDING_REVIEW', 'ACTIVE', 'SUPERSEDED', 'CANCELLED']),
+  sourceVersionId: id.nullable(),
+  previousId: id.nullable(),
+})
+export const planInput = z.strictObject({
+  patientId: id,
+  targetId: id.nullable(),
+  targetLabel: name,
+  caseId: id.nullable(),
+  exam: name,
+  period,
+  requirements: text,
+  sourceVersionId: id.nullable(),
+})
+export const recommendation = z.strictObject({
+  ...entity,
+  patientId: id,
+  targetId: id,
+  roundId: id.nullable(),
+  sourceVersionId: id,
+  exam: name,
+  period,
+  description: text,
+  status: z.enum(['PENDING_REVIEW', 'CONFIRMED', 'DISMISSED', 'STALE']),
+  nextRoundId: id.nullable(),
+})
+export const task = z.strictObject({
+  ...entity,
+  roundId: id,
+  patientId: id,
+  planId: id,
+  departmentId: id,
+  status: z.enum([
+    'PENDING_ASSIGNMENT',
+    'PENDING_ACCEPTANCE',
+    'IN_PROGRESS',
+    'PENDING_REVIEW',
+    'COMPLETED',
+    'CANCELLED',
+  ]),
+  assignedId: id.nullable(),
+  ownerId: id.nullable(),
+  appointmentId: id.nullable(),
+  acceptedAt: time.nullable(),
+})
+export const appointment = z.strictObject({
+  ...entity,
+  patientId: id,
+  roundId: id,
+  exam: name,
+  hospital: name,
+  date,
+  slot: name,
+  status: z.enum(['BOOKED', 'CANCELLED', 'FULFILLED']),
+  reason: note,
+})
+export const reschedule = z.strictObject({
+  ...entity,
+  patientId: id,
+  appointmentId: id,
+  taskId: id,
+  originalDate: date,
+  desiredDate: date,
+  reason: text,
+  notes: note,
+  status: z.enum(['PENDING', 'PROCESSING', 'APPROVED', 'REJECTED', 'CANCELLED']),
+  response: note,
+  needsDoctor: z.boolean(),
+})
+export const handover = z.strictObject({
+  ...entity,
+  taskId: id,
+  fromId: id,
+  toId: id,
+  fromName: name,
+  toName: name,
+  patientName: name,
+  reason: text,
+  done: text,
+  remaining: text,
+  status: z.enum(['PENDING', 'ACCEPTED', 'REJECTED', 'CANCELLED']),
+  response: note,
+  decidedAt: time.nullable(),
+})
+export const contact = z.strictObject({
+  ...entity,
+  patientId: id,
+  taskId: id,
+  author: name,
+  kind: z.enum(['PHONE', 'REMINDER', 'EXCEPTION', 'VISIT']),
+  content: text,
+})
+export const feedback = z.strictObject({
+  ...entity,
+  patientId: id,
+  taskId: id,
+  patientName: name,
+  content: text,
+  status: z.enum(['OPEN', 'ESCALATED', 'REPLIED']),
+  replies: z.array(z.strictObject({ at: time, author: name, content: text })),
+})
+export const reportKind = z.enum(['ORIGINAL', 'CONSULT', 'RECHECK', 'SUPPLEMENT'])
+export const reportVersion = z.strictObject({
+  ...entity,
+  reportId: id,
+  patientId: id,
+  content: text,
+  signedAt: time.nullable().describe('原件签发时间，未知时为 null'),
+  receivedAt: time,
+  fileIds: z.array(id),
+  targetIds: z.array(id),
+  conclusion: z.enum(['CONFIRMED', 'DISCUSSION', 'UNSPECIFIED']),
+  previousVersionId: id.nullable(),
+})
+export const report = z.strictObject({
+  ...entity,
+  code: name,
+  patientId: id,
+  kind: reportKind,
+  roundId: id.nullable(),
+  hospital: name,
+  exam: name,
+  examDate: date,
+  currentVersionId: id,
+  status: z.enum(['SUBMITTED', 'PENDING_CHECK', 'NEEDS_SUPPLEMENT', 'VERIFIED']),
+  source: z.enum(['HOSPITAL', 'PATIENT', 'IMPORT']),
+  checkNote: note,
+})
+export const reportLink = z.strictObject({
+  ...entity,
+  reportId: id,
+  reportVersionId: id,
+  patientId: id,
+  targetId: id,
+  roundId: id,
+  doctorId: id,
+  comment: text,
+  status: z.enum(['ACTIVE', 'STALE']),
+})
+export const supplementRelation = z.strictObject({
+  ...entity,
+  parentVersionId: id,
+  supplementVersionId: id,
+})
+export const reportInput = z.strictObject({
+  taskId: id,
+  hospital: name,
+  examDate: date,
+  signedAt: time.nullable().optional(),
+  content: text,
+  fileIds: z.array(id).min(1),
+  supplementsVersionId: id.nullable(),
+})
+export const reportView = report.extend({
+  shared: z.boolean(),
+  patient: patientRef,
+  current: reportVersion,
+  files: z.array(fileRecord),
+  supplementsVersionId: id.nullable(),
+  taskId: id.nullable(),
+  ownerId: id.nullable(),
+  target: target.nullable(),
+})
+export const request = z.strictObject({
+  ...entity,
+  roundId: id,
+  author: name,
+  reason: text,
+  reportVersionId: id.nullable(),
+  status: z.enum(['OPEN', 'SUBMITTED', 'RESOLVED', 'SUPERSEDED']),
+})
+export const review = z.strictObject({
+  ...entity,
+  roundId: id,
+  doctorId: id,
+  decision: z.enum([
+    'CONFIRM_COMPLETE',
+    'REQUEST_SUPPLEMENT',
+    'CONFIRM_PLAN',
+    'CHANGE_PLAN',
+    'APPROVE_NEXT',
+    'DISMISS_NEXT',
+    'CONFIRM_TARGET',
+    'LINK_EVIDENCE',
+    'REGISTER',
+  ]),
+  evidenceIds: z.array(id),
+  comment: text,
+})
+export const timeline = z.strictObject({ at: time, title: name, description: z.string(), actor: name })
+export const dutyItem = z.strictObject({
+  id,
+  version,
+  patientNumber: name,
+  department: name,
+  assignedName: name.nullable(),
+  period,
+  status: z.enum(['PENDING_ASSIGNMENT', 'PENDING_ACCEPTANCE']),
+  overdue: z.boolean(),
+  lastReminderAt: time.nullable(),
+})
+export const taskView = task.extend({
+  patient: patientRef,
+  target,
+  plan,
+  round,
+  appointment: appointment.nullable(),
+  assignedName: name.nullable(),
+  ownerName: name.nullable(),
+  overdue: z.boolean(),
+  needsSupplement: z.boolean(),
+  pendingHandover: handover.nullable(),
+  contacted: z.boolean(),
+})
+export const roundView = round.extend({
+  patient: patientRef,
+  target,
+  plan,
+  task: taskView.nullable(),
+  appointments: z.array(appointment),
+  overdue: z.boolean(),
+})
+export const roundDetail = roundView.extend({
+  plans: z.array(plan),
+  requests: z.array(request),
+  reports: z.array(reportView),
+  contacts: z.array(contact),
+  changes: z.array(reschedule),
+  timeline: z.array(timeline),
+  recommendations: z.array(recommendation),
+  reviews: z.array(review),
+  receipt: receipt.nullable(),
+})
+export const appointmentView = appointment.extend({
+  patient: patientRef,
+  taskId: id.nullable(),
+  ownerId: id.nullable(),
+  linked: z.boolean(),
+})
+export const changeView = reschedule.extend({ patient: patientRef, ownerId: id.nullable(), appointment })
+export const assignment = z.strictObject({
+  ...entity,
+  taskId: id,
+  nurseId: id,
+  actorId: id,
+  kind: z.enum(['ASSIGN', 'ACCEPT', 'TRANSFER']),
+  handoverId: id.nullable(),
+})
+export const responsibility = z.strictObject({
+  ...entity,
+  patientId: id,
+  userId: id,
+  role: z.enum(['DOCTOR', 'NURSE']),
+  taskId: id.nullable(),
+  validFrom: time,
+  validTo: time.nullable(),
+  changedBy: id.nullable(),
+  reason: note,
+})
+export const responsibilityView = responsibility.extend({ name, actor: name.nullable() })
+export type CaseInput = z.infer<typeof caseInput>
+export type CaseView = z.infer<typeof caseView>
+export type PlanInput = z.infer<typeof planInput>
+export type Plan = z.infer<typeof plan>
+export type Round = z.infer<typeof round>
+export type RoundView = z.infer<typeof roundView>
+export type RoundDetail = z.infer<typeof roundDetail>
+export type Task = z.infer<typeof task>
+export type TaskView = z.infer<typeof taskView>
+export type Report = z.infer<typeof report>
+export type ReportView = z.infer<typeof reportView>
+export type ReportInput = z.infer<typeof reportInput>
+export type ReportVersion = z.infer<typeof reportVersion>
+export type Appointment = z.infer<typeof appointment>
+export type ChangeView = z.infer<typeof changeView>
+export type Handover = z.infer<typeof handover>
+export type Feedback = z.infer<typeof feedback>
+export type Recommendation = z.infer<typeof recommendation>
+export type Target = z.infer<typeof target>
+export type FileRecord = z.infer<typeof fileRecord>
