@@ -172,7 +172,13 @@ export function RoundPage() {
                         </article>
                       ))
                     ) : (
-                      <Blank text="尚未关联报告" />
+                      <Blank
+                        text={
+                          doctor && r.plan.sourceVersionId
+                            ? '本轮暂无关联材料。计划已有报告依据，制定计划时引用的报告不会自动列为本轮复查材料。'
+                            : '本轮暂无关联材料'
+                        }
+                      />
                     )}
                   </Card>
                 )}

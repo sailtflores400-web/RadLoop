@@ -228,7 +228,13 @@ export function EvidenceReview({ r }: { r: RoundDetail }) {
     versions.length === materials.length &&
     versions.every((id) => selected.includes(id))
   const human = r.reviews.some(
-    (x) => x.decision === 'CONFIRM_TARGET' && versions.every((id) => x.evidenceIds.includes(id)),
+    (x) =>
+      x.decision === 'CONFIRM_TARGET' &&
+      x.doctorId === me.id &&
+      versions.length > 0 &&
+      versions.length === materials.length &&
+      versions.length === x.evidenceIds.length &&
+      versions.every((id) => x.evidenceIds.includes(id)),
   )
   if (r.task?.status !== 'PENDING_REVIEW' || me.role !== 'DOCTOR') return null
   return (
@@ -251,6 +257,9 @@ export function EvidenceReview({ r }: { r: RoundDetail }) {
           </Checkbox>
         ))}
         {human && <Tag color="green">医生已人工核实目标关联</Tag>}
+        {!mockEnabled && checked && !human && (
+          <p className="muted">请先人工核实目标和评价原句。若报告未评价原目标，请要求补证。</p>
+        )}
         <div className="actions">
           <Supplement r={r} reports={r.reports} />
           {me.permissions.includes('report.medicalReview') &&
@@ -276,7 +285,7 @@ export function EvidenceReview({ r }: { r: RoundDetail }) {
             <Command
               label="确认本轮完成"
               type="primary"
-              disabled={!checked}
+              disabled={!checked || (!mockEnabled && !human)}
               title="完成审核并发布结果"
               fields={[commentField('审核结论（患者可见）')]}
               okText="确认完成并发布"

@@ -269,7 +269,11 @@ def submit(ctx, b, key):
         )
         require(old.status != "STALE", "原件已更正，请按最新版本补充")
         exam = get(ctx.db, Examination, old.examination_id)
-        valid(exam.exam_date <= date.fromisoformat(b["examDate"]))
+        valid(
+            exam.exam_date.isoformat() == b["examDate"]
+            and exam.hospital == b["hospital"],
+            "补充材料须沿用原检查日期和医院，补充报告的签发时间请单独填写",
+        )
         valid(
             not v.signed_at or not signed or v.signed_at <= signed,
             "补充材料不能引用之后签发的原件",

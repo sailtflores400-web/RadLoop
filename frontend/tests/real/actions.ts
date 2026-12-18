@@ -100,10 +100,21 @@ export async function material(
     .locator('input[type=file]')
     .setInputFiles({ name: 'fiction.txt', mimeType: 'text/plain', buffer: Buffer.from(content) })
   await expect(p.getByText('fiction.txt')).toBeVisible()
-  await p.getByPlaceholder('请输入检查医院').fill('虚构院外')
-  await date(p.getByPlaceholder('请选择检查日期'), day)
+  if (await p.getByText('沿用原检查信息').isVisible()) {
+    await expect(p.getByPlaceholder('请选择检查日期')).toHaveCount(0)
+    await expect(p.locator('main')).toContainText('检查日期　2026-09-12')
+    await expect(p.locator('main')).toContainText('检查医院　虚构院外')
+  } else {
+    await p.getByPlaceholder('请输入检查医院').fill('虚构院外')
+    await date(p.getByPlaceholder('请选择检查日期'), day)
+  }
   if (signed) await date(p.getByPlaceholder('按报告填写，北京时间'), day + ' 11:30:00')
   await p.getByPlaceholder('请填写报告文字或检查情况').fill(content)
+  const submit = p.getByRole('button', { name: '提交材料' })
+  await submit.scrollIntoViewIfNeeded()
+  const box = (await submit.boundingBox())!
+  const navBox = (await p.locator('.bottom-nav').boundingBox())!
+  expect(box.y + box.height).toBeLessThanOrEqual(navBox.y)
   await beforeSubmit?.()
   await click(p, '提交材料')
   await expect(p).toHaveURL(/patient\/followups\//)

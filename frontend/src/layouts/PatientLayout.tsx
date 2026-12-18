@@ -22,7 +22,7 @@ export default function PatientLayout() {
     loc = useLocation()
   const key = loc.pathname.split('/')[2] || ''
   return (
-    <div className="patient-shell">
+    <div className="patient-shell" data-section={key}>
       <header className="patient-top between">
         {key ? (
           <div className="row">

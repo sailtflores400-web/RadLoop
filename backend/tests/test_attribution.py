@@ -113,6 +113,11 @@ def test_cross_target_replacement_cannot_prove_completion(doctor, nurse, bound):
         version(doctor.get(url), reportVersionId=vid, reason="缺右侧评价"),
     )
     different = "更正左肺下叶结节已评价一句，右肺上叶结节稳定。"
-    sid = deliver(nurse, url, task, submit(p, url, different, vid, "2026-09-13"))
+    sid = deliver(
+        nurse,
+        url,
+        task,
+        submit(p, url, different, vid, signed_at="2026-09-13T11:30:00+08:00"),
+    )
     verify(doctor, url, sid, different, status=409)
     assert not p.get(url)["result"]

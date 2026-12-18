@@ -89,6 +89,8 @@ function UploadForm({ round: r }: { round: RoundDetail }) {
   const requested = request?.reportVersionId
   const initial = requested ?? parents[0]?.current.id
   const [parent, setParent] = useState<string | undefined>(initial ?? undefined)
+  const sourceId = requested || parent
+  const source = parents.find((d) => d.current.id === sourceId)
   const task = r.task!
   const basis = [
     task.id,
@@ -189,12 +191,12 @@ function UploadForm({ round: r }: { round: RoundDetail }) {
               reportService.submit({
                 expectedVersion: task.version,
                 taskId: task.id,
-                hospital: b.hospital,
-                examDate: b.examDate,
+                hospital: source?.hospital ?? b.hospital,
+                examDate: source?.examDate ?? b.examDate,
                 signedAt: b.signedAt ? b.signedAt.replace(' ', 'T') + '+08:00' : null,
                 content: b.content,
                 fileIds: upload.ids,
-                supplementsVersionId: requested || parent || null,
+                supplementsVersionId: sourceId ?? null,
               }),
             '材料已提交，等待护士核对',
             () =>
@@ -202,12 +204,26 @@ function UploadForm({ round: r }: { round: RoundDetail }) {
           )
         }}
       >
-        <Form.Item field="hospital" label="检查医院" rules={required}>
-          <Input placeholder="请输入检查医院" />
-        </Form.Item>
-        <Form.Item field="examDate" label="检查日期" rules={required}>
-          <DatePicker style={{ width: '100%' }} placeholder="请选择检查日期" />
-        </Form.Item>
+        {sourceId && !source && (
+          <Alert className="mb" content="请按原检查填写医院和检查日期，补充报告签发时间另填。" />
+        )}
+        {source ? (
+          <div className="note-box mb">
+            <b>沿用原检查信息</b>
+            <p>检查医院　{source.hospital}</p>
+            <p>检查日期　{source.examDate}</p>
+            <p>补充报告的签发时间请在下方单独填写。若原检查信息有误，请先联系医护人员核实。</p>
+          </div>
+        ) : (
+          <>
+            <Form.Item field="hospital" label="检查医院" rules={required}>
+              <Input placeholder="请输入检查医院" />
+            </Form.Item>
+            <Form.Item field="examDate" label="检查日期" rules={required}>
+              <DatePicker style={{ width: '100%' }} placeholder="请选择检查日期" />
+            </Form.Item>
+          </>
+        )}
         <Form.Item field="signedAt" label="报告签发时间（可选）">
           <DatePicker
             style={{ width: '100%' }}

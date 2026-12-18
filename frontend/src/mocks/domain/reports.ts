@@ -199,7 +199,10 @@ export const reportHandlers: Handlers<
     if (parent) {
       const old = currentEvidence(db, r.id).find((d) => d.currentVersionId === parent)
       valid(old && old.patientId === r.patientId, '原报告已失效或与当前轮次不匹配')
-      valid(b.examDate >= old.examDate, '补充报告不能早于原报告')
+      valid(
+        b.examDate === old.examDate && b.hospital === old.hospital,
+        '补充材料须沿用原检查日期和医院，补充报告的签发时间请单独填写',
+      )
       if (old.roundId === r.id) supersedeEvidence(ctx, old, parent, '已收到补充报告，请核实证据', false)
     }
     const version = record()

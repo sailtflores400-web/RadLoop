@@ -627,14 +627,15 @@ it('补证应回应所指定版本，患者无需获得尚未发布的报告原�
   const body = {
     taskId: task.id,
     expectedVersion: visible.task!.version,
-    examDate: '2026-09-13',
+    examDate: '2026-09-12',
     hospital: '检查中心',
     content: '已签章',
     fileIds: [material.id],
     supplementsVersionId: report.currentVersionId,
   }
   expect((await send('submitReport', p, { ...body, supplementsVersionId: null })).status).toBe(422)
-  expect((await send('submitReport', p, { ...body, signedAt: '2026-09-12T14:00:00Z' })).status).toBe(422)
+  expect((await send('submitReport', p, { ...body, signedAt: '2026-09-11T14:00:00Z' })).status).toBe(422)
+  expect((await send('submitReport', p, { ...body, examDate: '2026-09-13' })).status).toBe(422)
   const issued = '2026-09-12T16:30:00Z'
   const added = await ok('submitReport', p, { ...body, signedAt: issued })
   const update = await ok('round', p, {}, r.id)

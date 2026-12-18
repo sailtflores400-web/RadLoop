@@ -42,6 +42,19 @@
   border-top: 1px solid #e8eded;
   padding-bottom: env(safe-area-inset-bottom);
 }
+/* Keep the last upload control and navigation in separate layout rows. */
+.patient-shell[data-section='upload'] {
+  display: flex;
+  flex-direction: column;
+}
+.patient-shell[data-section='upload'] .patient-content {
+  flex: 1;
+  min-width: 0;
+  padding-bottom: 16px;
+}
+.patient-shell[data-section='upload'] .bottom-nav {
+  position: static;
+}
 .bottom-nav a {
   flex: 1;
   height: 64px;

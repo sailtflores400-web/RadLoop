@@ -48,7 +48,9 @@ def scenario(doc, api, nurse, bridge=True, duplicate=False):
         url + "/supplement-requests",
         version(doc.get(url), reportVersionId=vid, reason="补右侧评价"),
     )
-    doc2 = submit(patient, url, texts[1]["text"], vid, day="2026-09-13")
+    doc2 = submit(
+        patient, url, texts[1]["text"], vid, signed_at="2026-09-13T11:30:00+08:00"
+    )
     sid = deliver(nurse, url, turl, doc2)
     drain()
     return pid, patient, url, doc2, sid, link
