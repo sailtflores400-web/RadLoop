@@ -38,6 +38,8 @@ try {
     await page.getByText('欢迎登录', { exact: true }).waitFor()
     assert.equal(await page.getByText('演示体验', { exact: true }).count(), 0)
     assert.equal(existsSync('dist/mockServiceWorker.js'), false)
+    assert.doesNotMatch(await page.locator('main').innerText(), /Powered by SGLang/)
+    assert.equal(await page.getByText(/仅限虚构资料/).count(), 1)
     await page.getByPlaceholder('请输入员工账号').fill('sample')
     await page.getByPlaceholder('请输入密码').fill('Example111')
     await page.getByRole('button', { name: '登录', exact: true }).click()

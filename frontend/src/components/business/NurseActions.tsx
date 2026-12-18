@@ -13,7 +13,7 @@ import {
 import { useAction, useData } from '@/hooks/data'
 import { useCan, useMe } from '@/stores/session'
 import { Command, commentField, reasonField } from '@/components/forms/Command'
-import { currentMaterials } from './DoctorActions'
+import { currentMaterials } from '@/utils/materials'
 import { Info, Status } from '@/components/common/Views'
 import { periodText } from '@/utils/period'
 
@@ -282,9 +282,16 @@ export function ChangeCard({ c, ownerId }: { c: RoundDetail['changes'][number]; 
 export function MaterialActions({ d, active }: { d: ReportView; active: boolean }) {
   const me = useMe(),
     action = useAction(),
-    [open, setOpen] = useState(false),
+    [opened, setOpened] = useState<{ id: string; version: number } | null>(null),
     [checked, setChecked] = useState(false)
   const [note, setNote] = useState('')
+  const stale = !!opened && (opened.id !== d.current.id || opened.version !== d.version)
+  function startCheck() {
+    setChecked(false)
+    setNote('')
+    action.clear()
+    setOpened({ id: d.current.id, version: d.version })
+  }
   if (
     !active ||
     me.id !== d.ownerId ||
@@ -294,7 +301,7 @@ export function MaterialActions({ d, active }: { d: ReportView; active: boolean 
     return null
   return (
     <div className="actions mt">
-      <Button type="primary" onClick={() => setOpen(true)}>
+      <Button type="primary" onClick={startCheck}>
         核对材料
       </Button>
       <Command
@@ -306,37 +313,45 @@ export function MaterialActions({ d, active }: { d: ReportView; active: boolean 
       />
       <Modal
         title="材料核对"
-        visible={open}
-        onCancel={() => setOpen(false)}
+        visible={!!opened}
+        onCancel={() => setOpened(null)}
         confirmLoading={action.busy}
         okText="核对通过"
-        okButtonProps={{ disabled: !checked }}
+        okButtonProps={{ disabled: !checked || stale }}
         onOk={async () => {
+          if (!checked || stale || !opened) return
           const ok = await action.run(
             () =>
               reportService.verify(d.id, {
-                expectedVersion: d.version,
+                expectedVersion: opened.version,
                 matches: true,
                 comment: note.trim() || '已核对患者身份、项目、日期与附件完整性',
               }),
             '材料核对通过',
           )
-          if (ok) setOpen(false)
+          if (ok) setOpened(null)
         }}
       >
         <div className="stack">
+          {stale && <Alert type="warning" content="材料已更新，请关闭后重新核对最新原件。" />}
           <Info
             items={[
+              ['核对版本', d.code + ' · V' + d.current.version],
               ['患者', d.patient.name + ' · ' + d.patient.number],
               ['检查项目', d.exam],
               ['检查日期', d.examDate],
               ['附件', d.files.length + ' 份'],
             ]}
           />
-          <Checkbox checked={checked} onChange={setChecked}>
+          <Checkbox disabled={stale} checked={checked} onChange={setChecked}>
             身份匹配，检查项目、日期及材料完整
           </Checkbox>
-          <Input.TextArea value={note} onChange={setNote} placeholder="材料核对备注（选填）" />
+          <Input.TextArea
+            disabled={stale}
+            value={note}
+            onChange={setNote}
+            placeholder="材料核对备注（选填）"
+          />
         </div>
       </Modal>
     </div>
@@ -380,14 +395,19 @@ export function NurseToolbar({ r }: { r: RoundDetail }) {
   if (!t || me.role !== 'NURSE') return null
   if (t.status === 'PENDING_ACCEPTANCE') return <Accept task={t} />
   if (t.ownerId !== me.id || t.status !== 'IN_PROGRESS') return null
-  const existing = r.appointments.find((a) => a.status === 'BOOKED')
+  const existing = r.matchedBooking ?? r.appointments.find((a) => a.status === 'BOOKED')
   return (
     <div className="stack">
       {t.pendingHandover && (
         <Alert content={'交接待 ' + t.pendingHandover.toName + ' 接收，您仍负责本任务。'} />
       )}
       <div className="actions">
-        <Book task={t} existing={existing} />
+        {!r.examinedAt &&
+          (r.matchedBooking === null ? (
+            <Alert type="warning" content="多条预约可能匹配，请主管医生核实本轮预约" />
+          ) : (
+            <Book task={t} existing={existing} />
+          ))}
         <ContactActions t={t} />
         {me.permissions.includes('report.verifyMaterials') && (
           <Button onClick={() => navigate('/nurse/upload?round=' + r.id)}>补充材料</Button>

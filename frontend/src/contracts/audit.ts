@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { id, text, note, name, time, entity, period, version, date } from './base'
+import { id, text, verbatim, note, name, time, entity, period, version, date } from './base'
 import { patientRef } from './access'
 import { reportView, roundView, recommendation } from './clinical'
 
@@ -9,17 +9,25 @@ export const evidenceReference = z.strictObject({
   documentVersionId: id,
   documentVersion: version,
   quote: z.string().min(1),
-  start: z.number().int().nonnegative().describe('起始 UTF-16 码元偏移，从 0 开始'),
-  end: z.number().int().positive().describe('结束 UTF-16 码元偏移，不含该位置'),
+  start: z.number().int().nonnegative().describe('起始 Unicode 码点偏移，从 0 开始'),
+  end: z.number().int().positive().describe('结束 Unicode 码点偏移，不含该位置'),
   patientId: id,
   targetId: id.nullable(),
   roundId: id.nullable(),
 })
 export const candidateFact = z.strictObject({
   kind: z.enum(['SCHEDULE', 'TARGET', 'ASSESSMENT', 'MATERIAL']),
-  value: text,
+  value: verbatim,
   evidenceIds: z.array(id),
-  confidence: z.number().min(0).max(1),
+  confidence: z.number().min(0).max(1).nullable(),
+  target: text.optional(),
+  exam: text.optional(),
+  qualifiers: z.array(text).optional(),
+  action: name.optional(),
+  assessment: name.optional(),
+  scope: text.optional(),
+  timingRaw: text.optional(),
+  precision: name.optional(),
 })
 export const documentExtraction = z.strictObject({
   documentId: id,
@@ -46,6 +54,21 @@ export const jobInput = z.strictObject({
 export const job = z.strictObject({
   ...entity,
   scope: jobInput.shape.scope,
+  diagnostics: z
+    .strictObject({
+      stage: z.enum(['INFER', 'RECONCILE']),
+      source: name,
+      attempts: z.number().int().nonnegative(),
+      waitMs: z.number().int().nonnegative(),
+      elapsedMs: z.number().int().nonnegative(),
+      provider: name,
+      contract: name,
+      model: name.nullable(),
+      prompt: name.nullable(),
+      configurationChanged: z.boolean(),
+      canTransfer: z.boolean(),
+    })
+    .optional(),
   doctorId: id,
   patientId: id.nullable(),
   from: date.nullable(),
@@ -63,7 +86,7 @@ export const jobSummary = job
 export const findingKind = z.enum(['MISSING', 'PLAN_CHANGE', 'INSUFFICIENT', 'NEXT_ROUND', 'DATA_GAP'])
 export const finding = z.strictObject({
   ...entity,
-  jobId: id,
+  jobId: id.nullable(),
   patientId: id,
   roundId: id.nullable(),
   targetId: id.nullable(),
@@ -85,6 +108,21 @@ export const findingDetail = findingView.extend({
   changes: z.array(planChangeCandidate),
   round: roundView.nullable(),
   recommendation: recommendation.nullable(),
+  correction: z.boolean().optional(),
+  ledgerInfo: z
+    .strictObject({
+      source: name,
+      start: date,
+      end: date,
+      verifiedAt: time,
+      verifiedBy: id,
+      verifier: name,
+    })
+    .nullable()
+    .optional(),
+  appointments: z
+    .array(z.strictObject({ id, version, date, slot: name, hospital: name, exam: name }))
+    .optional(),
   coverage: z.boolean(),
   ledger: name,
 })

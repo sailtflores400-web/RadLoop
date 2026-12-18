@@ -154,7 +154,7 @@ function evidence(
   roundId: string | null,
   quote: string,
 ): EvidenceReference {
-  const start = version.content.indexOf(quote)
+  const start = Array.from(version.content.slice(0, version.content.indexOf(quote))).length
   const old = db.evidence.find(
     (e) =>
       e.documentVersionId === version.id &&
@@ -171,7 +171,7 @@ function evidence(
       documentVersion: version.version,
       quote,
       start,
-      end: start + quote.length,
+      end: start + Array.from(quote).length,
       patientId: report.patientId,
       targetId,
       roundId,

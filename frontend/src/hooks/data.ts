@@ -1,4 +1,5 @@
-import { useQuery, useMutation, QueryClient } from '@tanstack/react-query'
+import { mockEnabled } from '@/app/config'
+import { useQuery, QueryClient, QueryCache } from '@tanstack/react-query'
 import { Message } from '@arco-design/web-react'
 import { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
@@ -7,10 +8,20 @@ import { normalizeError } from '@/api/errors'
 import type { Page, Query } from '@/contracts/base'
 
 export const client = new QueryClient({
+  queryCache: new QueryCache({
+    onError: (error, query) => {
+      if (!mockEnabled && normalizeError(error).status === 403 && query.state.data !== undefined) {
+        useSession.getState().forgetAccess()
+      }
+    },
+  }),
   defaultOptions: {
     queries: { retry: false, staleTime: 10000, refetchOnWindowFocus: true },
     mutations: { retry: false },
   },
+})
+useSession.subscribe((state, previous) => {
+  if (state.token !== previous.token || state.accessRevision !== previous.accessRevision) client.clear()
 })
 export const changes =
   typeof window !== 'undefined' && 'BroadcastChannel' in window
@@ -29,7 +40,26 @@ export function useData<T>(
   poll?: number,
 ) {
   const token = useSession((s) => s.token)
-  return useQuery({ queryKey: [token, key, args], queryFn: load, enabled, refetchInterval: poll ?? false })
+  const accessRevision = useSession((s) => s.accessRevision)
+  // Recheck every visible clinical projection. File bytes follow the parent record's
+  // authorization and are released when its list changes or the preview unmounts.
+  const live =
+    !mockEnabled && !['attachment', 'demo', 'settings', 'policies', 'department-options'].includes(key)
+  return useQuery({
+    queryKey: [token, accessRevision, key, args],
+    queryFn: load,
+    enabled,
+    gcTime: mockEnabled ? undefined : 0,
+    refetchInterval: poll ?? (live ? 10000 : false),
+  })
+}
+// Pin the first choice only once. An update must not move a draft to another task.
+export function useFirstOption(first?: string, initial = '') {
+  const [selected, setSelected] = useState(initial)
+  useEffect(() => {
+    if (!selected && first) setSelected(first)
+  }, [selected, first])
+  return [selected, setSelected] as const
 }
 export function useList<T>(
   key: string,
@@ -71,29 +101,34 @@ export function useList<T>(
 }
 export function useAction() {
   const lock = useRef(false)
-  const mutation = useMutation({ mutationFn: (job: () => Promise<unknown>) => job() })
+  // Keep the command locked through the refresh. Do not cache command closures or credentials.
+  const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   async function run<T>(job: () => Promise<T>, success = '操作成功', done?: (value: T) => void) {
     if (lock.current) return false
     lock.current = true
+    setBusy(true)
     setError('')
     try {
-      const data = (await mutation.mutateAsync(job)) as T
+      const data = await job()
       if (success) Message.success(success)
       done?.(data)
       await refresh()
       return true
     } catch (e) {
       const err = normalizeError(e)
+      if (err.code === 'SESSION_CHANGED') return false
+      if (err.status === 403) await client.invalidateQueries()
       setError(err.message)
       Message.error({ content: err.message, duration: 4500 })
       if (err.status === 409) await refresh()
       return false
     } finally {
       lock.current = false
+      setBusy(false)
     }
   }
-  return { run, busy: mutation.isPending, error, clear: () => setError('') }
+  return { run, busy, error, clear: () => setError('') }
 }
 export function useCountdown() {
   const [seconds, setSeconds] = useState(0)

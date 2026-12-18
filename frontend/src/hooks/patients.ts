@@ -1,3 +1,4 @@
+import { mockEnabled } from '@/app/config'
 import { useInfiniteQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useCan, useSession } from '@/stores/session'
@@ -9,10 +10,13 @@ import { useData } from './data'
 export function usePatientOptions(id: string, active = true) {
   const [search, setSearch] = useState('')
   const token = useSession((s) => s.token)
+  const accessRevision = useSession((s) => s.accessRevision)
   const enabled = useCan('patient.read') && active
   const keyword = search.trim()
   const query = useInfiniteQuery({
-    queryKey: [token, 'patient-options', keyword],
+    queryKey: [token, accessRevision, 'patient-options', keyword],
+    refetchInterval: mockEnabled ? false : 10000,
+    gcTime: mockEnabled ? undefined : 0,
     initialPageParam: 1,
     queryFn: ({ pageParam }) =>
       patientService.list({ keyword: keyword || undefined, page: pageParam, pageSize: 20 }),
@@ -23,7 +27,12 @@ export function usePatientOptions(id: string, active = true) {
   const rows = new Map(
     query.data?.pages.flatMap((p) => p.items.map((item) => [item.id, item] as const)) ?? [],
   )
-  const detail = useData('patient', () => patientService.getById(id), id, enabled && !!id && !rows.has(id))
+  const detail = useData(
+    'patient',
+    () => patientService.getById(id),
+    id,
+    enabled && !!id && (!mockEnabled || !rows.has(id)),
+  )
   const current = rows.get(id) ?? detail.data
   if (!keyword && current) rows.set(current.id, current)
   return {

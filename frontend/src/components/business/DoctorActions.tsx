@@ -1,8 +1,17 @@
+import { currentMaterials } from '@/utils/materials'
+import { mockEnabled } from '@/app/config'
+import { TargetVerification } from './TargetVerification'
 import { useState } from 'react'
 import { useNavigate, Link } from 'react-router-dom'
-import { Button, Alert, Card, Checkbox, Form, Input, Modal, Tag } from '@arco-design/web-react'
+import { Button, Alert, Card, Checkbox, Form, Input, Modal, Tag, Select } from '@arco-design/web-react'
 import { IconPlus } from '@arco-design/web-react/icon'
-import { followupPlanService, followupTaskService, userService, reviewService } from '@/services'
+import {
+  followupPlanService,
+  followupTaskService,
+  userService,
+  reviewService,
+  documentService,
+} from '@/services'
 import type { RoundView, RoundDetail, Recommendation, ReportView } from '@/contracts/clinical'
 import type { Finding } from '@/contracts/audit'
 import { Command, commentField, reasonField } from '@/components/forms/Command'
@@ -23,7 +32,7 @@ export function Register({
 }) {
   const navigate = useNavigate(),
     can = useCan('followup.register')
-  if (!can || r.task || r.status !== 'OPEN') return null
+  if (!can || r.task || r.status !== 'OPEN' || r.plan.status !== 'ACTIVE') return null
   const a = r.appointments.find((x) => x.status === 'BOOKED')
   return (
     <Command
@@ -59,8 +68,16 @@ export function Register({
 export function Assign({ r, compact }: { r: RoundView; compact?: boolean }) {
   const can = useCan('followup.assign'),
     t = r.task
+  const me = useMe()
   const nurses = useData('nurses', () => userService.staffOptions('NURSE'), null, can && !!t && !t.ownerId)
   if (!can || !t || t.ownerId || r.status !== 'OPEN') return null
+  if (
+    !mockEnabled &&
+    (t.assignedId || t.requiresCoordination) &&
+    (!me.permissions.includes('patient.transfer') ||
+      !me.managedDepartments.includes(r.patient.departmentId))
+  )
+    return <Tag>待科室协调人重派</Tag>
   const options =
     nurses.data?.items
       .filter((n) => n.departmentId === r.patient.departmentId && n.id !== t.assignedId)
@@ -68,7 +85,7 @@ export function Assign({ r, compact }: { r: RoundView; compact?: boolean }) {
   return (
     <Command
       type={compact ? 'text' : 'primary'}
-      label={t.assignedId ? '重新分派' : '分派护士'}
+      label={t.assignedId || t.requiresCoordination ? '重新分派' : '分派护士'}
       fields={[{ key: 'nurseId', label: '接收护士', options }]}
       submit={(v) => followupTaskService.assign(t.id, { expectedVersion: t.version, nurseId: v.nurseId })}
       success="分派成功，请等待护士签收"
@@ -81,11 +98,26 @@ export function Amend({ r }: { r: RoundView }) {
   const [open, setOpen] = useState(false),
     action = useAction()
   const allowed = useCan('followup.plan')
+  const [snapshot, setSnapshot] = useState(r)
+  const canRead = useCan('report.read')
+  const sources = useData(
+    'amend-sources',
+    () => documentService.forPatient(r.patientId),
+    r.patientId,
+    open && !mockEnabled && canRead,
+  )
   const [form] = Form.useForm()
-  if (!allowed || r.status !== 'OPEN') return null
+  if (!allowed || r.status !== 'OPEN' || r.plan.status !== 'ACTIVE') return null
   return (
     <>
-      <Button onClick={() => setOpen(true)}>变更计划</Button>
+      <Button
+        onClick={() => {
+          setSnapshot(r)
+          setOpen(true)
+        }}
+      >
+        变更计划
+      </Button>
       <Modal
         title="变更本轮计划"
         visible={open}
@@ -97,16 +129,20 @@ export function Amend({ r }: { r: RoundView }) {
         <Form
           layout="vertical"
           form={form}
-          initialValues={{ period: r.plan.period, requirements: r.plan.requirements, comment: '' }}
+          initialValues={{
+            period: snapshot.plan.period,
+            requirements: snapshot.plan.requirements,
+            comment: '',
+          }}
           onSubmit={(b) =>
             action.run(
               () =>
-                followupPlanService.amend(r.id, {
-                  expectedVersion: r.version,
+                followupPlanService.amend(snapshot.id, {
+                  expectedVersion: snapshot.version,
                   period: b.period,
                   requirements: b.requirements,
                   comment: b.comment,
-                  sourceVersionId: null,
+                  sourceVersionId: b.sourceVersionId || null,
                 }),
               '本轮计划已更新',
               () => setOpen(false),
@@ -119,6 +155,25 @@ export function Amend({ r }: { r: RoundView }) {
           <Form.Item field="requirements" label="医疗要求" rules={[{ required: true }]}>
             <Input.TextArea />
           </Form.Item>
+          {!mockEnabled && canRead && (
+            <Form.Item field="sourceVersionId" label="新的依据版本">
+              <Select
+                placeholder="保留原依据，原件更正时请重新选择"
+                allowClear
+                loading={sources.isLoading}
+                options={sources.data?.items
+                  .filter(
+                    (d) =>
+                      d.status === 'VERIFIED' &&
+                      (!d.current.targetIds.length || d.current.targetIds.includes(r.targetId)),
+                  )
+                  .map((d) => ({
+                    value: d.current.id,
+                    label: d.code + ' · V' + d.current.version + ' · ' + d.examDate,
+                  }))}
+              />
+            </Form.Item>
+          )}
           <Form.Item field="comment" label="变更原因" rules={[{ required: true }]}>
             <Input.TextArea placeholder="请输入医疗依据或会诊意见" />
           </Form.Item>
@@ -126,13 +181,6 @@ export function Amend({ r }: { r: RoundView }) {
         <Alert content="保留原轮次与旧计划版本。已有预约如需调整，应单独协调。" />
       </Modal>
     </>
-  )
-}
-export function currentMaterials(reports: ReportView[]) {
-  return reports.filter(
-    (d) =>
-      ['RECHECK', 'SUPPLEMENT'].includes(d.kind) &&
-      !reports.some((x) => x.supplementsVersionId === d.current.id),
   )
 }
 export function Supplement({ r, reports, f }: { r: RoundView; reports: ReportView[]; f?: Finding }) {
@@ -205,22 +253,25 @@ export function EvidenceReview({ r }: { r: RoundDetail }) {
         {human && <Tag color="green">医生已人工核实目标关联</Tag>}
         <div className="actions">
           <Supplement r={r} reports={r.reports} />
-          {me.permissions.includes('report.medicalReview') && (
-            <Command
-              label="人工核实目标"
-              disabled={!checked}
-              fields={[commentField('目标关联依据')]}
-              submit={(v) =>
-                reviewService.confirmTarget(r.id, {
-                  expectedVersion: r.version,
-                  evidenceIds: versions,
-                  comment: v.comment,
-                })
-              }
-            >
-              请记录原目标与所选报告的人工核实依据，确认内容会保留在审核记录中。
-            </Command>
-          )}
+          {me.permissions.includes('report.medicalReview') &&
+            (!mockEnabled ? (
+              <TargetVerification r={r} docs={materials} disabled={!checked} />
+            ) : (
+              <Command
+                label="人工核实目标"
+                disabled={!checked}
+                fields={[commentField('目标关联依据')]}
+                submit={(v) =>
+                  reviewService.confirmTarget(r.id, {
+                    expectedVersion: r.version,
+                    evidenceIds: versions,
+                    comment: v.comment,
+                  })
+                }
+              >
+                请记录原目标与所选报告的人工核实依据，确认内容会保留在审核记录中。
+              </Command>
+            ))}
           {me.permissions.includes('followup.complete') && (
             <Command
               label="确认本轮完成"
@@ -249,37 +300,65 @@ export function EvidenceReview({ r }: { r: RoundDetail }) {
 }
 export function NextReview({
   rec,
-  completed,
+  round,
   f,
 }: {
   rec: Recommendation
-  completed: boolean
+  round?: RoundView | null
   f?: Finding
 }) {
-  const [mode, setMode] = useState<'correct' | 'approve'>(),
-    [period, setPeriod] = useState<Period | null>(rec.period),
+  const completed = round?.status === 'COMPLETED'
+  const [edit, setEdit] = useState<{
+    mode: 'correct' | 'approve'
+    recId: string
+    version: number
+    issueVersion?: number
+    roundVersion?: number
+  }>()
+  const mode = edit?.mode
+  const stale =
+    !!edit &&
+    (edit.recId !== rec.id ||
+      edit.version !== rec.version ||
+      edit.issueVersion !== f?.version ||
+      edit.roundVersion !== round?.version)
+  const [period, setPeriod] = useState<Period | null>(rec.period),
     [comment, setComment] = useState('')
   const action = useAction(),
     me = useMe()
-  function open(m: typeof mode) {
+  function open(m: 'correct' | 'approve') {
     setPeriod(rec.period)
     setComment('')
-    setMode(m)
+    setEdit({
+      mode: m,
+      recId: rec.id,
+      version: rec.version,
+      issueVersion: f?.version,
+      roundVersion: round?.version,
+    })
   }
   async function submit() {
-    if (!period || !comment.trim()) return
+    if (!edit || stale || !period || !comment.trim()) return
     await action.run(
       () =>
         mode === 'correct' && f
-          ? reviewService.correctRecommendation(f.id, { period, comment, expectedVersion: f.version })
+          ? reviewService.correctRecommendation(f.id, {
+              period,
+              comment,
+              expectedVersion: edit.issueVersion!,
+            })
           : reviewService.reviewNextRound(rec.id, {
               decision: 'APPROVE_NEXT',
               period,
               comment,
-              expectedVersion: rec.version,
+              expectedVersion: edit.version,
+              registration:
+                !mockEnabled && completed && edit.roundVersion
+                  ? { roundVersion: edit.roundVersion }
+                  : undefined,
             }),
       '下一轮建议已更新',
-      () => setMode(undefined),
+      () => setEdit(undefined),
     )
   }
   return (
@@ -293,7 +372,11 @@ export function NextReview({
       <p className="pre">{rec.description}</p>
       {rec.status === 'PENDING_REVIEW' && me.permissions.includes('report.medicalReview') && (
         <>
-          {!completed && <p className="small muted">完成本轮后可确认下一轮计划。</p>}
+          {!completed && (
+            <p className="small muted">
+              {mockEnabled ? '完成本轮后可确认下一轮计划。' : '可提前审核。本轮完成后再登记下一轮任务。'}
+            </p>
+          )}
           <div className="actions mt">
             {f && me.permissions.includes('audit.review') && (
               <Button onClick={() => open('correct')}>更正建议</Button>
@@ -311,24 +394,38 @@ export function NextReview({
               }
             />
             {me.permissions.includes('followup.plan') && me.permissions.includes('followup.register') && (
-              <Button type="primary" disabled={!completed} onClick={() => open('approve')}>
+              <Button type="primary" disabled={mockEnabled && !completed} onClick={() => open('approve')}>
                 审核下一轮
               </Button>
             )}
           </div>
         </>
       )}
+      {!mockEnabled && rec.status === 'CONFIRMED' && !rec.nextRoundId && completed && (
+        <Button onClick={() => open('approve')}>登记已审核下一轮</Button>
+      )}
       {rec.nextRoundId && <Link to={'/doctor/followups/' + rec.nextRoundId}>查看新一轮随访</Link>}
       <Modal
         visible={!!mode}
-        title={mode === 'correct' ? '更正候选建议' : '确认下一轮计划并登记任务'}
-        okButtonProps={{ disabled: !comment.trim() || !period }}
-        onCancel={() => setMode(undefined)}
+        title={
+          mode === 'correct'
+            ? '更正候选建议'
+            : completed
+              ? '确认下一轮计划并登记任务'
+              : '提前审核下一轮建议'
+        }
+        okButtonProps={{ disabled: stale || !comment.trim() || !period }}
+        onCancel={() => setEdit(undefined)}
         onOk={submit}
         confirmLoading={action.busy}
       >
         <div className="stack">
-          <PeriodInput value={period} onChange={setPeriod} />
+          {stale && <Alert type="warning" content="建议已更新，请关闭后重新核实" />}
+          {rec.status === 'CONFIRMED' ? (
+            <b>已审核 · {periodText(rec.period)}</b>
+          ) : (
+            <PeriodInput value={period} onChange={setPeriod} />
+          )}
           <Input.TextArea placeholder="填写审核依据及复查要求" value={comment} onChange={setComment} />
         </div>
       </Modal>

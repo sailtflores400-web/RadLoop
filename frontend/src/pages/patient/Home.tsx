@@ -1,5 +1,5 @@
 import { Link, useParams } from 'react-router-dom'
-import { Button, Card, Tag, Timeline, Pagination } from '@arco-design/web-react'
+import { Alert, Button, Card, Tag, Timeline, Pagination } from '@arco-design/web-react'
 import {
   IconArrowRight,
   IconCalendar,
@@ -61,7 +61,8 @@ export default function PatientHome() {
         const next = d.rounds
           .filter((r) => r.status === 'OPEN')
           .sort((a, b) => startOf(a.plan.period).localeCompare(startOf(b.plan.period)))[0]
-        const current = next ?? d.rounds[0]
+        const reviewing = d.rounds.filter((r) => r.resultUnderReview)
+        const current = next ?? reviewing[0] ?? d.rounds[0]
         return (
           <div className="stack patient-home">
             <div className="between">
@@ -72,7 +73,7 @@ export default function PatientHome() {
               <section className="next-card">
                 <div className="row">
                   <IconCalendar />
-                  {next?.resultUnderReview
+                  {current?.resultUnderReview
                     ? '结果待重新审核'
                     : next?.overdue
                       ? '下一次复查 · 已逾期'
@@ -80,7 +81,15 @@ export default function PatientHome() {
                         ? '下一次复查'
                         : '随访进展'}
                 </div>
-                <h2>{next ? dateText(next) : current ? '本轮随访已完成' : '暂无复查安排'}</h2>
+                <h2>
+                  {next
+                    ? dateText(next)
+                    : current?.resultUnderReview
+                      ? '原结果已暂停使用'
+                      : current
+                        ? '本轮随访已完成'
+                        : '暂无复查安排'}
+                </h2>
                 <p>
                   {current
                     ? current.plan.exam + '　·　' + current.patient.doctorName
@@ -112,6 +121,16 @@ export default function PatientHome() {
                 </svg>
               </section>
             )}
+            {reviewing
+              .filter((r) => r.id !== current?.id)
+              .map((r) => (
+                <Link key={r.id} to={roundPath(r.id)}>
+                  <Alert
+                    type="warning"
+                    content={r.plan.exam + ' · 第 ' + r.sequence + ' 轮结果待重新审核，查看详情'}
+                  />
+                </Link>
+              ))}
             <div className="patient-actions">
               {[
                 { to: 'cases', label: '我的病例单', icon: <IconFile /> },

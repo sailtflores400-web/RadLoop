@@ -28,7 +28,7 @@ export default function AuthLayout({ children }: { children: ReactNode }) {
           </div>
         </div>
         <footer>
-          Powered by SGLang <b>·</b> RadLoop
+          医疗影像随访协作 <b>·</b> RadLoop
         </footer>
       </section>
       <section className="auth-content">

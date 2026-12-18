@@ -1,8 +1,9 @@
+import { evidenceSegments } from '@/utils/evidence'
 import { useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { Alert, Button, Card, DatePicker, Select, Tabs, Tag } from '@arco-design/web-react'
 import { IconScan } from '@arco-design/web-react/icon'
-import { auditService, reviewService } from '@/services'
+import { auditService, reviewService, arrangementService } from '@/services'
 import { usePatientOptions } from '@/hooks/patients'
 import { useAction, useData, useList } from '@/hooks/data'
 import { useMe } from '@/stores/session'
@@ -76,6 +77,7 @@ export function Audit() {
   const people = usePatientOptions(patient, scope === 'PATIENT')
   const action = useAction()
   const jobId = params.get('job')
+  const [submitted, setSubmitted] = useState<string[]>([])
   function openJob(id: string, resetScope = false) {
     const next = new URLSearchParams(params)
     next.set('job', id)
@@ -96,7 +98,10 @@ export function Audit() {
           to: date?.[1],
         }),
       '核查任务已提交',
-      (res) => openJob(res.jobId, true),
+      (res) => {
+        setSubmitted(res.jobIds ?? [])
+        openJob(res.jobId, true)
+      },
     )
   }
   return (
@@ -162,14 +167,34 @@ export function Audit() {
           <Alert type="warning" className="mt" content="智能核查已关闭，可继续人工登记和审核。" />
         )}
       </Card>
+      {submitted.length > 1 && (
+        <Card title={'本次范围内有 ' + submitted.length + ' 个核查任务'}>
+          <p>相同输入会沿用原任务。选择下方编号查看每项实际进度。</p>
+          <div className="actions wrap">
+            {submitted.map((id) => (
+              <Button
+                key={id}
+                size="mini"
+                type={id === jobId ? 'primary' : 'secondary'}
+                onClick={() => openJob(id)}
+              >
+                {id.slice(0, 8)}
+              </Button>
+            ))}
+          </div>
+        </Card>
+      )}
       {jobId && <JobProgress id={jobId} />}
       <Async query={overview}>
         {(d) => (
           <Metrics
             ai
-            items={['负责患者', '待核查文档', '待核实异常', '失败或数据缺失'].map((label, i) => ({
+            items={(mockEnabled
+              ? ['负责患者', '待核查文档', '待核实异常', '失败或数据缺失']
+              : ['负责患者', '排队或执行中', '待审核事项', '资料待核实', '技术失败']
+            ).map((label, i) => ({
               label,
-              value: [d.patients, d.pendingDocs, d.pendingFindings, d.gaps][i],
+              value: [d.patients, d.pendingDocs, d.pendingFindings, d.gaps, d.failures ?? 0][i],
               unit: '',
               route: '',
             }))}
@@ -182,21 +207,22 @@ export function Audit() {
   )
 }
 function Highlight({ content, refs }: { content: string; refs: EvidenceReference[] }) {
-  const parts = [],
-    ordered = refs.slice().sort((a, b) => a.start - b.start)
-  let cursor = 0
-  for (const e of ordered) {
-    if (e.start < cursor || content.slice(e.start, e.end) !== e.quote) continue
-    parts.push(
-      content.slice(cursor, e.start),
-      <mark key={e.id} id={'evidence-' + e.id}>
-        {e.quote}
-      </mark>,
-    )
-    cursor = e.end
-  }
-  parts.push(content.slice(cursor))
-  return <p className="pre">{parts}</p>
+  return (
+    <p className="pre">
+      {evidenceSegments(content, refs).map((part) =>
+        part.marked ? (
+          <mark key={part.offset}>
+            {part.starts.map((id) => (
+              <span key={id} id={'evidence-' + id} />
+            ))}
+            {part.text}
+          </mark>
+        ) : (
+          part.text
+        ),
+      )}
+    </p>
+  )
 }
 function Disposition({ f }: { f: FindingDetail }) {
   const me = useMe(),
@@ -204,6 +230,34 @@ function Disposition({ f }: { f: FindingDetail }) {
     pending = f.status === 'PENDING_REVIEW',
     allowed = me.permissions.includes('audit.review')
   if (!pending) return <Alert content={f.note || '本次核查已处置或证据已更正，不能再次确认。'} />
+  if (f.correction && r) {
+    return (
+      <div className="actions">
+        {allowed && me.permissions.includes('followup.complete') && (
+          <Command
+            label="复核更正及公开结论"
+            type="primary"
+            fields={[
+              commentField('复核依据'),
+              { ...commentField('复核后的公开结论', 'result', r.result), max: 5000 },
+            ]}
+            submit={(v) =>
+              arrangementService.reviewCorrection(f.id, {
+                expectedVersion: f.version,
+                roundVersion: r.version,
+                versionIds: f.versionIds,
+                comment: v.comment,
+                result: v.result,
+              })
+            }
+          >
+            请逐一核对下方版本及原结案决定。保留原决定和已完成任务，全部更正复核后再显示结论。
+          </Command>
+        )}
+        <Link to={'/doctor/followups/' + r.id}>原轮次及决定</Link>
+      </div>
+    )
+  }
   return (
     <div className="actions">
       {allowed && (
@@ -217,7 +271,7 @@ function Disposition({ f }: { f: FindingDetail }) {
         />
       )}
       {allowed &&
-        f.kind === 'MISSING' &&
+        (f.kind === 'MISSING' || (!mockEnabled && f.kind === 'DATA_GAP' && !r)) &&
         (!r ? (
           me.permissions.includes('followup.plan') && (
             <Link to={'/doctor/followups/new?findingId=' + f.id}>确认随访计划</Link>
@@ -309,11 +363,35 @@ export function FindingPage() {
                         ['判断说明', f.assessment.reason],
                         ['数据范围', f.coverage ? '已覆盖授权数据' : '覆盖不完整'],
                         ['任务台账', label(f.ledger)],
+                        ...(f.ledgerInfo
+                          ? [
+                              ['台账来源', f.ledgerInfo.source] as [string, string],
+                              ['覆盖时间', f.ledgerInfo.start + ' 至 ' + f.ledgerInfo.end] as [
+                                string,
+                                string,
+                              ],
+                              [
+                                '核实记录',
+                                f.ledgerInfo.verifier + ' · ' + fmt(f.ledgerInfo.verifiedAt),
+                              ] as [string, string],
+                            ]
+                          : []),
                       ]}
                     />
                   </div>
                 </Card>
                 <Card title="有效计划与执行情况">
+                  {!!f.appointments?.length && (
+                    <div className="note-box">
+                      <b>核查时匹配的预约 · {f.appointments.length} 条</b>
+                      {f.appointments.map((a) => (
+                        <p key={a.id}>
+                          {a.date} {a.slot} · {a.hospital} · {a.exam}
+                        </p>
+                      ))}
+                      {f.appointments.length > 1 && <p>请先核实预约归属。</p>}
+                    </div>
+                  )}
                   {r ? (
                     <Info
                       items={[
@@ -340,7 +418,11 @@ export function FindingPage() {
                     <div className="note-box" key={x.versionId}>
                       {x.facts.map((fact, i) => (
                         <div key={i}>
-                          <a href={'#evidence-' + fact.evidenceIds[0]}>定位原句</a>{' '}
+                          {fact.evidenceIds.map((id, index) => (
+                            <a className="mr" key={id} href={'#evidence-' + id}>
+                              定位原句{index ? index + 1 : ''}
+                            </a>
+                          ))}{' '}
                           <span className="small soft">
                             {
                               {
@@ -350,9 +432,24 @@ export function FindingPage() {
                                 MATERIAL: '材料信息',
                               }[fact.kind]
                             }{' '}
-                            · 置信度 {Math.round(fact.confidence * 100)}%
+                            {mockEnabled
+                              ? '· 置信度 ' + Math.round((fact.confidence ?? 0) * 100) + '%'
+                              : '· 待医生核实'}
                           </span>
-                          <p>{fact.value}</p>
+                          {fact.target && (
+                            <p>
+                              <b>{[fact.target, fact.exam].join(' · ')}</b>
+                            </p>
+                          )}
+                          <p>
+                            {[fact.action, fact.assessment, fact.timingRaw, fact.precision]
+                              .filter((v): v is string => !!v)
+                              .map(label)
+                              .join(' · ')}
+                          </p>
+                          {fact.scope && <p>范围 · {fact.scope}</p>}
+                          {!!fact.qualifiers?.length && <p>限定 · {fact.qualifiers.join('、')}</p>}
+                          <p className="pre">{fact.value}</p>
                         </div>
                       ))}
                       {x.warnings.map((w) => (
@@ -362,15 +459,15 @@ export function FindingPage() {
                       ))}
                     </div>
                   ))}
-                  {f.changes.map((c) => (
-                    <p key={c.sourceVersionId} className="mt">
+                  {f.changes.map((c, i) => (
+                    <p key={c.sourceVersionId + i} className="mt">
                       {c.confirmed ? '正式会诊' : '讨论中'} · {periodText(c.proposed)}
                     </p>
                   ))}
                 </Card>
                 {f.recommendation && (
                   <Card title="下一轮建议">
-                    <NextReview f={f} rec={f.recommendation} completed={r?.status === 'COMPLETED'} />
+                    <NextReview f={f} rec={f.recommendation} round={r} />
                   </Card>
                 )}
               </div>

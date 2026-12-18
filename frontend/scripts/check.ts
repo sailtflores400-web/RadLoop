@@ -3,7 +3,7 @@ import { posix } from 'node:path'
 import { forbiddenImport } from './dependencies'
 import ts from 'typescript'
 import { yamlContract } from './contract'
-import { api } from '../src/contracts/api'
+import { httpApi as api } from '../src/contracts/phase2'
 import { listInputs } from '../src/contracts/filters'
 const failures: string[] = []
 const modules = new Set<string>()

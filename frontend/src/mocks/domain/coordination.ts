@@ -202,7 +202,7 @@ export const coordinationHandlers: Handlers<
   cancelBooking(ctx, b, id) {
     const { db } = ctx,
       a = requireRow(db.appointments, id),
-      task = currentTask(db, a.roundId)
+      task = a.roundId ? currentTask(db, a.roundId) : undefined
     allow(task && task.ownerId === ctx.me.id)
     activeTask(task)
     checkVersion(a, b.expectedVersion)
@@ -214,7 +214,7 @@ export const coordinationHandlers: Handlers<
       task.appointmentId = null
       touch(task)
     }
-    event(ctx, a.roundId, '取消预约', b.reason, true, 'appointment.read')
+    event(ctx, task.roundId, '取消预约', b.reason, true, 'appointment.read')
     toPatient(db, a.patientId, '预约已取消', b.reason, '/patient/followups/' + a.roundId)
     log(ctx, '取消预约', id)
     return reference(a)
@@ -237,7 +237,7 @@ export const coordinationHandlers: Handlers<
     const { db, me } = ctx,
       a = requireRow(db.appointments, b.appointmentId)
     allow(me.patientId === a.patientId)
-    const t = currentTask(db, a.roundId)
+    const t = a.roundId ? currentTask(db, a.roundId) : undefined
     ensure(t && a.status === 'BOOKED' && t.appointmentId === a.id, '预约未关联执行任务')
     activeTask(t)
     checkVersion(a, expectedVersion)

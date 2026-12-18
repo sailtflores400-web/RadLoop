@@ -1,0 +1,44 @@
+{
+  "schemaVersion": "1.0",
+  "kind": "addendum",
+  "candidates": [
+    {
+      "target": "右肺上叶结节",
+      "exam": "胸部 CT",
+      "qualifiers": [],
+      "evidence": [
+        {
+          "ref": "d2",
+          "version": 1,
+          "quote": "更正右肺上叶结节本次未评价一句，与 4 月影像对照右肺上叶结节稳定。"
+        }
+      ],
+      "action": "replace",
+      "replaces": {
+        "ref": "d1",
+        "version": 1,
+        "quote": "右肺上叶结节本次未评价。"
+      },
+      "assessment": "evaluated",
+      "next": {
+        "target": "右肺上叶结节",
+        "exam": "胸部 CT",
+        "qualifiers": [],
+        "evidence": [
+          {
+            "ref": "d2",
+            "version": 1,
+            "quote": "建议 2027 年 3 月复查胸部 CT，对照右肺上叶结节。"
+          }
+        ],
+        "action": "recommend",
+        "timing": {
+          "raw": "2027 年 3 月",
+          "precision": "month",
+          "value": "2027-03"
+        },
+        "scope": "右肺上叶结节复查时间"
+      }
+    }
+  ]
+}

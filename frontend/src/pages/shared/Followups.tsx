@@ -1,3 +1,5 @@
+import { mockEnabled } from '@/app/config'
+import { AssignmentInbox } from '@/components/business/Arrangements'
 import { Link, useNavigate } from 'react-router-dom'
 import { Button, Tabs, Tag } from '@arco-design/web-react'
 import { IconPlus } from '@arco-design/web-react/icon'
@@ -40,6 +42,7 @@ export function Rounds({ patientId }: { patientId?: string }) {
             { value: 'COMPLETED', label: '已完成' },
           ],
           kinds: [
+            { value: 'LIVE', label: '有效执行任务' },
             { value: 'UNREGISTERED', label: '未登记任务' },
             { value: 'OVERDUE', label: '已逾期' },
             ...taskOptions,
@@ -117,6 +120,7 @@ export function Tasks() {
       <PageTitle title="随访任务">
         <DutyQueue />
       </PageTitle>
+      {!mockEnabled && <AssignmentInbox />}
       <DataTable<TaskView>
         state={state}
         width={1040}
@@ -175,9 +179,11 @@ export function Tasks() {
             })
           }
         >
-          {tabs.map((t) => (
-            <Tabs.TabPane key={t.value} title={t.label} />
-          ))}
+          {tabs
+            .filter((t) => mockEnabled || !['PENDING_ACCEPTANCE', 'COMPLETED'].includes(t.value))
+            .map((t) => (
+              <Tabs.TabPane key={t.value} title={t.label} />
+            ))}
         </Tabs>
         {state.params.kind && state.params.kind !== 'SUPPLEMENT' && (
           <Tag closable className="mb" onClose={() => state.filter({ kind: undefined })}>

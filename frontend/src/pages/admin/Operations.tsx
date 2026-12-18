@@ -143,8 +143,12 @@ export function AdminHome() {
           {me.permissions.includes('admin.supervise') && <DepartmentsTable d={d} />}
           <div className="section-grid">
             {monitor.data && (
-              <Card title="AI 推理趋势" extra="文档 / min">
-                <Chart data={monitor.data.throughput} height={310} />
+              <Card title="AI 推理趋势" extra={mockEnabled ? '文档 / min' : '近 15 分钟 · 成功请求 / 分钟'}>
+                {monitor.data.throughput.length ? (
+                  <Chart data={monitor.data.throughput} height={310} />
+                ) : (
+                  <Blank text="当前配置暂无近期推理记录" />
+                )}
               </Card>
             )}
             {me.permissions.includes('admin.audit') && <RecentLogs d={d} />}
@@ -198,9 +202,17 @@ export function Inference() {
         <div className="stack">
           <PageTitle title="AI 推理中心" sub={simulation}>
             <Tag
-              color={m.services.find((s) => s.name === 'SGLang')?.status === 'ONLINE' ? 'green' : 'gray'}
+              color={
+                m.services.find((s) => s.name === (mockEnabled ? 'SGLang' : '推理服务'))?.status ===
+                'ONLINE'
+                  ? 'green'
+                  : 'gray'
+              }
             >
-              SGLang · {label(m.services.find((s) => s.name === 'SGLang')?.status ?? '')}
+              {mockEnabled ? 'SGLang' : '推理服务'} ·{' '}
+              {label(
+                m.services.find((s) => s.name === (mockEnabled ? 'SGLang' : '推理服务'))?.status ?? '',
+              )}
             </Tag>
           </PageTitle>
           <Metrics items={m.metrics} ai />
@@ -209,29 +221,69 @@ export function Inference() {
               <Info
                 items={[
                   ['模型名称', m.model],
-                  ['推理引擎', 'SGLang'],
+                  [
+                    '推理引擎',
+                    mockEnabled ? 'SGLang' : m.services.find((s) => s.name === '推理服务')?.description,
+                  ],
                   ['计算资源', m.device],
                   ['任务模式', '后台队列 · 异步核查'],
+                  ['提供方', m.configuration?.provider ?? '—'],
+                  ['提示词标识', m.configuration?.prompt ?? '未提供'],
+                  [
+                    '并发与重试',
+                    m.configuration
+                      ? m.configuration.concurrency +
+                        ' 并发 · ' +
+                        m.configuration.timeout +
+                        ' 秒超时 · ' +
+                        m.configuration.retries +
+                        ' 次重试'
+                      : '—',
+                  ],
+                  [
+                    '输入与输出限额',
+                    m.configuration
+                      ? m.configuration.maxInput + ' / ' + m.configuration.maxOutput + ' 字节'
+                      : '—',
+                  ],
                   ['访问范围', '仅显示技术指标与脱敏任务状态'],
                 ]}
               />
             </Card>
             <Card title="GPU 资源">
-              <Resources items={m.gpu} />
+              {m.gpu.length ? <Resources items={m.gpu} /> : <Blank text="未采集 GPU 指标" />}
             </Card>
           </div>
           <div className="section-grid">
-            <Card title="吞吐趋势" extra="文档 / min">
-              <Chart data={m.throughput} />
+            <Card title="吞吐趋势" extra={mockEnabled ? '文档 / min' : '近 15 分钟 · 成功请求 / 分钟'}>
+              {m.throughput.length ? (
+                <Chart data={m.throughput} />
+              ) : (
+                <Blank text="当前配置暂无近期推理记录" />
+              )}
             </Card>
-            <Card title="P95 延迟趋势" extra="ms">
-              <Chart data={m.latency} color="#4f7cde" unit=" ms" />
+            <Card title={mockEnabled ? 'P95 延迟趋势' : '最近执行耗时'} extra="ms">
+              {m.latency.length ? (
+                <Chart data={m.latency} color="#4f7cde" unit=" ms" />
+              ) : (
+                <Blank text="当前配置暂无近期推理记录" />
+              )}
             </Card>
           </div>
           <Queue m={m} />
-          <JobQueue enabled={m.services.some((s) => s.name === 'SGLang' && s.status === 'ONLINE')} />
-          <Card title={mockEnabled ? '模拟性能对比' : '性能对比'} extra="文档 / min">
-            <Chart data={m.compare} type="bar" />
+          <JobQueue
+            enabled={
+              m.configuration?.enabled ??
+              m.services.some(
+                (s) => s.name === (mockEnabled ? 'SGLang' : '推理服务') && s.status === 'ONLINE',
+              )
+            }
+          />
+          <Card
+            title={mockEnabled ? '模拟性能对比' : '性能对比'}
+            extra={mockEnabled ? '文档 / min' : '尚未接入真实模型'}
+          >
+            {m.compare.length ? <Chart data={m.compare} type="bar" /> : <Blank text="无实测对比数据" />}
           </Card>
         </div>
       )}

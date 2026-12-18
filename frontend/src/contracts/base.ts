@@ -1,8 +1,11 @@
 import { z } from 'zod'
 export const id = z.string().regex(/^[a-zA-Z0-9_-]{1,80}$/)
-export const text = z.string().trim().min(1, '请填写此项').max(5000)
-export const name = z.string().trim().min(1, '请填写此项').max(80)
-export const note = z.string().trim().max(5000)
+// Source text must preserve leading whitespace, line breaks and code-point positions.
+const unicodeText = z.string().refine((value) => !/[\u0000\ud800-\udfff]/u.test(value), '含无效字符')
+export const verbatim = unicodeText.min(1).max(5000).regex(/\S/, '请填写完整原文')
+export const text = unicodeText.trim().min(1, '请填写此项').max(5000)
+export const name = unicodeText.trim().min(1, '请填写此项').max(80)
+export const note = unicodeText.trim().max(5000)
 export const time = z.iso.datetime({ offset: true })
 export const date = z.iso.date()
 export const version = z.number().int().positive()
@@ -40,7 +43,10 @@ export type Query = z.infer<typeof query>
 export type Page<T> = { items: T[]; total: number; page: number; pageSize: number }
 export type Entity = { [K in keyof typeof entity]: z.infer<(typeof entity)[K]> }
 export const period = z.discriminatedUnion('precision', [
-  z.strictObject({ precision: z.literal('MONTH'), month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/) }),
+  z.strictObject({
+    precision: z.literal('MONTH'),
+    month: z.string().regex(/^(?!0000)\d{4}-(0[1-9]|1[0-2])$/),
+  }),
   z.strictObject({ precision: z.literal('DAY'), date }),
   z
     .strictObject({ precision: z.literal('RANGE'), start: date, end: date })

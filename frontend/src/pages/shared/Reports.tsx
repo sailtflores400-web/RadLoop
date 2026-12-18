@@ -25,7 +25,7 @@ export function Reports({ patientId }: { patientId?: string }) {
         filters={{
           placeholder: '患者、报告编号或医院',
           kinds: reportTypes,
-          statuses: options('SUBMITTED', 'PENDING_CHECK', 'NEEDS_SUPPLEMENT', 'VERIFIED'),
+          statuses: options('SUBMITTED', 'PENDING_CHECK', 'NEEDS_SUPPLEMENT', 'VERIFIED', 'STALE'),
           date: true,
         }}
         columns={[
@@ -79,7 +79,7 @@ function ReportPage({ report: d }: { report: ReportView }) {
   return (
     <div className="stack">
       <PageTitle title={d.code + ' · ' + label(d.kind)} back={back} sub={d.patient.name}>
-        {doctor && me.permissions.includes('report.medicalReview') && (
+        {doctor && d.status !== 'STALE' && me.permissions.includes('report.medicalReview') && (
           <Command
             label="更正报告"
             fields={[

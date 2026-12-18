@@ -1,0 +1,25 @@
+{
+  "schemaVersion": "1.0",
+  "kind": "schedule",
+  "candidates": [
+    {
+      "target": "右肺上叶结节",
+      "exam": "胸部 CT",
+      "qualifiers": [],
+      "evidence": [
+        {
+          "ref": "d1",
+          "version": 1,
+          "quote": "建议 2026 年 10 月复查胸部 CT，对照右肺上叶结节。"
+        }
+      ],
+      "action": "recommend",
+      "timing": {
+        "raw": "2026 年 10 月",
+        "precision": "month",
+        "value": "2026-10"
+      },
+      "scope": "右肺上叶结节复查时间"
+    }
+  ]
+}

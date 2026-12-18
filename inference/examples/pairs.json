@@ -1,0 +1,26 @@
+[
+  {
+    "input": "schedule.json",
+    "response": "schedule.json"
+  },
+  {
+    "input": "evaluation.json",
+    "response": "evaluation.json"
+  },
+  {
+    "input": "addendum.json",
+    "response": "addendum.json"
+  },
+  {
+    "input": "formal.json",
+    "response": "formal.json"
+  },
+  {
+    "input": "discussion.json",
+    "response": "discussion.json"
+  },
+  {
+    "input": "empty.json",
+    "response": "empty.json"
+  }
+]

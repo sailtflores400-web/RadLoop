@@ -1,3 +1,10 @@
+import { mockEnabled } from '@/app/config'
+import {
+  NewPatient,
+  BindingTicket,
+  RecordActions,
+  Coordination,
+} from '@/components/business/ArchiveActions'
 import { Avatar, Button, Card, Tabs, Tag } from '@arco-design/web-react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useMe } from '@/stores/session'
@@ -23,7 +30,13 @@ export function Patients() {
     list = useList('patients', patientService.list)
   return (
     <div className="stack">
-      <PageTitle title="患者管理" sub={me.departmentName} />
+      <PageTitle title="患者管理" sub={me.departmentName}>
+        {!mockEnabled && me.permissions.includes('report.medicalReview') && (
+          <Button onClick={() => navigate('/doctor/imports')}>数据导入</Button>
+        )}
+        {!mockEnabled && me.permissions.includes('caseSheet.create') && <NewPatient />}
+      </PageTitle>
+      {!mockEnabled && me.role === 'DOCTOR' && <Coordination />}
       <DataTable<Patient>
         state={list}
         filters={{
@@ -122,6 +135,11 @@ export function PatientDetail() {
               destroyOnHide
             >
               <Tabs.TabPane key="info" title="基本信息">
+                {!mockEnabled && has('caseSheet.create') && (
+                  <div className="actions mb">
+                    <BindingTicket patient={p} />
+                  </div>
+                )}
                 <Card title="档案信息">
                   <Info
                     columns={2}
@@ -138,6 +156,7 @@ export function PatientDetail() {
                   />
                 </Card>
                 <Responsibilities patient={p} />
+                {!mockEnabled && me.role === 'DOCTOR' && <RecordActions patient={p} />}
               </Tabs.TabPane>
               {has('caseSheet.read') && (
                 <Tabs.TabPane key="cases" title="病例单">

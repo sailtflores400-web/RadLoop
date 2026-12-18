@@ -1,3 +1,4 @@
+import { CodePointTextArea, lengthLimit } from '@/components/forms/CodePointTextArea'
 import { useRef, useState, type ReactNode } from 'react'
 import { Alert, Button, DatePicker, Form, Input, Modal, Select } from '@arco-design/web-react'
 import type { ButtonProps } from '@arco-design/web-react'
@@ -90,18 +91,21 @@ export function Command<T>({
               key={f.key}
               label={f.label}
               field={f.key}
-              rules={
-                f.optional
+              rules={[
+                ...(f.optional
                   ? []
                   : [
                       {
                         required: true,
                         message: '请填写' + f.label,
-                        validator: (v, cb) =>
+                        validator: (v: unknown, cb: (message?: string) => void) =>
                           cb(typeof v === 'string' && v.trim() ? undefined : '请填写' + f.label),
                       },
-                    ]
-              }
+                    ]),
+                ...(!f.options && (!f.type || f.type === 'text' || f.type === 'area')
+                  ? [lengthLimit(f.max ?? (f.type === 'area' ? 1000 : 80))]
+                  : []),
+              ]}
             >
               {f.options ? (
                 <Select
@@ -113,16 +117,15 @@ export function Command<T>({
               ) : f.type === 'date' ? (
                 <DatePicker style={{ width: '100%' }} placeholder="选择日期" />
               ) : f.type === 'area' ? (
-                <Input.TextArea
-                  maxLength={f.max ?? 1000}
-                  showWordLimit
+                <CodePointTextArea
+                  limit={f.max ?? 1000}
                   autoSize={{ minRows: 3, maxRows: 8 }}
                   placeholder={f.placeholder ?? '请输入' + f.label}
                 />
               ) : f.type === 'password' ? (
                 <Input.Password autoComplete="new-password" placeholder="至少 8 位字符" />
               ) : (
-                <Input placeholder={f.placeholder ?? '请输入' + f.label} maxLength={f.max ?? 80} />
+                <Input placeholder={f.placeholder ?? '请输入' + f.label} />
               )}
             </Form.Item>
           ))}

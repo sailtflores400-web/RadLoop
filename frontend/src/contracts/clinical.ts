@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { id, text, note, name, date, time, entity, period, version } from './base'
+import { id, text, verbatim, note, name, date, time, entity, period, version } from './base'
 import { patientRef } from './access'
 
 export const fileRecord = z.strictObject({
@@ -93,12 +93,14 @@ export const plan = z.strictObject({
   status: z.enum(['PENDING_REVIEW', 'ACTIVE', 'SUPERSEDED', 'CANCELLED']),
   sourceVersionId: id.nullable(),
   previousId: id.nullable(),
+  caseVersionId: id.nullable().optional(),
 })
 export const planInput = z.strictObject({
   patientId: id,
   targetId: id.nullable(),
   targetLabel: name,
   caseId: id.nullable(),
+  caseVersionId: id.nullable().optional(),
   exam: name,
   period,
   requirements: text,
@@ -131,14 +133,16 @@ export const task = z.strictObject({
     'CANCELLED',
   ]),
   assignedId: id.nullable(),
+  requiresCoordination: z.boolean().optional(),
   ownerId: id.nullable(),
   appointmentId: id.nullable(),
   acceptedAt: time.nullable(),
 })
 export const appointment = z.strictObject({
+  verificationPending: z.boolean().optional(),
   ...entity,
   patientId: id,
-  roundId: id,
+  roundId: id.nullable(),
   exam: name,
   hospital: name,
   date,
@@ -196,7 +200,7 @@ export const reportVersion = z.strictObject({
   ...entity,
   reportId: id,
   patientId: id,
-  content: text,
+  content: verbatim,
   signedAt: time.nullable().describe('原件签发时间，未知时为 null'),
   receivedAt: time,
   fileIds: z.array(id),
@@ -214,7 +218,7 @@ export const report = z.strictObject({
   exam: name,
   examDate: date,
   currentVersionId: id,
-  status: z.enum(['SUBMITTED', 'PENDING_CHECK', 'NEEDS_SUPPLEMENT', 'VERIFIED']),
+  status: z.enum(['SUBMITTED', 'PENDING_CHECK', 'NEEDS_SUPPLEMENT', 'VERIFIED', 'STALE']),
   source: z.enum(['HOSPITAL', 'PATIENT', 'IMPORT']),
   checkNote: note,
 })
@@ -239,7 +243,7 @@ export const reportInput = z.strictObject({
   hospital: name,
   examDate: date,
   signedAt: time.nullable().optional(),
-  content: text,
+  content: verbatim,
   fileIds: z.array(id).min(1),
   supplementsVersionId: id.nullable(),
 })
@@ -275,6 +279,11 @@ export const review = z.strictObject({
     'CONFIRM_TARGET',
     'LINK_EVIDENCE',
     'REGISTER',
+    'CANCEL_PLAN',
+    'REVIEW_CORRECTION',
+    'REVIEW_BOOKING',
+    'START_NEXT',
+    'SET_COMPARISON',
   ]),
   evidenceIds: z.array(id),
   comment: text,
@@ -304,7 +313,16 @@ export const taskView = task.extend({
   pendingHandover: handover.nullable(),
   contacted: z.boolean(),
 })
+export const planPublication = z.strictObject({
+  ...entity,
+  planId: id,
+  status: publication.shape.status,
+  receivedAt: time.nullable(),
+  reason: note,
+})
 export const roundView = round.extend({
+  published: planPublication.nullable().optional(),
+  examinedAt: date.nullable().optional(),
   patient: patientRef,
   target,
   plan,
@@ -313,6 +331,7 @@ export const roundView = round.extend({
   overdue: z.boolean(),
 })
 export const roundDetail = roundView.extend({
+  matchedBooking: appointment.nullable().optional(),
   plans: z.array(plan),
   requests: z.array(request),
   reports: z.array(reportView),
@@ -321,9 +340,12 @@ export const roundDetail = roundView.extend({
   timeline: z.array(timeline),
   recommendations: z.array(recommendation),
   reviews: z.array(review),
+  publications: z.array(planPublication).optional(),
+  comparisonVersionId: id.nullable().optional(),
   receipt: receipt.nullable(),
 })
 export const appointmentView = appointment.extend({
+  targetId: id.optional(),
   patient: patientRef,
   taskId: id.nullable(),
   ownerId: id.nullable(),

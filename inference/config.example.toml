@@ -1,0 +1,10 @@
+# Local only. No real model or credentials.
+provider = "off" # off | fixture | http
+endpoint = "http://127.0.0.1:19281/infer"
+model = ""
+prompt = ""
+timeout = 5.0
+max_input = 64000
+max_output = 64000
+concurrency = 1
+retries = 2

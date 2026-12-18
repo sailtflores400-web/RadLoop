@@ -10,20 +10,38 @@ import { PageTitle, DataTable, col, Status, Info } from '@/components/common/Vie
 import { Command } from '@/components/forms/Command'
 import { mockEnabled } from '@/app/config'
 import { fmt } from '@/utils/period'
-import { importColumns, type Batch } from '@/contracts/operations'
+import { importColumns as legacyColumns, phase2ImportColumns, type Batch } from '@/contracts/operations'
 import { label, options } from '@/utils/labels'
 const sources = options('REPORT', 'CONSULT', 'APPOINTMENT', 'LEDGER')
+const importColumns = mockEnabled ? legacyColumns : phase2ImportColumns
 const header = (source: Batch['source']) => importColumns[source].join(',')
+function instruction(source: Batch['source']) {
+  const prefix = '按档案编号 number 及当前主管权限匹配。'
+  if (source === 'LEDGER') return prefix + '填写 roundId 登记任务。台账完整性须另行核实。'
+  if (source === 'APPOINTMENT')
+    return (
+      prefix +
+      '填写 roundId，或用档案页的目标标识 targetIdentifier、预约号 code、检查项目 exam 登记独立预约。'
+    )
+  return (
+    prefix +
+    '无轮次可留空 roundId，关联目标请填档案页的 targetIdentifier。signedAt 含时区，未知则待核实。' +
+    (source === 'CONSULT'
+      ? '会诊引用原件须填 parentCode 及版本号 parentVersion，confirmed 仅 true 表示正式确认。'
+      : '')
+  )
+}
+
 function Importer({ close }: { close: () => void }) {
   const [source, setSource] = useState<Batch['source']>('REPORT'),
     [fileName, setFileName] = useState('手动导入.csv'),
     [csv, setCSV] = useState(header('REPORT') + '\n')
   const action = useAction()
   function submit() {
-    const parsed = Papa.parse<Record<string, string>>(csv.trim(), {
+    const parsed = Papa.parse<Record<string, string>>(csv, {
       header: true,
       skipEmptyLines: 'greedy',
-      transform: (v) => v.trim(),
+      transform: (v, field) => (field === 'content' ? v : v.trim()),
     })
     if (parsed.errors.length || !parsed.data.length) {
       Message.error('请检查 CSV 表头、列数和数据行')
@@ -81,10 +99,12 @@ function Importer({ close }: { close: () => void }) {
         </div>
         <Alert
           content={
-            '按档案编号 number 匹配。日期格式 YYYY-MM-DD。' +
-            (source === 'LEDGER' || source === 'APPOINTMENT'
-              ? '需要已有有效轮次编号 roundId。'
-              : '独立报告可留空 roundId。signedAt 可空，填写时需含时区。会诊意见仅在 confirmed 为 true 时标记正式确认。')
+            !mockEnabled
+              ? instruction(source)
+              : '按档案编号 number 匹配。日期格式 YYYY-MM-DD。' +
+                (source === 'LEDGER' || source === 'APPOINTMENT'
+                  ? '需要有效轮次编号 roundId。台账导入仅登记任务，覆盖范围须另行核实。'
+                  : '独立报告可留空 roundId。signedAt 可空，填写时需含时区。会诊意见仅在 confirmed 为 true 时标记正式确认。')
           }
         />
         <p className="muted">可粘贴 CSV 数据，保留表头。每批最多 500 行。</p>
@@ -99,6 +119,7 @@ export function DataManagement() {
     navigate = useNavigate()
   const [open, setOpen] = useState(false),
     [id, setId] = useState('')
+  const mayImport = mockEnabled || useSession.getState().me?.role === 'DOCTOR'
   const batch = list.items.find((x) => x.id === id)
   return (
     <div className="stack">
@@ -125,9 +146,11 @@ export function DataManagement() {
             此操作会清除本浏览器内新建的账号、病例、附件及业务记录并恢复初始状态。
           </Command>
         )}
-        <Button type="primary" onClick={() => setOpen(true)} icon={<IconImport />}>
-          导入数据
-        </Button>
+        {mayImport && (
+          <Button type="primary" onClick={() => setOpen(true)} icon={<IconImport />}>
+            导入数据
+          </Button>
+        )}
       </PageTitle>
       <DataTable<Batch>
         state={list}
@@ -170,7 +193,7 @@ export function DataManagement() {
                 ]}
               />
             </Card>
-            {!!batch.errors.length && (
+            {mayImport && !!batch.errors.length && (
               <Card title="失败详情">
                 {batch.errors.map((e, i) => (
                   <p className="danger mb" key={i}>
