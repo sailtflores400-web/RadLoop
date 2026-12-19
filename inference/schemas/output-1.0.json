@@ -1,0 +1,427 @@
+{
+  "$defs": {
+    "Addendum": {
+      "additionalProperties": false,
+      "properties": {
+        "target": {
+          "maxLength": 800,
+          "minLength": 1,
+          "pattern": "^[^\\u0000]*[^\\u0000\\s][^\\u0000]*$",
+          "title": "Target",
+          "type": "string"
+        },
+        "exam": {
+          "maxLength": 800,
+          "minLength": 1,
+          "pattern": "^[^\\u0000]*[^\\u0000\\s][^\\u0000]*$",
+          "title": "Exam",
+          "type": "string"
+        },
+        "qualifiers": {
+          "items": {
+            "maxLength": 800,
+            "minLength": 1,
+            "pattern": "^[^\\u0000]*[^\\u0000\\s][^\\u0000]*$",
+            "type": "string"
+          },
+          "maxItems": 16,
+          "title": "Qualifiers",
+          "type": "array"
+        },
+        "evidence": {
+          "items": {
+            "$ref": "#/$defs/Quote"
+          },
+          "maxItems": 16,
+          "minItems": 1,
+          "title": "Evidence",
+          "type": "array"
+        },
+        "action": {
+          "enum": [
+            "replace",
+            "clarify",
+            "uncertain",
+            "conflict"
+          ],
+          "title": "Action",
+          "type": "string"
+        },
+        "replaces": {
+          "$ref": "#/$defs/Quote"
+        },
+        "assessment": {
+          "enum": [
+            "evaluated",
+            "explicitly_not_evaluated",
+            "uncertain",
+            "conflict"
+          ],
+          "title": "Assessment",
+          "type": "string"
+        },
+        "next": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Schedule"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "target",
+        "exam",
+        "qualifiers",
+        "evidence",
+        "action",
+        "replaces",
+        "assessment",
+        "next"
+      ],
+      "title": "Addendum",
+      "type": "object"
+    },
+    "AddendumResult": {
+      "additionalProperties": false,
+      "properties": {
+        "schemaVersion": {
+          "const": "1.0",
+          "title": "Schemaversion",
+          "type": "string"
+        },
+        "kind": {
+          "const": "addendum",
+          "title": "Kind",
+          "type": "string"
+        },
+        "candidates": {
+          "items": {
+            "$ref": "#/$defs/Addendum"
+          },
+          "maxItems": 32,
+          "title": "Candidates",
+          "type": "array"
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "kind",
+        "candidates"
+      ],
+      "title": "AddendumResult",
+      "type": "object"
+    },
+    "Evaluation": {
+      "additionalProperties": false,
+      "properties": {
+        "target": {
+          "maxLength": 800,
+          "minLength": 1,
+          "pattern": "^[^\\u0000]*[^\\u0000\\s][^\\u0000]*$",
+          "title": "Target",
+          "type": "string"
+        },
+        "exam": {
+          "maxLength": 800,
+          "minLength": 1,
+          "pattern": "^[^\\u0000]*[^\\u0000\\s][^\\u0000]*$",
+          "title": "Exam",
+          "type": "string"
+        },
+        "qualifiers": {
+          "items": {
+            "maxLength": 800,
+            "minLength": 1,
+            "pattern": "^[^\\u0000]*[^\\u0000\\s][^\\u0000]*$",
+            "type": "string"
+          },
+          "maxItems": 16,
+          "title": "Qualifiers",
+          "type": "array"
+        },
+        "evidence": {
+          "items": {
+            "$ref": "#/$defs/Quote"
+          },
+          "maxItems": 16,
+          "minItems": 1,
+          "title": "Evidence",
+          "type": "array"
+        },
+        "assessment": {
+          "enum": [
+            "evaluated",
+            "explicitly_not_evaluated",
+            "other_only",
+            "uncertain",
+            "conflict"
+          ],
+          "title": "Assessment",
+          "type": "string"
+        }
+      },
+      "required": [
+        "target",
+        "exam",
+        "qualifiers",
+        "evidence",
+        "assessment"
+      ],
+      "title": "Evaluation",
+      "type": "object"
+    },
+    "EvaluationResult": {
+      "additionalProperties": false,
+      "properties": {
+        "schemaVersion": {
+          "const": "1.0",
+          "title": "Schemaversion",
+          "type": "string"
+        },
+        "kind": {
+          "const": "evaluation",
+          "title": "Kind",
+          "type": "string"
+        },
+        "candidates": {
+          "items": {
+            "$ref": "#/$defs/Evaluation"
+          },
+          "maxItems": 32,
+          "title": "Candidates",
+          "type": "array"
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "kind",
+        "candidates"
+      ],
+      "title": "EvaluationResult",
+      "type": "object"
+    },
+    "Quote": {
+      "additionalProperties": false,
+      "properties": {
+        "ref": {
+          "pattern": "^d[1-9][0-9]?$",
+          "title": "Ref",
+          "type": "string"
+        },
+        "version": {
+          "exclusiveMinimum": 0,
+          "title": "Version",
+          "type": "integer"
+        },
+        "quote": {
+          "maxLength": 800,
+          "minLength": 1,
+          "pattern": "^[^\\u0000]*[^\\u0000\\s][^\\u0000]*$",
+          "title": "Quote",
+          "type": "string"
+        },
+        "start": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Start"
+        },
+        "end": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "End"
+        }
+      },
+      "required": [
+        "ref",
+        "version",
+        "quote"
+      ],
+      "title": "Quote",
+      "type": "object"
+    },
+    "Schedule": {
+      "additionalProperties": false,
+      "properties": {
+        "target": {
+          "maxLength": 800,
+          "minLength": 1,
+          "pattern": "^[^\\u0000]*[^\\u0000\\s][^\\u0000]*$",
+          "title": "Target",
+          "type": "string"
+        },
+        "exam": {
+          "maxLength": 800,
+          "minLength": 1,
+          "pattern": "^[^\\u0000]*[^\\u0000\\s][^\\u0000]*$",
+          "title": "Exam",
+          "type": "string"
+        },
+        "qualifiers": {
+          "items": {
+            "maxLength": 800,
+            "minLength": 1,
+            "pattern": "^[^\\u0000]*[^\\u0000\\s][^\\u0000]*$",
+            "type": "string"
+          },
+          "maxItems": 16,
+          "title": "Qualifiers",
+          "type": "array"
+        },
+        "evidence": {
+          "items": {
+            "$ref": "#/$defs/Quote"
+          },
+          "maxItems": 16,
+          "minItems": 1,
+          "title": "Evidence",
+          "type": "array"
+        },
+        "action": {
+          "enum": [
+            "recommend",
+            "replace",
+            "discussion",
+            "uncertain",
+            "conflict"
+          ],
+          "title": "Action",
+          "type": "string"
+        },
+        "timing": {
+          "$ref": "#/$defs/Timing"
+        },
+        "scope": {
+          "maxLength": 800,
+          "minLength": 1,
+          "pattern": "^[^\\u0000]*[^\\u0000\\s][^\\u0000]*$",
+          "title": "Scope",
+          "type": "string"
+        }
+      },
+      "required": [
+        "target",
+        "exam",
+        "qualifiers",
+        "evidence",
+        "action",
+        "timing",
+        "scope"
+      ],
+      "title": "Schedule",
+      "type": "object"
+    },
+    "ScheduleResult": {
+      "additionalProperties": false,
+      "properties": {
+        "schemaVersion": {
+          "const": "1.0",
+          "title": "Schemaversion",
+          "type": "string"
+        },
+        "kind": {
+          "const": "schedule",
+          "title": "Kind",
+          "type": "string"
+        },
+        "candidates": {
+          "items": {
+            "$ref": "#/$defs/Schedule"
+          },
+          "maxItems": 32,
+          "title": "Candidates",
+          "type": "array"
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "kind",
+        "candidates"
+      ],
+      "title": "ScheduleResult",
+      "type": "object"
+    },
+    "Timing": {
+      "additionalProperties": false,
+      "properties": {
+        "raw": {
+          "maxLength": 800,
+          "minLength": 1,
+          "pattern": "^[^\\u0000]*[^\\u0000\\s][^\\u0000]*$",
+          "title": "Raw",
+          "type": "string"
+        },
+        "precision": {
+          "enum": [
+            "month",
+            "day",
+            "range",
+            "relative",
+            "unknown"
+          ],
+          "title": "Precision",
+          "type": "string"
+        },
+        "value": {
+          "anyOf": [
+            {
+              "maxLength": 800,
+              "minLength": 1,
+              "pattern": "^[^\\u0000]*[^\\u0000\\s][^\\u0000]*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Value"
+        }
+      },
+      "required": [
+        "raw",
+        "precision",
+        "value"
+      ],
+      "title": "Timing",
+      "type": "object"
+    }
+  },
+  "discriminator": {
+    "mapping": {
+      "addendum": "#/$defs/AddendumResult",
+      "evaluation": "#/$defs/EvaluationResult",
+      "schedule": "#/$defs/ScheduleResult"
+    },
+    "propertyName": "kind"
+  },
+  "oneOf": [
+    {
+      "$ref": "#/$defs/ScheduleResult"
+    },
+    {
+      "$ref": "#/$defs/EvaluationResult"
+    },
+    {
+      "$ref": "#/$defs/AddendumResult"
+    }
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}

@@ -1,3 +1,7 @@
+import { mockEnabled } from '@/app/config'
+import { archiveService } from '@/services'
+import { useSession } from '@/stores/session'
+import { client } from '@/hooks/data'
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Avatar, Button, Card, Drawer, Modal, Pagination, Radio, Tag } from '@arco-design/web-react'
@@ -31,11 +35,20 @@ export function Messages() {
     action = useAction(),
     navigate = useNavigate()
   const list = useList('messages', notificationService.list)
-  const [current, setCurrent] = useState<Notification>()
-  async function open(n: Notification) {
-    setCurrent(n)
+  const [currentId, setCurrent] = useState<string>()
+  const current = list.items.find((item) => item.id === currentId)
+  const unreadOnly = list.params.status === 'UNREAD'
+  function read(n: Notification) {
     if (!n.readAt)
-      await action.run(() => notificationService.markRead(n.id, { expectedVersion: n.version }), '')
+      void action.run(() => notificationService.markRead(n.id, { expectedVersion: n.version }), '')
+  }
+  function open(n: Notification) {
+    setCurrent(n.id)
+    if (!unreadOnly) read(n)
+  }
+  function close() {
+    setCurrent(undefined)
+    if (current && unreadOnly) read(current)
   }
   const content = (
     <>
@@ -92,12 +105,12 @@ export function Messages() {
       <Modal
         visible={!!current}
         title={current?.title}
-        onCancel={() => setCurrent(undefined)}
+        onCancel={close}
         okText="查看相关记录"
         okButtonProps={{ disabled: !current || !routeGranted(me, current.route) }}
         cancelText="关闭"
         onOk={() => {
-          setCurrent(undefined)
+          close()
           if (current?.route) navigate(current.route)
         }}
       >
@@ -203,6 +216,20 @@ export function Profile() {
       {patient ? (
         <>
           <Card>
+            {!mockEnabled && (
+              <Command
+                label="解除档案绑定"
+                status="danger"
+                fields={[{ key: 'reason', label: '解除原因' }]}
+                submit={(v) => archiveService.unbind({ expectedVersion: me.version, reason: v.reason })}
+                done={() => {
+                  useSession.getState().clear()
+                  client.clear()
+                }}
+              >
+                解除后需重新核验并登录。
+              </Command>
+            )}
             <div className="profile-links">
               {['个人资料', '档案绑定', '医护人员', '历史随访', '账号安全', '隐私说明', '帮助与反馈']
                 .filter((item) => item !== '历史随访' || me.permissions.includes('followup.read'))

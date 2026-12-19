@@ -1,3 +1,4 @@
+import { CodePointTextArea, lengthLimit } from '@/components/forms/CodePointTextArea'
 import { useState } from 'react'
 import {
   Alert,
@@ -246,12 +247,11 @@ function Editor({ row, correction }: { row?: CaseView; correction?: boolean }) {
           </div>
         </Card>
         <Card title="医疗报告及附件">
-          <Form.Item label="报告内容" field="content" rules={required}>
-            <Input.TextArea
+          <Form.Item label="报告内容" field="content" rules={[...required, lengthLimit(5000)]}>
+            <CodePointTextArea
               placeholder="请输入或关联完整报告内容"
               autoSize={{ minRows: 4, maxRows: 12 }}
-              maxLength={5000}
-              showWordLimit
+              limit={5000}
             />
           </Form.Item>
           {pid ? upload.control : <p className="muted">选择患者后可添加附件。</p>}

@@ -68,7 +68,7 @@ export function Statistics() {
             <Card title="待核实异常分布">
               <Chart data={d.anomalyStats} type="ring" />
             </Card>
-            <Card title="业务处理趋势" extra="近 6 个月">
+            <Card title="业务处理趋势" extra="近 6 个月 · 本人临床操作">
               <Chart data={d.trend} type="bar" />
             </Card>
           </div>

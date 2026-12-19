@@ -70,7 +70,10 @@ export const listInputs = {
   '/rounds': z.strictObject({
     ...clinical,
     status: choice(round.shape.status.options, '轮次状态'),
-    kind: choice([...task.shape.status.options, 'UNREGISTERED', 'OVERDUE'], '执行状态、未登记或逾期'),
+    kind: choice(
+      [...task.shape.status.options, 'UNREGISTERED', 'OVERDUE', 'LIVE'],
+      '按任务状态、未登记、逾期或全部有效执行任务筛选',
+    ),
   }),
   '/duty-queue': z.strictObject({
     ...searchable,

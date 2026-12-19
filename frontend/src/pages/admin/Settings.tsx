@@ -60,7 +60,9 @@ function SettingsForm({ s }: { s: Settings }) {
             label="单文件上限（MB）"
             field="maxFileMB"
             rules={required}
-            extra="支持 PDF、JPG、PNG 和 TXT，最高 20 MB。"
+            extra={
+              mockEnabled ? '支持 PDF、JPG、PNG 和 TXT，最高 20 MB。' : '仅接受 UTF-8 TXT，最高 20 MB。'
+            }
           >
             <InputNumber min={1} max={20} precision={0} />
           </Form.Item>
@@ -75,7 +77,7 @@ function SettingsForm({ s }: { s: Settings }) {
             <Switch />
           </Form.Item>
           <Form.Item label="模型标识" field="model" rules={required}>
-            <Input maxLength={80} />
+            <Input disabled={!mockEnabled} maxLength={80} />
           </Form.Item>
         </Card>
       </div>

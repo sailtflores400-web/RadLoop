@@ -45,9 +45,76 @@ x-permission-dependencies:
   audit.review:
     - audit.read
     - report.medicalReview
+x-role-ceilings:
+  DOCTOR:
+    - home.read
+    - profile.read
+    - message.read
+    - log.read
+    - patient.read
+    - followup.read
+    - appointment.read
+    - report.read
+    - caseSheet.read
+    - patient.transfer
+    - caseSheet.create
+    - caseSheet.publish
+    - caseSheet.correct
+    - followup.plan
+    - followup.register
+    - followup.assign
+    - followup.complete
+    - report.medicalReview
+    - audit.read
+    - audit.create
+    - audit.review
+    - todo.read
+    - statistics.read
+    - feedback.manage
+  NURSE:
+    - home.read
+    - profile.read
+    - message.read
+    - log.read
+    - patient.read
+    - followup.read
+    - appointment.read
+    - report.read
+    - caseSheet.read
+    - followup.duty
+    - followup.accept
+    - appointment.manage
+    - report.verifyMaterials
+    - contact.create
+    - feedback.manage
+    - handover.read
+    - handover.accept
+    - assistant.read
+  PATIENT:
+    - home.read
+    - profile.read
+    - message.read
+    - patient.self
+    - caseSheet.read
+    - followup.read
+    - report.read
+    - appointment.read
+  ADMIN:
+    - home.read
+    - profile.read
+    - message.read
+    - admin.user.manage
+    - admin.department.manage
+    - admin.permission.manage
+    - admin.supervise
+    - admin.import
+    - admin.jobs
+    - admin.system.read
+    - admin.audit
+    - admin.settings
 info:
   title: RadLoop 影迹 · 业务 API
-  version: 1.0.0
+  version: 1.1.0
   description: ID 是不透明字符串。时间戳包含时区，计划按月、单日或起止日表达。空值使用 null。分页从 1 开始，默认 20 条。keyword 模糊查询，status、kind
     与关联编号精确匹配，日期区间包含边界。权限由服务端结合身份、授权与责任范围复核。
 servers:
@@ -69,7 +136,7 @@ paths:
             type: string
             minLength: 8
             maxLength: 128
-          description: 同一操作重试保持不变，24 小时内生效
+          description: 同一操作重试保持不变。业务命令重放先重新授权，同键不同载荷拒绝。会话与一次性凭据按当前认证状态重新验证。
       requestBody:
         required: true
         content:
@@ -105,6 +172,8 @@ paths:
           $ref: "#/components/responses/Error429"
         "500":
           $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
   /auth/codes:
     post:
       operationId: sendCode
@@ -121,7 +190,7 @@ paths:
             type: string
             minLength: 8
             maxLength: 128
-          description: 同一操作重试保持不变，24 小时内生效
+          description: 同一操作重试保持不变。业务命令重放先重新授权，同键不同载荷拒绝。会话与一次性凭据按当前认证状态重新验证。
       requestBody:
         required: true
         content:
@@ -157,6 +226,8 @@ paths:
           $ref: "#/components/responses/Error429"
         "500":
           $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
   /auth/register:
     post:
       operationId: registerPatient
@@ -173,7 +244,7 @@ paths:
             type: string
             minLength: 8
             maxLength: 128
-          description: 同一操作重试保持不变，24 小时内生效
+          description: 同一操作重试保持不变。业务命令重放先重新授权，同键不同载荷拒绝。会话与一次性凭据按当前认证状态重新验证。
       requestBody:
         required: true
         content:
@@ -209,6 +280,8 @@ paths:
           $ref: "#/components/responses/Error429"
         "500":
           $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
   /auth/demo:
     get:
       operationId: demo
@@ -248,6 +321,8 @@ paths:
           $ref: "#/components/responses/Error429"
         "500":
           $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
   /demo/samples:
     get:
       operationId: samples
@@ -290,6 +365,8 @@ paths:
           $ref: "#/components/responses/Error429"
         "500":
           $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
   /auth/me:
     get:
       operationId: me
@@ -334,6 +411,8 @@ paths:
           $ref: "#/components/responses/Error429"
         "500":
           $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
   /auth/logout:
     post:
       operationId: logout
@@ -356,7 +435,7 @@ paths:
             type: string
             minLength: 8
             maxLength: 128
-          description: 同一操作重试保持不变，24 小时内生效
+          description: 同一操作重试保持不变。业务命令重放先重新授权，同键不同载荷拒绝。会话与一次性凭据按当前认证状态重新验证。
       requestBody:
         required: true
         content:
@@ -392,6 +471,8 @@ paths:
           $ref: "#/components/responses/Error429"
         "500":
           $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
   /auth/switch-role:
     post:
       operationId: switchRole
@@ -414,7 +495,7 @@ paths:
             type: string
             minLength: 8
             maxLength: 128
-          description: 同一操作重试保持不变，24 小时内生效
+          description: 同一操作重试保持不变。业务命令重放先重新授权，同键不同载荷拒绝。会话与一次性凭据按当前认证状态重新验证。
       requestBody:
         required: true
         content:
@@ -450,6 +531,8 @@ paths:
           $ref: "#/components/responses/Error429"
         "500":
           $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
   /auth/change-password:
     post:
       operationId: changePassword
@@ -472,7 +555,7 @@ paths:
             type: string
             minLength: 8
             maxLength: 128
-          description: 同一操作重试保持不变，24 小时内生效
+          description: 同一操作重试保持不变。业务命令重放先重新授权，同键不同载荷拒绝。会话与一次性凭据按当前认证状态重新验证。
       requestBody:
         required: true
         content:
@@ -508,6 +591,8 @@ paths:
           $ref: "#/components/responses/Error429"
         "500":
           $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
   /users/me:
     patch:
       operationId: updateProfile
@@ -530,7 +615,7 @@ paths:
             type: string
             minLength: 8
             maxLength: 128
-          description: 同一操作重试保持不变，24 小时内生效
+          description: 同一操作重试保持不变。业务命令重放先重新授权，同键不同载荷拒绝。会话与一次性凭据按当前认证状态重新验证。
       requestBody:
         required: true
         content:
@@ -566,6 +651,8 @@ paths:
           $ref: "#/components/responses/Error429"
         "500":
           $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
   /patient-bindings:
     post:
       operationId: bind
@@ -585,7 +672,7 @@ paths:
             type: string
             minLength: 8
             maxLength: 128
-          description: 同一操作重试保持不变，24 小时内生效
+          description: 同一操作重试保持不变。业务命令重放先重新授权，同键不同载荷拒绝。会话与一次性凭据按当前认证状态重新验证。
       requestBody:
         required: true
         content:
@@ -621,6 +708,8 @@ paths:
           $ref: "#/components/responses/Error429"
         "500":
           $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
   /users:
     get:
       operationId: users
@@ -710,6 +799,8 @@ paths:
           $ref: "#/components/responses/Error429"
         "500":
           $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
     post:
       operationId: createUser
       summary: 创建员工
@@ -728,7 +819,7 @@ paths:
             type: string
             minLength: 8
             maxLength: 128
-          description: 同一操作重试保持不变，24 小时内生效
+          description: 同一操作重试保持不变。业务命令重放先重新授权，同键不同载荷拒绝。会话与一次性凭据按当前认证状态重新验证。
       requestBody:
         required: true
         content:
@@ -764,6 +855,8 @@ paths:
           $ref: "#/components/responses/Error429"
         "500":
           $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
   /users/{id}:
     get:
       operationId: user
@@ -810,6 +903,8 @@ paths:
           $ref: "#/components/responses/Error429"
         "500":
           $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
     patch:
       operationId: updateUser
       summary: 编辑员工
@@ -833,7 +928,7 @@ paths:
             type: string
             minLength: 8
             maxLength: 128
-          description: 同一操作重试保持不变，24 小时内生效
+          description: 同一操作重试保持不变。业务命令重放先重新授权，同键不同载荷拒绝。会话与一次性凭据按当前认证状态重新验证。
       requestBody:
         required: true
         content:
@@ -869,6 +964,8 @@ paths:
           $ref: "#/components/responses/Error429"
         "500":
           $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
   /staff:
     get:
       operationId: staff
@@ -949,6 +1046,8 @@ paths:
           $ref: "#/components/responses/Error429"
         "500":
           $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
   /users/{id}/activation:
     post:
       operationId: setEnabled
@@ -973,7 +1072,7 @@ paths:
             type: string
             minLength: 8
             maxLength: 128
-          description: 同一操作重试保持不变，24 小时内生效
+          description: 同一操作重试保持不变。业务命令重放先重新授权，同键不同载荷拒绝。会话与一次性凭据按当前认证状态重新验证。
       requestBody:
         required: true
         content:
@@ -1009,6 +1108,8 @@ paths:
           $ref: "#/components/responses/Error429"
         "500":
           $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
   /users/{id}/reset-password:
     post:
       operationId: resetPassword
@@ -1033,7 +1134,7 @@ paths:
             type: string
             minLength: 8
             maxLength: 128
-          description: 同一操作重试保持不变，24 小时内生效
+          description: 同一操作重试保持不变。业务命令重放先重新授权，同键不同载荷拒绝。会话与一次性凭据按当前认证状态重新验证。
       requestBody:
         required: true
         content:
@@ -1069,6 +1170,8 @@ paths:
           $ref: "#/components/responses/Error429"
         "500":
           $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
   /users/{id}/permissions:
     post:
       operationId: grant
@@ -1093,7 +1196,7 @@ paths:
             type: string
             minLength: 8
             maxLength: 128
-          description: 同一操作重试保持不变，24 小时内生效
+          description: 同一操作重试保持不变。业务命令重放先重新授权，同键不同载荷拒绝。会话与一次性凭据按当前认证状态重新验证。
       requestBody:
         required: true
         content:
@@ -1129,6 +1232,8 @@ paths:
           $ref: "#/components/responses/Error429"
         "500":
           $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
   /departments/options:
     get:
       operationId: departmentOptions
@@ -1170,6 +1275,8 @@ paths:
           $ref: "#/components/responses/Error429"
         "500":
           $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
   /departments/{id}/members:
     get:
       operationId: departmentMembers
@@ -1216,6 +1323,8 @@ paths:
           $ref: "#/components/responses/Error429"
         "500":
           $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
   /departments:
     get:
       operationId: departments
@@ -1279,6 +1388,8 @@ paths:
           $ref: "#/components/responses/Error429"
         "500":
           $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
     post:
       operationId: createDepartment
       summary: 新增科室
@@ -1297,7 +1408,7 @@ paths:
             type: string
             minLength: 8
             maxLength: 128
-          description: 同一操作重试保持不变，24 小时内生效
+          description: 同一操作重试保持不变。业务命令重放先重新授权，同键不同载荷拒绝。会话与一次性凭据按当前认证状态重新验证。
       requestBody:
         required: true
         content:
@@ -1333,6 +1444,8 @@ paths:
           $ref: "#/components/responses/Error429"
         "500":
           $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
   /departments/{id}:
     patch:
       operationId: updateDepartment
@@ -1357,7 +1470,7 @@ paths:
             type: string
             minLength: 8
             maxLength: 128
-          description: 同一操作重试保持不变，24 小时内生效
+          description: 同一操作重试保持不变。业务命令重放先重新授权，同键不同载荷拒绝。会话与一次性凭据按当前认证状态重新验证。
       requestBody:
         required: true
         content:
@@ -1393,6 +1506,8 @@ paths:
           $ref: "#/components/responses/Error429"
         "500":
           $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
   /permissions:
     get:
       operationId: policies
@@ -1434,6 +1549,8 @@ paths:
           $ref: "#/components/responses/Error429"
         "500":
           $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
   /permissions/{id}:
     patch:
       operationId: updatePolicy
@@ -1458,7 +1575,7 @@ paths:
             type: string
             minLength: 8
             maxLength: 128
-          description: 同一操作重试保持不变，24 小时内生效
+          description: 同一操作重试保持不变。业务命令重放先重新授权，同键不同载荷拒绝。会话与一次性凭据按当前认证状态重新验证。
       requestBody:
         required: true
         content:
@@ -1494,6 +1611,8 @@ paths:
           $ref: "#/components/responses/Error429"
         "500":
           $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
   /settings:
     get:
       operationId: settings
@@ -1535,6 +1654,8 @@ paths:
           $ref: "#/components/responses/Error429"
         "500":
           $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
     patch:
       operationId: updateSettings
       summary: 保存设置
@@ -1553,7 +1674,7 @@ paths:
             type: string
             minLength: 8
             maxLength: 128
-          description: 同一操作重试保持不变，24 小时内生效
+          description: 同一操作重试保持不变。业务命令重放先重新授权，同键不同载荷拒绝。会话与一次性凭据按当前认证状态重新验证。
       requestBody:
         required: true
         content:
@@ -1589,10 +1710,12 @@ paths:
           $ref: "#/components/responses/Error429"
         "500":
           $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
   /system/monitor:
     get:
       operationId: monitor
-      summary: 模拟服务及资源监控
+      summary: 服务及资源监控
       tags:
         - system
       security:
@@ -1634,17 +1757,25 @@ paths:
           $ref: "#/components/responses/Error429"
         "500":
           $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
   /imports:
     get:
       operationId: imports
-      summary: 导入批次
+      summary: 本人导入批次或脱敏技术汇总
       tags:
         - imports
       security:
         - BearerAuth: []
-      x-permission: admin.import
+      x-permission: session
       x-roles:
+        - DOCTOR
         - ADMIN
+      x-additional-any-of-by-role:
+        DOCTOR:
+          - report.medicalReview
+        ADMIN:
+          - admin.import
       parameters:
         - name: page
           in: query
@@ -1718,18 +1849,21 @@ paths:
           $ref: "#/components/responses/Error429"
         "500":
           $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
     post:
       operationId: import
-      summary: 导入数据
+      summary: 导入本科主管档案业务数据
       tags:
         - imports
       security:
         - BearerAuth: []
-      x-permission: admin.import
+      x-permission: report.medicalReview
       x-roles:
-        - ADMIN
-      description: 按行校验并保留失败行。报告和会诊以 number、code、exam、date、content 导入，签发时间 signedAt 可空。会诊 confirmed 仅在 true 时视为正式确认。预约须有
-        number、roundId、date，台账须有 number、roundId。
+        - DOCTOR
+      description: 按行校验并保留失败行。报告和会诊以 number、code、exam、date、content 导入，签发时间 signedAt 可空。会诊 confirmed 仅在 true
+        时视为正式确认。会诊引用必须同时给出同档案 parentCode 和当前 parentVersion。预约使用 roundId 或本档案的 targetIdentifier、code、exam。台账须有
+        number、roundId。任务登记须有登记权限，导入行不能证明完整覆盖。
       parameters:
         - name: Idempotency-Key
           in: header
@@ -1738,7 +1872,7 @@ paths:
             type: string
             minLength: 8
             maxLength: 128
-          description: 同一操作重试保持不变，24 小时内生效
+          description: 同一操作重试保持不变。业务命令重放先重新授权，同键不同载荷拒绝。会话与一次性凭据按当前认证状态重新验证。
       requestBody:
         required: true
         content:
@@ -1774,17 +1908,19 @@ paths:
           $ref: "#/components/responses/Error429"
         "500":
           $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
   /imports/{id}/retry:
     post:
       operationId: retryImport
-      summary: 重试失败数据
+      summary: 重新授权并重试本人的失败行
       tags:
         - imports
       security:
         - BearerAuth: []
-      x-permission: admin.import
+      x-permission: report.medicalReview
       x-roles:
-        - ADMIN
+        - DOCTOR
       parameters:
         - name: id
           in: path
@@ -1798,7 +1934,7 @@ paths:
             type: string
             minLength: 8
             maxLength: 128
-          description: 同一操作重试保持不变，24 小时内生效
+          description: 同一操作重试保持不变。业务命令重放先重新授权，同键不同载荷拒绝。会话与一次性凭据按当前认证状态重新验证。
       requestBody:
         required: true
         content:
@@ -1834,6 +1970,8 @@ paths:
           $ref: "#/components/responses/Error429"
         "500":
           $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
   /system/reset-demo:
     post:
       operationId: reset
@@ -1854,7 +1992,7 @@ paths:
             type: string
             minLength: 8
             maxLength: 128
-          description: 同一操作重试保持不变，24 小时内生效
+          description: 同一操作重试保持不变。业务命令重放先重新授权，同键不同载荷拒绝。会话与一次性凭据按当前认证状态重新验证。
       requestBody:
         required: true
         content:
@@ -1890,6 +2028,8 @@ paths:
           $ref: "#/components/responses/Error429"
         "500":
           $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
   /patients:
     get:
       operationId: patients
@@ -1979,6 +2119,66 @@ paths:
           $ref: "#/components/responses/Error429"
         "500":
           $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
+    post:
+      operationId: createPatient
+      summary: 在授权科室建档并承担主管责任
+      tags:
+        - patients
+      security:
+        - BearerAuth: []
+      x-permission: caseSheet.create
+      x-roles:
+        - DOCTOR
+      description: 当前授权科室内主动建档，建档人为首任主管。档案号独立唯一，不按姓名、电话查找或合并。
+      x-http-only: true
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+            minLength: 8
+            maxLength: 128
+          description: 同一操作重试保持不变。业务命令重放先重新授权，同键不同载荷拒绝。会话与一次性凭据按当前认证状态重新验证。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreatePatientRequest"
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - requestId
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Ref"
+                  requestId:
+                    type: string
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "500":
+          $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
   /patients/{id}:
     get:
       operationId: patient
@@ -2034,6 +2234,8 @@ paths:
           $ref: "#/components/responses/Error429"
         "500":
           $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
   /patients/{id}/responsibilities:
     get:
       operationId: responsibilities
@@ -2081,6 +2283,8 @@ paths:
           $ref: "#/components/responses/Error429"
         "500":
           $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
   /patients/{id}/doctor-transfers:
     post:
       operationId: transferDoctor
@@ -2106,7 +2310,7 @@ paths:
             type: string
             minLength: 8
             maxLength: 128
-          description: 同一操作重试保持不变，24 小时内生效
+          description: 同一操作重试保持不变。业务命令重放先重新授权，同键不同载荷拒绝。会话与一次性凭据按当前认证状态重新验证。
       requestBody:
         required: true
         content:
@@ -2142,6 +2346,8 @@ paths:
           $ref: "#/components/responses/Error429"
         "500":
           $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
   /followup-targets:
     get:
       operationId: targets
@@ -2212,6 +2418,8 @@ paths:
           $ref: "#/components/responses/Error429"
         "500":
           $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
     post:
       operationId: createTarget
       summary: 建立独立随访对象
@@ -2230,7 +2438,7 @@ paths:
             type: string
             minLength: 8
             maxLength: 128
-          description: 同一操作重试保持不变，24 小时内生效
+          description: 同一操作重试保持不变。业务命令重放先重新授权，同键不同载荷拒绝。会话与一次性凭据按当前认证状态重新验证。
       requestBody:
         required: true
         content:
@@ -2266,6 +2474,8 @@ paths:
           $ref: "#/components/responses/Error429"
         "500":
           $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
   /case-sheets:
     get:
       operationId: cases
@@ -2372,6 +2582,8 @@ paths:
           $ref: "#/components/responses/Error429"
         "500":
           $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
     post:
       operationId: createCase
       summary: 保存草稿
@@ -2390,7 +2602,7 @@ paths:
             type: string
             minLength: 8
             maxLength: 128
-          description: 同一操作重试保持不变，24 小时内生效
+          description: 同一操作重试保持不变。业务命令重放先重新授权，同键不同载荷拒绝。会话与一次性凭据按当前认证状态重新验证。
       requestBody:
         required: true
         content:
@@ -2426,6 +2638,8 @@ paths:
           $ref: "#/components/responses/Error429"
         "500":
           $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
   /case-sheets/{id}:
     get:
       operationId: case
@@ -2474,6 +2688,8 @@ paths:
           $ref: "#/components/responses/Error429"
         "500":
           $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
     patch:
       operationId: updateCase
       summary: 修订草稿
@@ -2497,7 +2713,7 @@ paths:
             type: string
             minLength: 8
             maxLength: 128
-          description: 同一操作重试保持不变，24 小时内生效
+          description: 同一操作重试保持不变。业务命令重放先重新授权，同键不同载荷拒绝。会话与一次性凭据按当前认证状态重新验证。
       requestBody:
         required: true
         content:
@@ -2533,6 +2749,8 @@ paths:
           $ref: "#/components/responses/Error429"
         "500":
           $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
     delete:
       operationId: deleteCase
       summary: 删除草稿
@@ -2556,7 +2774,7 @@ paths:
             type: string
             minLength: 8
             maxLength: 128
-          description: 同一操作重试保持不变，24 小时内生效
+          description: 同一操作重试保持不变。业务命令重放先重新授权，同键不同载荷拒绝。会话与一次性凭据按当前认证状态重新验证。
       requestBody:
         required: true
         content:
@@ -2592,6 +2810,8 @@ paths:
           $ref: "#/components/responses/Error429"
         "500":
           $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
   /case-sheets/{id}/preview:
     get:
       operationId: preview
@@ -2640,6 +2860,8 @@ paths:
           $ref: "#/components/responses/Error429"
         "500":
           $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
   /case-sheets/{id}/versions:
     get:
       operationId: versions
@@ -2686,6 +2908,8 @@ paths:
           $ref: "#/components/responses/Error429"
         "500":
           $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
   /case-sheets/{id}/publish:
     post:
       operationId: publish
@@ -2697,7 +2921,7 @@ paths:
       x-permission: caseSheet.publish
       x-roles:
         - DOCTOR
-      description: 仅草稿可发布。核对关联文档版本，生成发布记录与待接收回执。此命令不建立任务。
+      description: 仅草稿可发布。按顺序核对每一份关联文档及版本，生成发布记录与待接收回执。此命令不建立任务。
       parameters:
         - name: id
           in: path
@@ -2711,7 +2935,7 @@ paths:
             type: string
             minLength: 8
             maxLength: 128
-          description: 同一操作重试保持不变，24 小时内生效
+          description: 同一操作重试保持不变。业务命令重放先重新授权，同键不同载荷拒绝。会话与一次性凭据按当前认证状态重新验证。
       requestBody:
         required: true
         content:
@@ -2747,6 +2971,8 @@ paths:
           $ref: "#/components/responses/Error429"
         "500":
           $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
   /case-sheets/publications:
     post:
       operationId: publishForm
@@ -2770,7 +2996,7 @@ paths:
             type: string
             minLength: 8
             maxLength: 128
-          description: 同一操作重试保持不变，24 小时内生效
+          description: 同一操作重试保持不变。业务命令重放先重新授权，同键不同载荷拒绝。会话与一次性凭据按当前认证状态重新验证。
       requestBody:
         required: true
         content:
@@ -2806,6 +3032,8 @@ paths:
           $ref: "#/components/responses/Error429"
         "500":
           $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
   /case-sheets/{id}/withdraw:
     post:
       operationId: withdraw
@@ -2831,7 +3059,7 @@ paths:
             type: string
             minLength: 8
             maxLength: 128
-          description: 同一操作重试保持不变，24 小时内生效
+          description: 同一操作重试保持不变。业务命令重放先重新授权，同键不同载荷拒绝。会话与一次性凭据按当前认证状态重新验证。
       requestBody:
         required: true
         content:
@@ -2867,6 +3095,8 @@ paths:
           $ref: "#/components/responses/Error429"
         "500":
           $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
   /case-sheets/{id}/corrections:
     post:
       operationId: correct
@@ -2892,7 +3122,7 @@ paths:
             type: string
             minLength: 8
             maxLength: 128
-          description: 同一操作重试保持不变，24 小时内生效
+          description: 同一操作重试保持不变。业务命令重放先重新授权，同键不同载荷拒绝。会话与一次性凭据按当前认证状态重新验证。
       requestBody:
         required: true
         content:
@@ -2928,6 +3158,8 @@ paths:
           $ref: "#/components/responses/Error429"
         "500":
           $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
   /case-sheets/{id}/acknowledgements:
     post:
       operationId: acknowledge
@@ -2955,7 +3187,7 @@ paths:
             type: string
             minLength: 8
             maxLength: 128
-          description: 同一操作重试保持不变，24 小时内生效
+          description: 同一操作重试保持不变。业务命令重放先重新授权，同键不同载荷拒绝。会话与一次性凭据按当前认证状态重新验证。
       requestBody:
         required: true
         content:
@@ -2991,6 +3223,8 @@ paths:
           $ref: "#/components/responses/Error429"
         "500":
           $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
   /documents:
     get:
       operationId: documents
@@ -3073,6 +3307,7 @@ paths:
               - PENDING_CHECK
               - NEEDS_SUPPLEMENT
               - VERIFIED
+              - STALE
             description: 材料状态
       responses:
         "200":
@@ -3103,6 +3338,66 @@ paths:
           $ref: "#/components/responses/Error429"
         "500":
           $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
+    post:
+      operationId: signReport
+      summary: 登记独立签署报告或关联会诊
+      tags:
+        - documents
+      security:
+        - BearerAuth: []
+      x-permission: report.medicalReview
+      x-roles:
+        - DOCTOR
+      description: 仅主管按已有档案接收，不依赖计划。引用会诊的原件须同一档案、当前版本且签发不晚于会诊。
+      x-http-only: true
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+            minLength: 8
+            maxLength: 128
+          description: 同一操作重试保持不变。业务命令重放先重新授权，同键不同载荷拒绝。会话与一次性凭据按当前认证状态重新验证。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SignReportRequest"
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - requestId
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Ref"
+                  requestId:
+                    type: string
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "500":
+          $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
   /documents/{id}/versions:
     get:
       operationId: documentVersions
@@ -3150,6 +3445,8 @@ paths:
           $ref: "#/components/responses/Error429"
         "500":
           $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
   /documents/{id}/corrections:
     post:
       operationId: correctReport
@@ -3161,7 +3458,7 @@ paths:
       x-permission: report.medicalReview
       x-roles:
         - DOCTOR
-      description: 新增文档版本，旧证据失效。若原报告已用于结案，暂停原结果并要求重新核对。
+      description: 新增文档版本，旧证据失效。若相关语句已用于结案，标记复核并保留历史决定。
       parameters:
         - name: id
           in: path
@@ -3175,7 +3472,7 @@ paths:
             type: string
             minLength: 8
             maxLength: 128
-          description: 同一操作重试保持不变，24 小时内生效
+          description: 同一操作重试保持不变。业务命令重放先重新授权，同键不同载荷拒绝。会话与一次性凭据按当前认证状态重新验证。
       requestBody:
         required: true
         content:
@@ -3211,6 +3508,8 @@ paths:
           $ref: "#/components/responses/Error429"
         "500":
           $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
   /reports:
     get:
       operationId: reports
@@ -3294,6 +3593,7 @@ paths:
               - PENDING_CHECK
               - NEEDS_SUPPLEMENT
               - VERIFIED
+              - STALE
             description: 材料状态
       responses:
         "200":
@@ -3324,6 +3624,8 @@ paths:
           $ref: "#/components/responses/Error429"
         "500":
           $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
     post:
       operationId: submitReport
       summary: 提交复查或补充报告
@@ -3352,7 +3654,7 @@ paths:
             type: string
             minLength: 8
             maxLength: 128
-          description: 同一操作重试保持不变，24 小时内生效
+          description: 同一操作重试保持不变。业务命令重放先重新授权，同键不同载荷拒绝。会话与一次性凭据按当前认证状态重新验证。
       requestBody:
         required: true
         content:
@@ -3388,6 +3690,8 @@ paths:
           $ref: "#/components/responses/Error429"
         "500":
           $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
   /reports/{id}:
     get:
       operationId: report
@@ -3436,6 +3740,8 @@ paths:
           $ref: "#/components/responses/Error429"
         "500":
           $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
   /rounds/{id}/report-links:
     post:
       operationId: linkEvidence
@@ -3461,7 +3767,7 @@ paths:
             type: string
             minLength: 8
             maxLength: 128
-          description: 同一操作重试保持不变，24 小时内生效
+          description: 同一操作重试保持不变。业务命令重放先重新授权，同键不同载荷拒绝。会话与一次性凭据按当前认证状态重新验证。
       requestBody:
         required: true
         content:
@@ -3497,6 +3803,8 @@ paths:
           $ref: "#/components/responses/Error429"
         "500":
           $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
   /reports/{id}/checks:
     post:
       operationId: verify
@@ -3522,7 +3830,7 @@ paths:
             type: string
             minLength: 8
             maxLength: 128
-          description: 同一操作重试保持不变，24 小时内生效
+          description: 同一操作重试保持不变。业务命令重放先重新授权，同键不同载荷拒绝。会话与一次性凭据按当前认证状态重新验证。
       requestBody:
         required: true
         content:
@@ -3558,6 +3866,8 @@ paths:
           $ref: "#/components/responses/Error429"
         "500":
           $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
   /reports/{id}/supplement-requests:
     post:
       operationId: returnReport
@@ -3582,7 +3892,7 @@ paths:
             type: string
             minLength: 8
             maxLength: 128
-          description: 同一操作重试保持不变，24 小时内生效
+          description: 同一操作重试保持不变。业务命令重放先重新授权，同键不同载荷拒绝。会话与一次性凭据按当前认证状态重新验证。
       requestBody:
         required: true
         content:
@@ -3618,6 +3928,8 @@ paths:
           $ref: "#/components/responses/Error429"
         "500":
           $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
   /files:
     post:
       operationId: upload
@@ -3642,7 +3954,7 @@ paths:
           - report.verifyMaterials
         PATIENT:
           - patient.self
-      description: 仅接收一个 file 字段。接受 PNG、JPEG、PDF、TXT，服从系统配置上限，最高 20 MB。
+      description: 仅接收一个 file 字段。隔离 HTTP 仅收 UTF-8 TXT，服从系统配置上限，最高 20 MB。
       parameters:
         - name: Idempotency-Key
           in: header
@@ -3651,7 +3963,7 @@ paths:
             type: string
             minLength: 8
             maxLength: 128
-          description: 同一操作重试保持不变，24 小时内生效
+          description: 同一操作重试保持不变。业务命令重放先重新授权，同键不同载荷拒绝。会话与一次性凭据按当前认证状态重新验证。
       requestBody:
         required: true
         content:
@@ -3687,6 +3999,8 @@ paths:
           $ref: "#/components/responses/Error429"
         "500":
           $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
   /files/{id}:
     delete:
       operationId: discardFile
@@ -3714,7 +4028,7 @@ paths:
             type: string
             minLength: 8
             maxLength: 128
-          description: 同一操作重试保持不变，24 小时内生效
+          description: 同一操作重试保持不变。业务命令重放先重新授权，同键不同载荷拒绝。会话与一次性凭据按当前认证状态重新验证。
       requestBody:
         required: true
         content:
@@ -3750,6 +4064,8 @@ paths:
           $ref: "#/components/responses/Error429"
         "500":
           $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
     get:
       operationId: download
       summary: 读取授权附件
@@ -3798,6 +4114,8 @@ paths:
           $ref: "#/components/responses/Error429"
         "500":
           $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
   /rounds:
     get:
       operationId: rounds
@@ -3884,7 +4202,8 @@ paths:
               - CANCELLED
               - UNREGISTERED
               - OVERDUE
-            description: 执行状态、未登记或逾期
+              - LIVE
+            description: 按任务状态、未登记、逾期或全部有效执行任务筛选
       responses:
         "200":
           description: 成功
@@ -3914,6 +4233,8 @@ paths:
           $ref: "#/components/responses/Error429"
         "500":
           $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
   /rounds/{id}:
     get:
       operationId: round
@@ -3927,12 +4248,19 @@ paths:
         - DOCTOR
         - NURSE
         - PATIENT
+      description: 仅具备计划办理与预约读取权限的当前主管可传 includeBookingChoices=1。按本轮目标、有效期间和忽略空白的完整检查项目返回未关联预约摘要。提交选择时重新核对。
       parameters:
         - name: id
           in: path
           required: true
           schema:
             $ref: "#/components/schemas/Id"
+        - name: includeBookingChoices
+          in: query
+          required: false
+          schema:
+            type: string
+            const: "1"
       responses:
         "200":
           description: 成功
@@ -3962,6 +4290,8 @@ paths:
           $ref: "#/components/responses/Error429"
         "500":
           $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
   /followup-plans:
     post:
       operationId: createPlan
@@ -3973,7 +4303,8 @@ paths:
       x-permission: followup.plan
       x-roles:
         - DOCTOR
-      description: 同一目标限一个未结束的新轮次。处置独立文档的漏登事项时需同时提交 findingId 与其 expectedVersion。
+      description: 同一目标限一个未结束的新轮次。关联病例单须提交同档案当前公开的 caseVersionId，明确目标时必须一致。处置独立文档的漏登事项时需同时提交 findingId 与其
+        expectedVersion。可用 comment 记录内部核实依据，发布后患者仅见计划中的复查要求。
       parameters:
         - name: Idempotency-Key
           in: header
@@ -3982,7 +4313,7 @@ paths:
             type: string
             minLength: 8
             maxLength: 128
-          description: 同一操作重试保持不变，24 小时内生效
+          description: 同一操作重试保持不变。业务命令重放先重新授权，同键不同载荷拒绝。会话与一次性凭据按当前认证状态重新验证。
       requestBody:
         required: true
         content:
@@ -4018,6 +4349,8 @@ paths:
           $ref: "#/components/responses/Error429"
         "500":
           $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
   /rounds/{id}/plan-changes:
     post:
       operationId: amendPlan
@@ -4043,7 +4376,7 @@ paths:
             type: string
             minLength: 8
             maxLength: 128
-          description: 同一操作重试保持不变，24 小时内生效
+          description: 同一操作重试保持不变。业务命令重放先重新授权，同键不同载荷拒绝。会话与一次性凭据按当前认证状态重新验证。
       requestBody:
         required: true
         content:
@@ -4079,6 +4412,8 @@ paths:
           $ref: "#/components/responses/Error429"
         "500":
           $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
   /duty-queue:
     get:
       operationId: duty
@@ -4151,6 +4486,8 @@ paths:
           $ref: "#/components/responses/Error429"
         "500":
           $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
   /followup-tasks/{id}/duty-reminders:
     post:
       operationId: remindDuty
@@ -4176,7 +4513,7 @@ paths:
             type: string
             minLength: 8
             maxLength: 128
-          description: 同一操作重试保持不变，24 小时内生效
+          description: 同一操作重试保持不变。业务命令重放先重新授权，同键不同载荷拒绝。会话与一次性凭据按当前认证状态重新验证。
       requestBody:
         required: true
         content:
@@ -4212,6 +4549,8 @@ paths:
           $ref: "#/components/responses/Error429"
         "500":
           $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
   /followup-tasks:
     get:
       operationId: tasks
@@ -4224,7 +4563,6 @@ paths:
       x-roles:
         - DOCTOR
         - NURSE
-        - PATIENT
       parameters:
         - name: page
           in: query
@@ -4327,6 +4665,8 @@ paths:
           $ref: "#/components/responses/Error429"
         "500":
           $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
     post:
       operationId: register
       summary: 登记有效计划并关联既有预约
@@ -4346,7 +4686,7 @@ paths:
             type: string
             minLength: 8
             maxLength: 128
-          description: 同一操作重试保持不变，24 小时内生效
+          description: 同一操作重试保持不变。业务命令重放先重新授权，同键不同载荷拒绝。会话与一次性凭据按当前认证状态重新验证。
       requestBody:
         required: true
         content:
@@ -4382,6 +4722,8 @@ paths:
           $ref: "#/components/responses/Error429"
         "500":
           $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
   /followup-tasks/{id}:
     get:
       operationId: task
@@ -4394,7 +4736,6 @@ paths:
       x-roles:
         - DOCTOR
         - NURSE
-        - PATIENT
       parameters:
         - name: id
           in: path
@@ -4430,6 +4771,8 @@ paths:
           $ref: "#/components/responses/Error429"
         "500":
           $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
   /followup-tasks/{id}/assign:
     post:
       operationId: assign
@@ -4441,7 +4784,7 @@ paths:
       x-permission: followup.assign
       x-roles:
         - DOCTOR
-      description: 任务尚未签收。接收人须为同科室在职护士，签收前由值守队列负责。
+      description: 主管发起首次指派，重派和拒收退回后须由明确授权的协调人办理。接收人须为同科室在职护士，签收前由值守队列负责。
       parameters:
         - name: id
           in: path
@@ -4455,7 +4798,7 @@ paths:
             type: string
             minLength: 8
             maxLength: 128
-          description: 同一操作重试保持不变，24 小时内生效
+          description: 同一操作重试保持不变。业务命令重放先重新授权，同键不同载荷拒绝。会话与一次性凭据按当前认证状态重新验证。
       requestBody:
         required: true
         content:
@@ -4491,6 +4834,8 @@ paths:
           $ref: "#/components/responses/Error429"
         "500":
           $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
   /followup-tasks/{id}/accept:
     post:
       operationId: accept
@@ -4516,7 +4861,7 @@ paths:
             type: string
             minLength: 8
             maxLength: 128
-          description: 同一操作重试保持不变，24 小时内生效
+          description: 同一操作重试保持不变。业务命令重放先重新授权，同键不同载荷拒绝。会话与一次性凭据按当前认证状态重新验证。
       requestBody:
         required: true
         content:
@@ -4552,6 +4897,8 @@ paths:
           $ref: "#/components/responses/Error429"
         "500":
           $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
   /followup-tasks/{id}/submit-review:
     post:
       operationId: submitReview
@@ -4577,7 +4924,7 @@ paths:
             type: string
             minLength: 8
             maxLength: 128
-          description: 同一操作重试保持不变，24 小时内生效
+          description: 同一操作重试保持不变。业务命令重放先重新授权，同键不同载荷拒绝。会话与一次性凭据按当前认证状态重新验证。
       requestBody:
         required: true
         content:
@@ -4613,6 +4960,8 @@ paths:
           $ref: "#/components/responses/Error429"
         "500":
           $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
   /appointments:
     get:
       operationId: appointments
@@ -4714,6 +5063,8 @@ paths:
           $ref: "#/components/responses/Error429"
         "500":
           $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
     post:
       operationId: book
       summary: 登记预约
@@ -4733,7 +5084,7 @@ paths:
             type: string
             minLength: 8
             maxLength: 128
-          description: 同一操作重试保持不变，24 小时内生效
+          description: 同一操作重试保持不变。业务命令重放先重新授权，同键不同载荷拒绝。会话与一次性凭据按当前认证状态重新验证。
       requestBody:
         required: true
         content:
@@ -4769,6 +5120,8 @@ paths:
           $ref: "#/components/responses/Error429"
         "500":
           $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
   /appointments/{id}/link:
     post:
       operationId: link
@@ -4794,7 +5147,7 @@ paths:
             type: string
             minLength: 8
             maxLength: 128
-          description: 同一操作重试保持不变，24 小时内生效
+          description: 同一操作重试保持不变。业务命令重放先重新授权，同键不同载荷拒绝。会话与一次性凭据按当前认证状态重新验证。
       requestBody:
         required: true
         content:
@@ -4830,6 +5183,8 @@ paths:
           $ref: "#/components/responses/Error429"
         "500":
           $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
   /appointments/{id}/cancel:
     post:
       operationId: cancelBooking
@@ -4854,7 +5209,7 @@ paths:
             type: string
             minLength: 8
             maxLength: 128
-          description: 同一操作重试保持不变，24 小时内生效
+          description: 同一操作重试保持不变。业务命令重放先重新授权，同键不同载荷拒绝。会话与一次性凭据按当前认证状态重新验证。
       requestBody:
         required: true
         content:
@@ -4890,6 +5245,8 @@ paths:
           $ref: "#/components/responses/Error429"
         "500":
           $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
   /reschedule-requests:
     get:
       operationId: changes
@@ -4987,6 +5344,8 @@ paths:
           $ref: "#/components/responses/Error429"
         "500":
           $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
     post:
       operationId: reschedule
       summary: 申请改期
@@ -5009,7 +5368,7 @@ paths:
             type: string
             minLength: 8
             maxLength: 128
-          description: 同一操作重试保持不变，24 小时内生效
+          description: 同一操作重试保持不变。业务命令重放先重新授权，同键不同载荷拒绝。会话与一次性凭据按当前认证状态重新验证。
       requestBody:
         required: true
         content:
@@ -5045,6 +5404,8 @@ paths:
           $ref: "#/components/responses/Error429"
         "500":
           $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
   /reschedule-requests/{id}/coordinate:
     post:
       operationId: coordinate
@@ -5070,7 +5431,7 @@ paths:
             type: string
             minLength: 8
             maxLength: 128
-          description: 同一操作重试保持不变，24 小时内生效
+          description: 同一操作重试保持不变。业务命令重放先重新授权，同键不同载荷拒绝。会话与一次性凭据按当前认证状态重新验证。
       requestBody:
         required: true
         content:
@@ -5106,6 +5467,8 @@ paths:
           $ref: "#/components/responses/Error429"
         "500":
           $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
   /reschedule-requests/{id}/approve:
     post:
       operationId: approve
@@ -5137,7 +5500,7 @@ paths:
             type: string
             minLength: 8
             maxLength: 128
-          description: 同一操作重试保持不变，24 小时内生效
+          description: 同一操作重试保持不变。业务命令重放先重新授权，同键不同载荷拒绝。会话与一次性凭据按当前认证状态重新验证。
       requestBody:
         required: true
         content:
@@ -5173,6 +5536,8 @@ paths:
           $ref: "#/components/responses/Error429"
         "500":
           $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
   /reschedule-requests/{id}/reject:
     post:
       operationId: reject
@@ -5204,7 +5569,7 @@ paths:
             type: string
             minLength: 8
             maxLength: 128
-          description: 同一操作重试保持不变，24 小时内生效
+          description: 同一操作重试保持不变。业务命令重放先重新授权，同键不同载荷拒绝。会话与一次性凭据按当前认证状态重新验证。
       requestBody:
         required: true
         content:
@@ -5240,6 +5605,8 @@ paths:
           $ref: "#/components/responses/Error429"
         "500":
           $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
   /reschedule-requests/{id}/cancel:
     post:
       operationId: cancelChange
@@ -5267,7 +5634,7 @@ paths:
             type: string
             minLength: 8
             maxLength: 128
-          description: 同一操作重试保持不变，24 小时内生效
+          description: 同一操作重试保持不变。业务命令重放先重新授权，同键不同载荷拒绝。会话与一次性凭据按当前认证状态重新验证。
       requestBody:
         required: true
         content:
@@ -5303,6 +5670,8 @@ paths:
           $ref: "#/components/responses/Error429"
         "500":
           $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
   /contacts:
     get:
       operationId: contacts
@@ -5404,6 +5773,8 @@ paths:
           $ref: "#/components/responses/Error429"
         "500":
           $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
     post:
       operationId: contact
       summary: 回访、提醒或上报异常
@@ -5422,7 +5793,7 @@ paths:
             type: string
             minLength: 8
             maxLength: 128
-          description: 同一操作重试保持不变，24 小时内生效
+          description: 同一操作重试保持不变。业务命令重放先重新授权，同键不同载荷拒绝。会话与一次性凭据按当前认证状态重新验证。
       requestBody:
         required: true
         content:
@@ -5458,6 +5829,8 @@ paths:
           $ref: "#/components/responses/Error429"
         "500":
           $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
   /feedback:
     get:
       operationId: feedback
@@ -5568,6 +5941,8 @@ paths:
           $ref: "#/components/responses/Error429"
         "500":
           $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
     post:
       operationId: addFeedback
       summary: 联系医护
@@ -5588,7 +5963,7 @@ paths:
             type: string
             minLength: 8
             maxLength: 128
-          description: 同一操作重试保持不变，24 小时内生效
+          description: 同一操作重试保持不变。业务命令重放先重新授权，同键不同载荷拒绝。会话与一次性凭据按当前认证状态重新验证。
       requestBody:
         required: true
         content:
@@ -5624,6 +5999,8 @@ paths:
           $ref: "#/components/responses/Error429"
         "500":
           $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
   /feedback/{id}/replies:
     post:
       operationId: reply
@@ -5649,7 +6026,7 @@ paths:
             type: string
             minLength: 8
             maxLength: 128
-          description: 同一操作重试保持不变，24 小时内生效
+          description: 同一操作重试保持不变。业务命令重放先重新授权，同键不同载荷拒绝。会话与一次性凭据按当前认证状态重新验证。
       requestBody:
         required: true
         content:
@@ -5685,6 +6062,8 @@ paths:
           $ref: "#/components/responses/Error429"
         "500":
           $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
   /feedback/{id}/escalate:
     post:
       operationId: escalate
@@ -5709,7 +6088,7 @@ paths:
             type: string
             minLength: 8
             maxLength: 128
-          description: 同一操作重试保持不变，24 小时内生效
+          description: 同一操作重试保持不变。业务命令重放先重新授权，同键不同载荷拒绝。会话与一次性凭据按当前认证状态重新验证。
       requestBody:
         required: true
         content:
@@ -5745,6 +6124,8 @@ paths:
           $ref: "#/components/responses/Error429"
         "500":
           $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
   /handover-requests:
     get:
       operationId: handovers
@@ -5843,6 +6224,8 @@ paths:
           $ref: "#/components/responses/Error429"
         "500":
           $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
     post:
       operationId: handover
       summary: 申请交接
@@ -5862,7 +6245,7 @@ paths:
             type: string
             minLength: 8
             maxLength: 128
-          description: 同一操作重试保持不变，24 小时内生效
+          description: 同一操作重试保持不变。业务命令重放先重新授权，同键不同载荷拒绝。会话与一次性凭据按当前认证状态重新验证。
       requestBody:
         required: true
         content:
@@ -5898,6 +6281,8 @@ paths:
           $ref: "#/components/responses/Error429"
         "500":
           $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
   /handover-requests/{id}/accept:
     post:
       operationId: acceptHandover
@@ -5923,7 +6308,7 @@ paths:
             type: string
             minLength: 8
             maxLength: 128
-          description: 同一操作重试保持不变，24 小时内生效
+          description: 同一操作重试保持不变。业务命令重放先重新授权，同键不同载荷拒绝。会话与一次性凭据按当前认证状态重新验证。
       requestBody:
         required: true
         content:
@@ -5959,6 +6344,8 @@ paths:
           $ref: "#/components/responses/Error429"
         "500":
           $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
   /handover-requests/{id}/reject:
     post:
       operationId: rejectHandover
@@ -5984,7 +6371,7 @@ paths:
             type: string
             minLength: 8
             maxLength: 128
-          description: 同一操作重试保持不变，24 小时内生效
+          description: 同一操作重试保持不变。业务命令重放先重新授权，同键不同载荷拒绝。会话与一次性凭据按当前认证状态重新验证。
       requestBody:
         required: true
         content:
@@ -6020,6 +6407,8 @@ paths:
           $ref: "#/components/responses/Error429"
         "500":
           $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
   /handover-requests/{id}/cancel:
     post:
       operationId: cancelHandover
@@ -6045,7 +6434,7 @@ paths:
             type: string
             minLength: 8
             maxLength: 128
-          description: 同一操作重试保持不变，24 小时内生效
+          description: 同一操作重试保持不变。业务命令重放先重新授权，同键不同载荷拒绝。会话与一次性凭据按当前认证状态重新验证。
       requestBody:
         required: true
         content:
@@ -6081,6 +6470,8 @@ paths:
           $ref: "#/components/responses/Error429"
         "500":
           $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
   /nurse-assistant:
     get:
       operationId: assistant
@@ -6122,6 +6513,8 @@ paths:
           $ref: "#/components/responses/Error429"
         "500":
           $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
   /audit-overview:
     get:
       operationId: auditSummary
@@ -6163,6 +6556,8 @@ paths:
           $ref: "#/components/responses/Error429"
         "500":
           $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
   /audit-jobs:
     post:
       operationId: createJob
@@ -6183,7 +6578,7 @@ paths:
             type: string
             minLength: 8
             maxLength: 128
-          description: 同一操作重试保持不变，24 小时内生效
+          description: 同一操作重试保持不变。业务命令重放先重新授权，同键不同载荷拒绝。会话与一次性凭据按当前认证状态重新验证。
       requestBody:
         required: true
         content:
@@ -6219,6 +6614,8 @@ paths:
           $ref: "#/components/responses/Error429"
         "500":
           $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
     get:
       operationId: jobs
       summary: 推理队列
@@ -6325,6 +6722,8 @@ paths:
           $ref: "#/components/responses/Error429"
         "500":
           $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
   /audit-jobs/{id}:
     get:
       operationId: job
@@ -6371,6 +6770,8 @@ paths:
           $ref: "#/components/responses/Error429"
         "500":
           $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
   /audit-jobs/{id}/retry:
     post:
       operationId: retryJob
@@ -6402,7 +6803,7 @@ paths:
             type: string
             minLength: 8
             maxLength: 128
-          description: 同一操作重试保持不变，24 小时内生效
+          description: 同一操作重试保持不变。业务命令重放先重新授权，同键不同载荷拒绝。会话与一次性凭据按当前认证状态重新验证。
       requestBody:
         required: true
         content:
@@ -6438,6 +6839,8 @@ paths:
           $ref: "#/components/responses/Error429"
         "500":
           $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
   /audit-findings:
     get:
       operationId: findings
@@ -6551,6 +6954,8 @@ paths:
           $ref: "#/components/responses/Error429"
         "500":
           $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
   /audit-findings/{id}:
     get:
       operationId: finding
@@ -6597,6 +7002,8 @@ paths:
           $ref: "#/components/responses/Error429"
         "500":
           $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
   /audit-findings/{id}/evidence:
     get:
       operationId: evidence
@@ -6643,6 +7050,8 @@ paths:
           $ref: "#/components/responses/Error429"
         "500":
           $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
   /audit-findings/{id}/dismiss:
     post:
       operationId: dismiss
@@ -6667,7 +7076,7 @@ paths:
             type: string
             minLength: 8
             maxLength: 128
-          description: 同一操作重试保持不变，24 小时内生效
+          description: 同一操作重试保持不变。业务命令重放先重新授权，同键不同载荷拒绝。会话与一次性凭据按当前认证状态重新验证。
       requestBody:
         required: true
         content:
@@ -6703,6 +7112,8 @@ paths:
           $ref: "#/components/responses/Error429"
         "500":
           $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
   /audit-findings/{id}/confirm:
     post:
       operationId: confirm
@@ -6727,7 +7138,7 @@ paths:
             type: string
             minLength: 8
             maxLength: 128
-          description: 同一操作重试保持不变，24 小时内生效
+          description: 同一操作重试保持不变。业务命令重放先重新授权，同键不同载荷拒绝。会话与一次性凭据按当前认证状态重新验证。
       requestBody:
         required: true
         content:
@@ -6763,6 +7174,8 @@ paths:
           $ref: "#/components/responses/Error429"
         "500":
           $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
   /audit-findings/{id}/corrections:
     post:
       operationId: correctRecommendation
@@ -6787,7 +7200,7 @@ paths:
             type: string
             minLength: 8
             maxLength: 128
-          description: 同一操作重试保持不变，24 小时内生效
+          description: 同一操作重试保持不变。业务命令重放先重新授权，同键不同载荷拒绝。会话与一次性凭据按当前认证状态重新验证。
       requestBody:
         required: true
         content:
@@ -6823,6 +7236,8 @@ paths:
           $ref: "#/components/responses/Error429"
         "500":
           $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
   /recommendations:
     get:
       operationId: recommendations
@@ -6917,6 +7332,8 @@ paths:
           $ref: "#/components/responses/Error429"
         "500":
           $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
   /rounds/{id}/supplement-requests:
     post:
       operationId: supplement
@@ -6941,7 +7358,7 @@ paths:
             type: string
             minLength: 8
             maxLength: 128
-          description: 同一操作重试保持不变，24 小时内生效
+          description: 同一操作重试保持不变。业务命令重放先重新授权，同键不同载荷拒绝。会话与一次性凭据按当前认证状态重新验证。
       requestBody:
         required: true
         content:
@@ -6977,6 +7394,8 @@ paths:
           $ref: "#/components/responses/Error429"
         "500":
           $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
   /rounds/{id}/target-reviews:
     post:
       operationId: confirmTarget
@@ -6988,7 +7407,8 @@ paths:
       x-permission: report.medicalReview
       x-roles:
         - DOCTOR
-      description: 仅待医生审核阶段。人工确认对象与当前全部报告版本的关系并记录依据。
+      description: 待医生审核时逐份核实有效版本。按 Unicode 码点选择完整原句，校验同一目标、版本和对照依据。补充件只改他处或仅新增建议时，可用 preserved
+        明确引用已核验的直接父版评价，同时引用补充范围。明确未评价、撤回或结论不明需补证。
       parameters:
         - name: id
           in: path
@@ -7002,7 +7422,7 @@ paths:
             type: string
             minLength: 8
             maxLength: 128
-          description: 同一操作重试保持不变，24 小时内生效
+          description: 同一操作重试保持不变。业务命令重放先重新授权，同键不同载荷拒绝。会话与一次性凭据按当前认证状态重新验证。
       requestBody:
         required: true
         content:
@@ -7038,6 +7458,8 @@ paths:
           $ref: "#/components/responses/Error429"
         "500":
           $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
   /rounds/{id}/completion-reviews:
     post:
       operationId: complete
@@ -7063,7 +7485,7 @@ paths:
             type: string
             minLength: 8
             maxLength: 128
-          description: 同一操作重试保持不变，24 小时内生效
+          description: 同一操作重试保持不变。业务命令重放先重新授权，同键不同载荷拒绝。会话与一次性凭据按当前认证状态重新验证。
       requestBody:
         required: true
         content:
@@ -7099,6 +7521,8 @@ paths:
           $ref: "#/components/responses/Error429"
         "500":
           $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
   /recommendations/{id}/reviews:
     post:
       operationId: next
@@ -7110,7 +7534,8 @@ paths:
       x-permission: report.medicalReview
       x-roles:
         - DOCTOR
-      description: 采纳下一轮建议需已完成本轮、证据仍有效并同时具备计划与登记权限。新轮次和任务一次创建。
+      description: 独立审核下一轮。重跑冲突、原件更正或对照变动的待审建议失效。只审核时即使迟至结案后收到也不登记。仅在显式提供 registration.roundVersion
+        并复核结案、依据、计划及登记权限后原子创建新轮次和任务。
       parameters:
         - name: id
           in: path
@@ -7124,7 +7549,7 @@ paths:
             type: string
             minLength: 8
             maxLength: 128
-          description: 同一操作重试保持不变，24 小时内生效
+          description: 同一操作重试保持不变。业务命令重放先重新授权，同键不同载荷拒绝。会话与一次性凭据按当前认证状态重新验证。
       requestBody:
         required: true
         content:
@@ -7160,6 +7585,8 @@ paths:
           $ref: "#/components/responses/Error429"
         "500":
           $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
   /dashboard:
     get:
       operationId: dashboard
@@ -7204,6 +7631,8 @@ paths:
           $ref: "#/components/responses/Error429"
         "500":
           $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
   /todos:
     get:
       operationId: todos
@@ -7212,12 +7641,12 @@ paths:
         - todos
       security:
         - BearerAuth: []
-      x-permission: home.read
+      x-permission: todo.read
       x-roles:
         - DOCTOR
-        - NURSE
-        - PATIENT
-        - ADMIN
+      x-additional-any-of-by-role:
+        DOCTOR:
+          - todo.read
       parameters:
         - name: page
           in: query
@@ -7287,6 +7716,8 @@ paths:
           $ref: "#/components/responses/Error429"
         "500":
           $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
   /notifications:
     get:
       operationId: notices
@@ -7383,6 +7814,8 @@ paths:
           $ref: "#/components/responses/Error429"
         "500":
           $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
   /notifications/{id}/read:
     post:
       operationId: read
@@ -7410,7 +7843,7 @@ paths:
             type: string
             minLength: 8
             maxLength: 128
-          description: 同一操作重试保持不变，24 小时内生效
+          description: 同一操作重试保持不变。业务命令重放先重新授权，同键不同载荷拒绝。会话与一次性凭据按当前认证状态重新验证。
       requestBody:
         required: true
         content:
@@ -7446,6 +7879,8 @@ paths:
           $ref: "#/components/responses/Error429"
         "500":
           $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
   /notifications/read-all:
     post:
       operationId: readAll
@@ -7468,7 +7903,7 @@ paths:
             type: string
             minLength: 8
             maxLength: 128
-          description: 同一操作重试保持不变，24 小时内生效
+          description: 同一操作重试保持不变。业务命令重放先重新授权，同键不同载荷拒绝。会话与一次性凭据按当前认证状态重新验证。
       requestBody:
         required: true
         content:
@@ -7504,6 +7939,8 @@ paths:
           $ref: "#/components/responses/Error429"
         "500":
           $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
   /audit-logs:
     get:
       operationId: logs
@@ -7603,6 +8040,1662 @@ paths:
           $ref: "#/components/responses/Error429"
         "500":
           $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
+  /patients/{id}/binding-tickets:
+    post:
+      operationId: issueBinding
+      summary: 签发或重领一次性绑定凭据
+      tags:
+        - patients
+      security:
+        - BearerAuth: []
+      x-permission: caseSheet.create
+      x-roles:
+        - DOCTOR
+      description: 仅隔离演练，主管医生对当前档案核验联系方式后签发，10 分钟内限用一次。重领使旧凭据失效。
+      x-http-only: true
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/Id"
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+            minLength: 8
+            maxLength: 128
+          description: 同一操作重试保持不变。业务命令重放先重新授权，同键不同载荷拒绝。会话与一次性凭据按当前认证状态重新验证。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Expected"
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - requestId
+                properties:
+                  data:
+                    $ref: "#/components/schemas/IssueBindingData"
+                  requestId:
+                    type: string
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "500":
+          $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
+  /patients/{id}/binding-revocations:
+    post:
+      operationId: revokeBinding
+      summary: 撤销凭据或解除绑定
+      tags:
+        - patients
+      security:
+        - BearerAuth: []
+      x-permission: caseSheet.create
+      x-roles:
+        - DOCTOR
+      description: 主管可撤销待用凭据或解除已核验绑定。解绑立即撤销患者现有会话。
+      x-http-only: true
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/Id"
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+            minLength: 8
+            maxLength: 128
+          description: 同一操作重试保持不变。业务命令重放先重新授权，同键不同载荷拒绝。会话与一次性凭据按当前认证状态重新验证。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Reason"
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - requestId
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Ref"
+                  requestId:
+                    type: string
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "500":
+          $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
+  /patient-bindings/unbind:
+    post:
+      operationId: unbind
+      summary: 解除本人绑定
+      tags:
+        - patient-bindings
+      security:
+        - BearerAuth: []
+      x-permission: patient.self
+      x-roles:
+        - PATIENT
+      description: 仅当前账号解除本人绑定，保留病例和回执。
+      x-http-only: true
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+            minLength: 8
+            maxLength: 128
+          description: 同一操作重试保持不变。业务命令重放先重新授权，同键不同载荷拒绝。会话与一次性凭据按当前认证状态重新验证。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Reason"
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - requestId
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Ref"
+                  requestId:
+                    type: string
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "500":
+          $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
+  /coordination:
+    get:
+      operationId: coordination
+      summary: 无主管档案协调队列
+      tags:
+        - coordination
+      security:
+        - BearerAuth: []
+      x-permission: patient.transfer
+      x-roles:
+        - DOCTOR
+      x-http-only: true
+      parameters: []
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - requestId
+                properties:
+                  data:
+                    $ref: "#/components/schemas/CoordinationData"
+                  requestId:
+                    type: string
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "500":
+          $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
+  /coordination/tasks:
+    get:
+      operationId: assignmentQueue
+      summary: 授权协调人查看待重派摘要
+      tags:
+        - coordination
+      security:
+        - BearerAuth: []
+      x-permission: followup.assign
+      x-roles:
+        - DOCTOR
+      x-http-only: true
+      parameters: []
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - requestId
+                properties:
+                  data:
+                    $ref: "#/components/schemas/AssignmentQueueData"
+                  requestId:
+                    type: string
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "500":
+          $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
+  /followup-tasks/{id}/reassignment:
+    post:
+      operationId: reassign
+      summary: 本科协调人重新指派护士
+      tags:
+        - followup-tasks
+      security:
+        - BearerAuth: []
+      x-permission: followup.assign
+      x-roles:
+        - DOCTOR
+      description: 限获授权科室协调人，仅可明确指派给同科室具备实际办理权限的有效护士。
+      x-http-only: true
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/Id"
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+            minLength: 8
+            maxLength: 128
+          description: 同一操作重试保持不变。业务命令重放先重新授权，同键不同载荷拒绝。会话与一次性凭据按当前认证状态重新验证。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReassignRequest"
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - requestId
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Ref"
+                  requestId:
+                    type: string
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "500":
+          $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
+  /coordination/{id}/assign:
+    post:
+      operationId: takeCase
+      summary: 协调人指定有效主管
+      tags:
+        - coordination
+      security:
+        - BearerAuth: []
+      x-permission: patient.transfer
+      x-roles:
+        - DOCTOR
+      description: 仅本科室协调人可从无主管队列指定有完整办理能力的医生。签署不自动取得主管权限。
+      x-http-only: true
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/Id"
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+            minLength: 8
+            maxLength: 128
+          description: 同一操作重试保持不变。业务命令重放先重新授权，同键不同载荷拒绝。会话与一次性凭据按当前认证状态重新验证。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TakeCaseRequest"
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - requestId
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Ref"
+                  requestId:
+                    type: string
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "500":
+          $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
+  /followup-targets/{id}/coverage:
+    post:
+      operationId: recordLedger
+      summary: 主管核实目标范围内的执行台账
+      tags:
+        - followup-targets
+      security:
+        - BearerAuth: []
+      x-permission: followup.plan
+      x-roles:
+        - DOCTOR
+      description: 按一个目标登记具体来源、起止、覆盖状态，核实人和时点由服务端固定。未明确覆盖时不判断漏登。
+      x-http-only: true
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/Id"
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+            minLength: 8
+            maxLength: 128
+          description: 同一操作重试保持不变。业务命令重放先重新授权，同键不同载荷拒绝。会话与一次性凭据按当前认证状态重新验证。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RecordLedgerRequest"
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - requestId
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Ref"
+                  requestId:
+                    type: string
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "500":
+          $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
+  /appointments/external:
+    post:
+      operationId: externalBooking
+      summary: 录入未关联计划的独立预约
+      tags:
+        - appointments
+      security:
+        - BearerAuth: []
+      x-permission: followup.plan
+      x-roles:
+        - DOCTOR
+      description: 同一档案与目标的外部预约可以先于轮次存在，不据此结案或自动创建任务。
+      x-http-only: true
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+            minLength: 8
+            maxLength: 128
+          description: 同一操作重试保持不变。业务命令重放先重新授权，同键不同载荷拒绝。会话与一次性凭据按当前认证状态重新验证。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ExternalBookingRequest"
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - requestId
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Ref"
+                  requestId:
+                    type: string
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "500":
+          $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
+  /appointments/{id}/external-receipts:
+    post:
+      operationId: recordBookingReceipt
+      summary: 登记已结轮次的外部协调回执
+      tags:
+        - appointments
+      security:
+        - BearerAuth: []
+      x-permission: followup.plan
+      x-roles:
+        - DOCTOR
+      description: 仅隔离演示。主管核实已关闭轮次的外院或患者回执。不得代院方取消，不得恢复任务。
+      x-http-only: true
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/Id"
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+            minLength: 8
+            maxLength: 128
+          description: 同一操作重试保持不变。业务命令重放先重新授权，同键不同载荷拒绝。会话与一次性凭据按当前认证状态重新验证。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RecordBookingReceiptRequest"
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - requestId
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Ref"
+                  requestId:
+                    type: string
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "500":
+          $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
+  /rounds/{id}/appointment-selection:
+    post:
+      operationId: chooseBooking
+      summary: 人工核实多条预约后选择本轮匹配
+      tags:
+        - rounds
+      security:
+        - BearerAuth: []
+      x-permission: followup.plan
+      x-roles:
+        - DOCTOR
+      x-additional-any-of-by-role:
+        DOCTOR:
+          - appointment.read
+      description: 主管核对并指定当前轮次、检查项目、时间范围内的预约，保留选择理由。
+      x-http-only: true
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/Id"
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+            minLength: 8
+            maxLength: 128
+          description: 同一操作重试保持不变。业务命令重放先重新授权，同键不同载荷拒绝。会话与一次性凭据按当前认证状态重新验证。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChooseBookingRequest"
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - requestId
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Ref"
+                  requestId:
+                    type: string
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "500":
+          $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
+  /followup-plans/drafts:
+    post:
+      operationId: draftPlan
+      summary: 暂存本轮计划
+      tags:
+        - followup-plans
+      security:
+        - BearerAuth: []
+      x-permission: followup.plan
+      x-roles:
+        - DOCTOR
+      description: 同目标仅一个未关闭轮次。草稿对患者不可见，不能登记。
+      x-http-only: true
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+            minLength: 8
+            maxLength: 128
+          description: 同一操作重试保持不变。业务命令重放先重新授权，同键不同载荷拒绝。会话与一次性凭据按当前认证状态重新验证。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DraftPlanRequest"
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - requestId
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Ref"
+                  requestId:
+                    type: string
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "500":
+          $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
+  /rounds/{id}/draft:
+    patch:
+      operationId: editDraft
+      summary: 编辑计划草稿
+      tags:
+        - rounds
+      security:
+        - BearerAuth: []
+      x-permission: followup.plan
+      x-roles:
+        - DOCTOR
+      x-http-only: true
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/Id"
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+            minLength: 8
+            maxLength: 128
+          description: 同一操作重试保持不变。业务命令重放先重新授权，同键不同载荷拒绝。会话与一次性凭据按当前认证状态重新验证。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EditDraftRequest"
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - requestId
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Ref"
+                  requestId:
+                    type: string
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "500":
+          $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
+  /rounds/{id}/draft-discard:
+    post:
+      operationId: discardDraft
+      summary: 废弃计划草稿
+      tags:
+        - rounds
+      security:
+        - BearerAuth: []
+      x-permission: followup.plan
+      x-roles:
+        - DOCTOR
+      description: 仅未确认草稿，废弃保留历史。
+      x-http-only: true
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/Id"
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+            minLength: 8
+            maxLength: 128
+          description: 同一操作重试保持不变。业务命令重放先重新授权，同键不同载荷拒绝。会话与一次性凭据按当前认证状态重新验证。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Reason"
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - requestId
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Ref"
+                  requestId:
+                    type: string
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "500":
+          $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
+  /rounds/{id}/plan-confirmation:
+    post:
+      operationId: confirmDraft
+      summary: 确认计划草稿
+      tags:
+        - rounds
+      security:
+        - BearerAuth: []
+      x-permission: followup.plan
+      x-roles:
+        - DOCTOR
+      x-http-only: true
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/Id"
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+            minLength: 8
+            maxLength: 128
+          description: 同一操作重试保持不变。业务命令重放先重新授权，同键不同载荷拒绝。会话与一次性凭据按当前认证状态重新验证。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ConfirmDraftRequest"
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - requestId
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Ref"
+                  requestId:
+                    type: string
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "500":
+          $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
+  /rounds/{id}/publications:
+    post:
+      operationId: publishPlan
+      summary: 发布当前有效计划
+      tags:
+        - rounds
+      security:
+        - BearerAuth: []
+      x-permission: followup.plan
+      x-roles:
+        - DOCTOR
+      description: 限主管。须有医生确认的有效计划、当前执行任务与明确承办或值守。
+      x-http-only: true
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/Id"
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+            minLength: 8
+            maxLength: 128
+          description: 同一操作重试保持不变。业务命令重放先重新授权，同键不同载荷拒绝。会话与一次性凭据按当前认证状态重新验证。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Expected"
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - requestId
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Ref"
+                  requestId:
+                    type: string
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "500":
+          $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
+  /rounds/{id}/withdraw:
+    post:
+      operationId: withdrawPlan
+      summary: 停止公开当前发布版本
+      tags:
+        - rounds
+      security:
+        - BearerAuth: []
+      x-permission: followup.plan
+      x-roles:
+        - DOCTOR
+      description: 停止该发布版本公开，保留执行任务和外部预约事实。重新发布生成独立回执。
+      x-http-only: true
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/Id"
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+            minLength: 8
+            maxLength: 128
+          description: 同一操作重试保持不变。业务命令重放先重新授权，同键不同载荷拒绝。会话与一次性凭据按当前认证状态重新验证。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Reason"
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - requestId
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Ref"
+                  requestId:
+                    type: string
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "500":
+          $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
+  /rounds/{id}/cancellation:
+    post:
+      operationId: cancelRound
+      summary: 明确处置未结事项并取消安排
+      tags:
+        - rounds
+      security:
+        - BearerAuth: []
+      x-permission: followup.plan
+      x-roles:
+        - DOCTOR
+      description: 明确反馈、预约、交接和材料处置并保留历史。不得自动宣称外部预约已取消。
+      x-http-only: true
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/Id"
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+            minLength: 8
+            maxLength: 128
+          description: 同一操作重试保持不变。业务命令重放先重新授权，同键不同载荷拒绝。会话与一次性凭据按当前认证状态重新验证。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CancelRoundRequest"
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - requestId
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Ref"
+                  requestId:
+                    type: string
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "500":
+          $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
+  /rounds/{id}/acknowledgements:
+    post:
+      operationId: acknowledgePlan
+      summary: 确认收到当前公开安排
+      tags:
+        - rounds
+      security:
+        - BearerAuth: []
+      x-permission: patient.self
+      x-roles:
+        - PATIENT
+      x-patient-required-permissions:
+        - followup.read
+      description: 限绑定患者和仍在公开的精确发布版本。
+      x-http-only: true
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/Id"
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+            minLength: 8
+            maxLength: 128
+          description: 同一操作重试保持不变。业务命令重放先重新授权，同键不同载荷拒绝。会话与一次性凭据按当前认证状态重新验证。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AcknowledgePlanRequest"
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - requestId
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Ref"
+                  requestId:
+                    type: string
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "500":
+          $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
+  /assignment-inbox:
+    get:
+      operationId: inbox
+      summary: 待签收最小摘要
+      tags:
+        - assignment-inbox
+      security:
+        - BearerAuth: []
+      x-permission: followup.accept
+      x-roles:
+        - NURSE
+      x-http-only: true
+      parameters: []
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - requestId
+                properties:
+                  data:
+                    $ref: "#/components/schemas/InboxData"
+                  requestId:
+                    type: string
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "500":
+          $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
+  /followup-tasks/{id}/decline:
+    post:
+      operationId: decline
+      summary: 拒收退回值守
+      tags:
+        - followup-tasks
+      security:
+        - BearerAuth: []
+      x-permission: followup.accept
+      x-roles:
+        - NURSE
+      description: 仅未签收的指定护士可退回。重派权限归协调人。
+      x-http-only: true
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/Id"
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+            minLength: 8
+            maxLength: 128
+          description: 同一操作重试保持不变。业务命令重放先重新授权，同键不同载荷拒绝。会话与一次性凭据按当前认证状态重新验证。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Reason"
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - requestId
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Ref"
+                  requestId:
+                    type: string
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "500":
+          $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
+  /followup-tasks/{id}/examination:
+    post:
+      operationId: examined
+      summary: 登记已完成检查，报告可后补
+      tags:
+        - followup-tasks
+      security:
+        - BearerAuth: []
+      x-permission: report.verifyMaterials
+      x-roles:
+        - NURSE
+      description: 由已签收责任护士登记，不证明已取得报告或已评价目标。
+      x-http-only: true
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/Id"
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+            minLength: 8
+            maxLength: 128
+          description: 同一操作重试保持不变。业务命令重放先重新授权，同键不同载荷拒绝。会话与一次性凭据按当前认证状态重新验证。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ExaminedRequest"
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - requestId
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Ref"
+                  requestId:
+                    type: string
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "500":
+          $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
+  /rounds/{id}/comparison:
+    post:
+      operationId: selectComparison
+      summary: 选择本轮同目标对照原件，需发起核查权限
+      tags:
+        - rounds
+      security:
+        - BearerAuth: []
+      x-permission: report.medicalReview
+      x-roles:
+        - DOCTOR
+      x-http-only: true
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/Id"
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+            minLength: 8
+            maxLength: 128
+          description: 同一操作重试保持不变。业务命令重放先重新授权，同键不同载荷拒绝。会话与一次性凭据按当前认证状态重新验证。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SelectComparisonRequest"
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - requestId
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Ref"
+                  requestId:
+                    type: string
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "500":
+          $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
+  /rounds/{id}/next-suggestions:
+    post:
+      operationId: suggestNext
+      summary: 据原文单独提交下一轮建议
+      tags:
+        - rounds
+      security:
+        - BearerAuth: []
+      x-permission: report.medicalReview
+      x-roles:
+        - DOCTOR
+      x-http-only: true
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/Id"
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+            minLength: 8
+            maxLength: 128
+          description: 同一操作重试保持不变。业务命令重放先重新授权，同键不同载荷拒绝。会话与一次性凭据按当前认证状态重新验证。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SuggestNextRequest"
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - requestId
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Ref"
+                  requestId:
+                    type: string
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "500":
+          $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
+  /audit-findings/{id}/registration:
+    post:
+      operationId: confirmAndRegister
+      summary: 核实候选、确认计划并原子登记任务
+      tags:
+        - audit-findings
+      security:
+        - BearerAuth: []
+      x-permission: audit.review
+      x-roles:
+        - DOCTOR
+      description: 医生核对输入版本和台账后确认方案、登记任务、可选发布。分别校验权限并记录事实，任一步失败整体回滚。
+      x-http-only: true
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/Id"
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+            minLength: 8
+            maxLength: 128
+          description: 同一操作重试保持不变。业务命令重放先重新授权，同键不同载荷拒绝。会话与一次性凭据按当前认证状态重新验证。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ConfirmAndRegisterRequest"
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - requestId
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Ref"
+                  requestId:
+                    type: string
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "500":
+          $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
+  /audit-findings/{id}/correction-reviews:
+    post:
+      operationId: reviewCorrection
+      summary: 复核已结案依据的更正并确认公开结论
+      tags:
+        - audit-findings
+      security:
+        - BearerAuth: []
+      x-permission: followup.complete
+      x-roles:
+        - DOCTOR
+      description: 已结案更正须经主管医生复核全部依据及轮次版本，不能自动撤销旧决定。
+      x-http-only: true
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/Id"
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+            minLength: 8
+            maxLength: 128
+          description: 同一操作重试保持不变。业务命令重放先重新授权，同键不同载荷拒绝。会话与一次性凭据按当前认证状态重新验证。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReviewCorrectionRequest"
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - requestId
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Ref"
+                  requestId:
+                    type: string
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "500":
+          $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
+  /audit-jobs/{id}/rerun:
+    post:
+      operationId: rerun
+      summary: 显式授权按当前输入重新推理
+      tags:
+        - audit-jobs
+      security:
+        - BearerAuth: []
+      x-permission: audit.create
+      x-roles:
+        - DOCTOR
+      description: 仅主管可发起显式重跑，保留原结果和重跑理由。同输入、目标轮次和配置有在途请求时不可重复发起。显式切换配置仅限等待提取或提取租约已过期，原尝试和候选保留。已保存候选仅需本地核对。
+      x-http-only: true
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/Id"
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+            minLength: 8
+            maxLength: 128
+          description: 同一操作重试保持不变。业务命令重放先重新授权，同键不同载荷拒绝。会话与一次性凭据按当前认证状态重新验证。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Reason"
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - requestId
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Ref"
+                  requestId:
+                    type: string
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "500":
+          $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
 components:
   securitySchemes:
     BearerAuth:
@@ -7668,7 +9761,7 @@ components:
               const: MONTH
             month:
               type: string
-              pattern: ^\d{4}-(0[1-9]|1[0-2])$
+              pattern: ^(?!0000)\d{4}-(0[1-9]|1[0-2])$
           required:
             - precision
             - month
@@ -7774,6 +9867,11 @@ components:
       type: string
       format: date-time
       pattern: ^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))T(?:(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z|([+-](?:[01]\d|2[0-3]):[0-5]\d)))$
+    Verbatim:
+      type: string
+      minLength: 1
+      maxLength: 5000
+      pattern: \S
     Version:
       type: integer
       exclusiveMinimum: 0
@@ -8459,6 +10557,8 @@ components:
     Appointment:
       type: object
       properties:
+        verificationPending:
+          type: boolean
         id:
           $ref: "#/components/schemas/Id"
         version:
@@ -8470,7 +10570,9 @@ components:
         patientId:
           $ref: "#/components/schemas/Id"
         roundId:
-          $ref: "#/components/schemas/Id"
+          anyOf:
+            - $ref: "#/components/schemas/Id"
+            - type: "null"
         exam:
           $ref: "#/components/schemas/Name"
         hospital:
@@ -8504,6 +10606,8 @@ components:
     AppointmentView:
       type: object
       properties:
+        verificationPending:
+          type: boolean
         id:
           $ref: "#/components/schemas/Id"
         version:
@@ -8515,7 +10619,9 @@ components:
         patientId:
           $ref: "#/components/schemas/Id"
         roundId:
-          $ref: "#/components/schemas/Id"
+          anyOf:
+            - $ref: "#/components/schemas/Id"
+            - type: "null"
         exam:
           $ref: "#/components/schemas/Name"
         hospital:
@@ -8532,6 +10638,8 @@ components:
             - FULFILLED
         reason:
           $ref: "#/components/schemas/Note"
+        targetId:
+          $ref: "#/components/schemas/Id"
         patient:
           $ref: "#/components/schemas/PatientRef"
         taskId:
@@ -9241,6 +11349,10 @@ components:
           anyOf:
             - $ref: "#/components/schemas/Id"
             - type: "null"
+        caseVersionId:
+          anyOf:
+            - $ref: "#/components/schemas/Id"
+            - type: "null"
       required:
         - id
         - version
@@ -9270,6 +11382,10 @@ components:
           anyOf:
             - $ref: "#/components/schemas/Id"
             - type: "null"
+        caseVersionId:
+          anyOf:
+            - $ref: "#/components/schemas/Id"
+            - type: "null"
         exam:
           $ref: "#/components/schemas/Name"
         period:
@@ -9289,6 +11405,42 @@ components:
         - period
         - requirements
         - sourceVersionId
+      additionalProperties: false
+    PlanPublication:
+      type: object
+      properties:
+        id:
+          $ref: "#/components/schemas/Id"
+        version:
+          $ref: "#/components/schemas/Version"
+        createdAt:
+          $ref: "#/components/schemas/Time"
+        updatedAt:
+          $ref: "#/components/schemas/Time"
+        planId:
+          $ref: "#/components/schemas/Id"
+        status:
+          type: string
+          enum:
+            - PUBLISHED
+            - WITHDRAWN
+            - SUPERSEDED
+            - VOIDED
+        receivedAt:
+          anyOf:
+            - $ref: "#/components/schemas/Time"
+            - type: "null"
+        reason:
+          $ref: "#/components/schemas/Note"
+      required:
+        - id
+        - version
+        - createdAt
+        - updatedAt
+        - planId
+        - status
+        - receivedAt
+        - reason
       additionalProperties: false
     Publication:
       type: object
@@ -9461,6 +11613,7 @@ components:
             - PENDING_CHECK
             - NEEDS_SUPPLEMENT
             - VERIFIED
+            - STALE
         source:
           type: string
           enum:
@@ -9500,7 +11653,7 @@ components:
             - $ref: "#/components/schemas/Time"
             - type: "null"
         content:
-          $ref: "#/components/schemas/Text"
+          $ref: "#/components/schemas/Verbatim"
         fileIds:
           minItems: 1
           type: array
@@ -9585,7 +11738,7 @@ components:
         patientId:
           $ref: "#/components/schemas/Id"
         content:
-          $ref: "#/components/schemas/Text"
+          $ref: "#/components/schemas/Verbatim"
         signedAt:
           anyOf:
             - $ref: "#/components/schemas/Time"
@@ -9662,6 +11815,7 @@ components:
             - PENDING_CHECK
             - NEEDS_SUPPLEMENT
             - VERIFIED
+            - STALE
         source:
           type: string
           enum:
@@ -9948,6 +12102,11 @@ components:
             - CONFIRM_TARGET
             - LINK_EVIDENCE
             - REGISTER
+            - CANCEL_PLAN
+            - REVIEW_CORRECTION
+            - REVIEW_BOOKING
+            - START_NEXT
+            - SET_COMPARISON
         evidenceIds:
           type: array
           items:
@@ -10049,6 +12208,14 @@ components:
           anyOf:
             - $ref: "#/components/schemas/Time"
             - type: "null"
+        published:
+          anyOf:
+            - $ref: "#/components/schemas/PlanPublication"
+            - type: "null"
+        examinedAt:
+          anyOf:
+            - $ref: "#/components/schemas/Date"
+            - type: "null"
         patient:
           $ref: "#/components/schemas/PatientRef"
         target:
@@ -10065,6 +12232,29 @@ components:
             $ref: "#/components/schemas/Appointment"
         overdue:
           type: boolean
+        matchedBooking:
+          anyOf:
+            - $ref: "#/components/schemas/Appointment"
+            - type: "null"
+        bookingChoices:
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                $ref: "#/components/schemas/Id"
+              hospital:
+                $ref: "#/components/schemas/Name"
+              date:
+                $ref: "#/components/schemas/Date"
+              slot:
+                $ref: "#/components/schemas/Name"
+            required:
+              - id
+              - hospital
+              - date
+              - slot
+            additionalProperties: false
         plans:
           type: array
           items:
@@ -10097,6 +12287,14 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/Review"
+        publications:
+          type: array
+          items:
+            $ref: "#/components/schemas/PlanPublication"
+        comparisonVersionId:
+          anyOf:
+            - $ref: "#/components/schemas/Id"
+            - type: "null"
         receipt:
           anyOf:
             - $ref: "#/components/schemas/Receipt"
@@ -10164,6 +12362,14 @@ components:
         completedAt:
           anyOf:
             - $ref: "#/components/schemas/Time"
+            - type: "null"
+        published:
+          anyOf:
+            - $ref: "#/components/schemas/PlanPublication"
+            - type: "null"
+        examinedAt:
+          anyOf:
+            - $ref: "#/components/schemas/Date"
             - type: "null"
         patient:
           $ref: "#/components/schemas/PatientRef"
@@ -10285,6 +12491,8 @@ components:
           anyOf:
             - $ref: "#/components/schemas/Id"
             - type: "null"
+        requiresCoordination:
+          type: boolean
         ownerId:
           anyOf:
             - $ref: "#/components/schemas/Id"
@@ -10344,6 +12552,8 @@ components:
           anyOf:
             - $ref: "#/components/schemas/Id"
             - type: "null"
+        requiresCoordination:
+          type: boolean
         ownerId:
           anyOf:
             - $ref: "#/components/schemas/Id"
@@ -10440,15 +12650,35 @@ components:
             - ASSESSMENT
             - MATERIAL
         value:
-          $ref: "#/components/schemas/Text"
+          $ref: "#/components/schemas/Verbatim"
         evidenceIds:
           type: array
           items:
             $ref: "#/components/schemas/Id"
         confidence:
-          type: number
-          minimum: 0
-          maximum: 1
+          anyOf:
+            - type: number
+              minimum: 0
+              maximum: 1
+            - type: "null"
+        target:
+          $ref: "#/components/schemas/Text"
+        exam:
+          $ref: "#/components/schemas/Text"
+        qualifiers:
+          type: array
+          items:
+            $ref: "#/components/schemas/Text"
+        action:
+          $ref: "#/components/schemas/Name"
+        assessment:
+          $ref: "#/components/schemas/Name"
+        scope:
+          $ref: "#/components/schemas/Text"
+        timingRaw:
+          $ref: "#/components/schemas/Text"
+        precision:
+          $ref: "#/components/schemas/Name"
       required:
         - kind
         - value
@@ -10500,12 +12730,12 @@ components:
           type: integer
           minimum: 0
           maximum: 9007199254740991
-          description: 起始 UTF-16 码元偏移，从 0 开始
+          description: 起始 Unicode 码点偏移，从 0 开始
         end:
           type: integer
           exclusiveMinimum: 0
           maximum: 9007199254740991
-          description: 结束 UTF-16 码元偏移，不含该位置
+          description: 结束 Unicode 码点偏移，不含该位置
         patientId:
           $ref: "#/components/schemas/Id"
         targetId:
@@ -10543,7 +12773,9 @@ components:
         updatedAt:
           $ref: "#/components/schemas/Time"
         jobId:
-          $ref: "#/components/schemas/Id"
+          anyOf:
+            - $ref: "#/components/schemas/Id"
+            - type: "null"
         patientId:
           $ref: "#/components/schemas/Id"
         roundId:
@@ -10610,7 +12842,9 @@ components:
         updatedAt:
           $ref: "#/components/schemas/Time"
         jobId:
-          $ref: "#/components/schemas/Id"
+          anyOf:
+            - $ref: "#/components/schemas/Id"
+            - type: "null"
         patientId:
           $ref: "#/components/schemas/Id"
         roundId:
@@ -10653,6 +12887,25 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/ReportView"
+        planSuggestion:
+          anyOf:
+            - type: object
+              properties:
+                targetLabel:
+                  $ref: "#/components/schemas/Text"
+                exam:
+                  $ref: "#/components/schemas/Text"
+                period:
+                  $ref: "#/components/schemas/Period"
+                sourceVersionId:
+                  $ref: "#/components/schemas/Id"
+              required:
+                - targetLabel
+                - exam
+                - period
+                - sourceVersionId
+              additionalProperties: false
+            - type: "null"
         extractions:
           type: array
           items:
@@ -10675,6 +12928,58 @@ components:
           anyOf:
             - $ref: "#/components/schemas/Recommendation"
             - type: "null"
+        correction:
+          type: boolean
+        ledgerInfo:
+          anyOf:
+            - type: object
+              properties:
+                source:
+                  $ref: "#/components/schemas/Name"
+                start:
+                  $ref: "#/components/schemas/Date"
+                end:
+                  $ref: "#/components/schemas/Date"
+                verifiedAt:
+                  $ref: "#/components/schemas/Time"
+                verifiedBy:
+                  $ref: "#/components/schemas/Id"
+                verifier:
+                  $ref: "#/components/schemas/Name"
+              required:
+                - source
+                - start
+                - end
+                - verifiedAt
+                - verifiedBy
+                - verifier
+              additionalProperties: false
+            - type: "null"
+        appointments:
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                $ref: "#/components/schemas/Id"
+              version:
+                $ref: "#/components/schemas/Version"
+              date:
+                $ref: "#/components/schemas/Date"
+              slot:
+                $ref: "#/components/schemas/Name"
+              hospital:
+                $ref: "#/components/schemas/Name"
+              exam:
+                $ref: "#/components/schemas/Name"
+            required:
+              - id
+              - version
+              - date
+              - slot
+              - hospital
+              - exam
+            additionalProperties: false
         coverage:
           type: boolean
         ledger:
@@ -10727,7 +13032,9 @@ components:
         updatedAt:
           $ref: "#/components/schemas/Time"
         jobId:
-          $ref: "#/components/schemas/Id"
+          anyOf:
+            - $ref: "#/components/schemas/Id"
+            - type: "null"
         patientId:
           $ref: "#/components/schemas/Id"
         roundId:
@@ -10803,6 +13110,62 @@ components:
             - ORIGINAL
             - RECHECK
             - PATIENT
+        diagnostics:
+          type: object
+          properties:
+            stage:
+              type: string
+              enum:
+                - INFER
+                - RECONCILE
+            source:
+              $ref: "#/components/schemas/Name"
+            attempts:
+              type: integer
+              minimum: 0
+              maximum: 9007199254740991
+            waitMs:
+              type: integer
+              minimum: 0
+              maximum: 9007199254740991
+            elapsedMs:
+              type: integer
+              minimum: 0
+              maximum: 9007199254740991
+            provider:
+              $ref: "#/components/schemas/Name"
+            contract:
+              $ref: "#/components/schemas/Name"
+            model:
+              anyOf:
+                - $ref: "#/components/schemas/Name"
+                - type: "null"
+            prompt:
+              anyOf:
+                - $ref: "#/components/schemas/Name"
+                - type: "null"
+            configurationChanged:
+              type: boolean
+            canTransfer:
+              type: boolean
+            extraction:
+              type: string
+              enum:
+                - not_mentioned
+                - located
+          required:
+            - stage
+            - source
+            - attempts
+            - waitMs
+            - elapsedMs
+            - provider
+            - contract
+            - model
+            - prompt
+            - configurationChanged
+            - canTransfer
+          additionalProperties: false
         doctorId:
           $ref: "#/components/schemas/Id"
         patientId:
@@ -10900,6 +13263,62 @@ components:
             - ORIGINAL
             - RECHECK
             - PATIENT
+        diagnostics:
+          type: object
+          properties:
+            stage:
+              type: string
+              enum:
+                - INFER
+                - RECONCILE
+            source:
+              $ref: "#/components/schemas/Name"
+            attempts:
+              type: integer
+              minimum: 0
+              maximum: 9007199254740991
+            waitMs:
+              type: integer
+              minimum: 0
+              maximum: 9007199254740991
+            elapsedMs:
+              type: integer
+              minimum: 0
+              maximum: 9007199254740991
+            provider:
+              $ref: "#/components/schemas/Name"
+            contract:
+              $ref: "#/components/schemas/Name"
+            model:
+              anyOf:
+                - $ref: "#/components/schemas/Name"
+                - type: "null"
+            prompt:
+              anyOf:
+                - $ref: "#/components/schemas/Name"
+                - type: "null"
+            configurationChanged:
+              type: boolean
+            canTransfer:
+              type: boolean
+            extraction:
+              type: string
+              enum:
+                - not_mentioned
+                - located
+          required:
+            - stage
+            - source
+            - attempts
+            - waitMs
+            - elapsedMs
+            - provider
+            - contract
+            - model
+            - prompt
+            - configurationChanged
+            - canTransfer
+          additionalProperties: false
         doctorId:
           $ref: "#/components/schemas/Id"
         from:
@@ -11225,7 +13644,16 @@ components:
           description: 档案编号，所有来源必填
         roundId:
           type: string
-          description: 轮次编号，预约和任务台账必填
+          description: 任务台账必填，独立预约可用目标标识
+        targetIdentifier:
+          type: string
+          description: 档案页展示的 T- 目标标识，禁止按名称或部位匹配
+        parentCode:
+          type: string
+          description: 关联的原始报告编号，须同时指定 parentVersion
+        parentVersion:
+          type: string
+          description: 签发时所引原件版本号，服务端核对当前版本
         code:
           type: string
           description: 报告、会诊编号
@@ -11271,6 +13699,126 @@ components:
     Monitor:
       type: object
       properties:
+        activity:
+          type: object
+          properties:
+            jobs:
+              type: integer
+              minimum: 0
+              maximum: 9007199254740991
+            attempts:
+              type: integer
+              minimum: 0
+              maximum: 9007199254740991
+            sent:
+              type: integer
+              minimum: 0
+              maximum: 9007199254740991
+            responses:
+              type: integer
+              minimum: 0
+              maximum: 9007199254740991
+            modelReplies:
+              type: integer
+              minimum: 0
+              maximum: 9007199254740991
+            unknown:
+              type: integer
+              minimum: 0
+              maximum: 9007199254740991
+            succeeded:
+              type: integer
+              minimum: 0
+              maximum: 9007199254740991
+            failed:
+              type: integer
+              minimum: 0
+              maximum: 9007199254740991
+            retries:
+              type: integer
+              minimum: 0
+              maximum: 9007199254740991
+            reconciliations:
+              type: integer
+              minimum: 0
+              maximum: 9007199254740991
+            reconcileFailed:
+              type: integer
+              minimum: 0
+              maximum: 9007199254740991
+            issues:
+              type: integer
+              minimum: 0
+              maximum: 9007199254740991
+            decisions:
+              type: integer
+              minimum: 0
+              maximum: 9007199254740991
+          required:
+            - jobs
+            - attempts
+            - sent
+            - responses
+            - modelReplies
+            - unknown
+            - succeeded
+            - failed
+            - retries
+            - reconciliations
+            - reconcileFailed
+            - issues
+            - decisions
+          additionalProperties: false
+        configuration:
+          type: object
+          properties:
+            provider:
+              $ref: "#/components/schemas/Name"
+            protocol:
+              anyOf:
+                - type: string
+                  enum:
+                    - contract
+                    - sglang
+                - type: "null"
+            modelStatus:
+              anyOf:
+                - type: string
+                  enum:
+                    - READY
+                    - UNAVAILABLE
+                    - MODEL_MISMATCH
+                    - UNVERIFIED
+                - type: "null"
+            enabled:
+              type: boolean
+            workerOnline:
+              type: boolean
+            timeout:
+              type: number
+            retries:
+              type: number
+            concurrency:
+              type: number
+            maxInput:
+              type: number
+            maxOutput:
+              type: number
+            prompt:
+              anyOf:
+                - $ref: "#/components/schemas/Name"
+                - type: "null"
+          required:
+            - provider
+            - enabled
+            - workerOnline
+            - timeout
+            - retries
+            - concurrency
+            - maxInput
+            - maxOutput
+            - prompt
+          additionalProperties: false
         services:
           type: array
           items:
@@ -11570,6 +14118,8 @@ components:
           $ref: "#/components/schemas/Version"
         phone:
           $ref: "#/components/schemas/Phone"
+        code:
+          $ref: "#/components/schemas/Otp"
       required:
         - expectedVersion
         - phone
@@ -12220,7 +14770,7 @@ components:
         expectedVersion:
           $ref: "#/components/schemas/Version"
         content:
-          $ref: "#/components/schemas/Text"
+          $ref: "#/components/schemas/Verbatim"
         reason:
           $ref: "#/components/schemas/Text"
         targetIds:
@@ -12272,7 +14822,7 @@ components:
             - $ref: "#/components/schemas/Time"
             - type: "null"
         content:
-          $ref: "#/components/schemas/Text"
+          $ref: "#/components/schemas/Verbatim"
         fileIds:
           minItems: 1
           type: array
@@ -12377,6 +14927,8 @@ components:
           $ref: "#/components/schemas/Id"
         expectedVersion:
           $ref: "#/components/schemas/Version"
+        comment:
+          $ref: "#/components/schemas/Text"
       required:
         - plan
       additionalProperties: false
@@ -12827,6 +15379,10 @@ components:
           type: integer
           minimum: -9007199254740991
           maximum: 9007199254740991
+        failures:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
         enabled:
           type: boolean
       required:
@@ -12841,6 +15397,11 @@ components:
       properties:
         jobId:
           $ref: "#/components/schemas/Id"
+        jobIds:
+          minItems: 1
+          type: array
+          items:
+            $ref: "#/components/schemas/Id"
       required:
         - jobId
       additionalProperties: false
@@ -12975,6 +15536,60 @@ components:
             $ref: "#/components/schemas/Id"
         comment:
           $ref: "#/components/schemas/Text"
+        targetId:
+          $ref: "#/components/schemas/Id"
+        attribution:
+          type: array
+          items:
+            type: object
+            properties:
+              versionId:
+                $ref: "#/components/schemas/Id"
+              quote:
+                $ref: "#/components/schemas/Verbatim"
+              start:
+                type: integer
+                minimum: 0
+                maximum: 9007199254740991
+              end:
+                type: integer
+                exclusiveMinimum: 0
+                maximum: 9007199254740991
+              preserved:
+                type: object
+                properties:
+                  versionId:
+                    $ref: "#/components/schemas/Id"
+                  quote:
+                    $ref: "#/components/schemas/Verbatim"
+                  start:
+                    type: integer
+                    minimum: 0
+                    maximum: 9007199254740991
+                  end:
+                    type: integer
+                    exclusiveMinimum: 0
+                    maximum: 9007199254740991
+                required:
+                  - versionId
+                  - quote
+                  - start
+                  - end
+                additionalProperties: false
+            required:
+              - versionId
+              - quote
+              - start
+              - end
+            additionalProperties: false
+        anchorVersionId:
+          $ref: "#/components/schemas/Id"
+        anchorQuote:
+          $ref: "#/components/schemas/Verbatim"
+        comparisonVersionId:
+          $ref: "#/components/schemas/Id"
+        comparisonQuote:
+          $ref: "#/components/schemas/Verbatim"
       required:
         - expectedVersion
         - evidenceIds
@@ -13015,6 +15630,14 @@ components:
           $ref: "#/components/schemas/Text"
         period:
           $ref: "#/components/schemas/Period"
+        registration:
+          type: object
+          properties:
+            roundVersion:
+              $ref: "#/components/schemas/Version"
+          required:
+            - roundVersion
+          additionalProperties: false
       required:
         - expectedVersion
         - decision
@@ -13096,6 +15719,444 @@ components:
         - page
         - pageSize
       additionalProperties: false
+    CreatePatientRequest:
+      type: object
+      properties:
+        number:
+          pattern: ^(?!.*[\u0000-\u001f\u007f\ufeff])\S(?:.*\S)?$
+          $ref: "#/components/schemas/Name"
+        name:
+          $ref: "#/components/schemas/Name"
+        phone:
+          $ref: "#/components/schemas/Phone"
+        sex:
+          type: string
+          enum:
+            - 男
+            - 女
+        age:
+          type: integer
+          minimum: 0
+          maximum: 130
+        allergies:
+          $ref: "#/components/schemas/Note"
+        notes:
+          $ref: "#/components/schemas/Note"
+      required:
+        - number
+        - name
+        - phone
+        - sex
+        - age
+        - allergies
+        - notes
+      additionalProperties: false
+    IssueBindingData:
+      type: object
+      properties:
+        id:
+          $ref: "#/components/schemas/Id"
+        version:
+          $ref: "#/components/schemas/Version"
+        code:
+          $ref: "#/components/schemas/Name"
+        expiresAt:
+          $ref: "#/components/schemas/Time"
+      required:
+        - id
+        - version
+        - code
+        - expiresAt
+      additionalProperties: false
+    CoordinationData:
+      type: array
+      items:
+        type: object
+        properties:
+          id:
+            $ref: "#/components/schemas/Id"
+          version:
+            $ref: "#/components/schemas/Version"
+          numberSuffix:
+            $ref: "#/components/schemas/Name"
+        required:
+          - id
+          - version
+          - numberSuffix
+        additionalProperties: false
+    AssignmentQueueData:
+      type: array
+      items:
+        type: object
+        properties:
+          id:
+            $ref: "#/components/schemas/Id"
+          version:
+            $ref: "#/components/schemas/Version"
+          department:
+            $ref: "#/components/schemas/Name"
+          numberSuffix:
+            $ref: "#/components/schemas/Name"
+          period:
+            $ref: "#/components/schemas/Period"
+          assigned:
+            type: boolean
+        required:
+          - id
+          - version
+          - department
+          - numberSuffix
+          - period
+          - assigned
+        additionalProperties: false
+    ReassignRequest:
+      type: object
+      properties:
+        expectedVersion:
+          $ref: "#/components/schemas/Version"
+        reason:
+          $ref: "#/components/schemas/Text"
+        nurseId:
+          $ref: "#/components/schemas/Id"
+      required:
+        - expectedVersion
+        - reason
+        - nurseId
+      additionalProperties: false
+    TakeCaseRequest:
+      type: object
+      properties:
+        expectedVersion:
+          $ref: "#/components/schemas/Version"
+        reason:
+          $ref: "#/components/schemas/Text"
+        doctorId:
+          $ref: "#/components/schemas/Id"
+      required:
+        - expectedVersion
+        - reason
+        - doctorId
+      additionalProperties: false
+    SignReportRequest:
+      type: object
+      properties:
+        patientId:
+          $ref: "#/components/schemas/Id"
+        code:
+          pattern: ^(?!.*[\u0000-\u001f\u007f\ufeff])\S(?:.*\S)?$
+          $ref: "#/components/schemas/Name"
+        exam:
+          $ref: "#/components/schemas/Name"
+        hospital:
+          $ref: "#/components/schemas/Name"
+        kind:
+          type: string
+          enum:
+            - ORIGINAL
+            - CONSULT
+        examDate:
+          $ref: "#/components/schemas/Date"
+        signedAt:
+          $ref: "#/components/schemas/Time"
+        content:
+          $ref: "#/components/schemas/Verbatim"
+        targetIds:
+          type: array
+          items:
+            $ref: "#/components/schemas/Id"
+        parentVersionId:
+          anyOf:
+            - $ref: "#/components/schemas/Id"
+            - type: "null"
+        conclusion:
+          type: string
+          enum:
+            - CONFIRMED
+            - DISCUSSION
+            - UNSPECIFIED
+      required:
+        - patientId
+        - code
+        - exam
+        - hospital
+        - kind
+        - examDate
+        - signedAt
+        - content
+        - targetIds
+        - parentVersionId
+        - conclusion
+      additionalProperties: false
+    RecordLedgerRequest:
+      type: object
+      properties:
+        expectedVersion:
+          $ref: "#/components/schemas/Version"
+        source:
+          $ref: "#/components/schemas/Name"
+        start:
+          $ref: "#/components/schemas/Date"
+        end:
+          $ref: "#/components/schemas/Date"
+        status:
+          type: string
+          enum:
+            - AVAILABLE
+            - PARTIAL
+            - UNAVAILABLE
+      required:
+        - expectedVersion
+        - source
+        - start
+        - end
+        - status
+      additionalProperties: false
+    ExternalBookingRequest:
+      type: object
+      properties:
+        patientId:
+          $ref: "#/components/schemas/Id"
+        code:
+          pattern: ^(?!.*[\u0000-\u001f\u007f\ufeff])\S(?:.*\S)?$
+          $ref: "#/components/schemas/Name"
+        exam:
+          $ref: "#/components/schemas/Name"
+        hospital:
+          $ref: "#/components/schemas/Name"
+        date:
+          $ref: "#/components/schemas/Date"
+        slot:
+          $ref: "#/components/schemas/Name"
+        targetId:
+          $ref: "#/components/schemas/Id"
+      required:
+        - patientId
+        - code
+        - exam
+        - hospital
+        - date
+        - slot
+        - targetId
+      additionalProperties: false
+    RecordBookingReceiptRequest:
+      type: object
+      properties:
+        expectedVersion:
+          $ref: "#/components/schemas/Version"
+        comment:
+          $ref: "#/components/schemas/Text"
+        roundVersion:
+          $ref: "#/components/schemas/Version"
+        source:
+          $ref: "#/components/schemas/Name"
+        receiptType:
+          type: string
+          enum:
+            - CANCELLATION_NOTICE
+            - ATTENDANCE_NOTICE
+            - RETENTION_NOTICE
+      required:
+        - expectedVersion
+        - comment
+        - roundVersion
+        - source
+        - receiptType
+      additionalProperties: false
+    ChooseBookingRequest:
+      type: object
+      properties:
+        expectedVersion:
+          $ref: "#/components/schemas/Version"
+        reason:
+          $ref: "#/components/schemas/Text"
+        appointmentId:
+          $ref: "#/components/schemas/Id"
+      required:
+        - expectedVersion
+        - reason
+        - appointmentId
+      additionalProperties: false
+    DraftPlanRequest:
+      type: object
+      properties:
+        plan:
+          $ref: "#/components/schemas/PlanInput"
+      required:
+        - plan
+      additionalProperties: false
+    EditDraftRequest:
+      type: object
+      properties:
+        plan:
+          $ref: "#/components/schemas/PlanInput"
+        expectedVersion:
+          $ref: "#/components/schemas/Version"
+      required:
+        - plan
+        - expectedVersion
+      additionalProperties: false
+    ConfirmDraftRequest:
+      type: object
+      properties:
+        expectedVersion:
+          $ref: "#/components/schemas/Version"
+        comment:
+          $ref: "#/components/schemas/Text"
+      required:
+        - expectedVersion
+        - comment
+      additionalProperties: false
+    CancelRoundRequest:
+      type: object
+      properties:
+        expectedVersion:
+          $ref: "#/components/schemas/Version"
+        reason:
+          $ref: "#/components/schemas/Text"
+        feedback:
+          $ref: "#/components/schemas/Text"
+        booking:
+          $ref: "#/components/schemas/Text"
+        handover:
+          $ref: "#/components/schemas/Text"
+        materials:
+          $ref: "#/components/schemas/Text"
+      required:
+        - expectedVersion
+        - reason
+        - feedback
+        - booking
+        - handover
+        - materials
+      additionalProperties: false
+    AcknowledgePlanRequest:
+      type: object
+      properties:
+        expectedVersion:
+          $ref: "#/components/schemas/Version"
+        publicationId:
+          $ref: "#/components/schemas/Id"
+      required:
+        - expectedVersion
+        - publicationId
+      additionalProperties: false
+    InboxData:
+      type: array
+      items:
+        type: object
+        properties:
+          id:
+            $ref: "#/components/schemas/Id"
+          version:
+            $ref: "#/components/schemas/Version"
+          department:
+            $ref: "#/components/schemas/Name"
+          numberSuffix:
+            $ref: "#/components/schemas/Name"
+          period:
+            $ref: "#/components/schemas/Period"
+          assigned:
+            type: boolean
+        required:
+          - id
+          - version
+          - department
+          - numberSuffix
+          - period
+          - assigned
+        additionalProperties: false
+    ExaminedRequest:
+      type: object
+      properties:
+        expectedVersion:
+          $ref: "#/components/schemas/Version"
+        date:
+          $ref: "#/components/schemas/Date"
+        hospital:
+          $ref: "#/components/schemas/Name"
+      required:
+        - expectedVersion
+        - date
+        - hospital
+      additionalProperties: false
+    SelectComparisonRequest:
+      type: object
+      properties:
+        expectedVersion:
+          $ref: "#/components/schemas/Version"
+        reason:
+          $ref: "#/components/schemas/Text"
+        versionId:
+          anyOf:
+            - $ref: "#/components/schemas/Id"
+            - type: "null"
+      required:
+        - expectedVersion
+        - reason
+        - versionId
+      additionalProperties: false
+    SuggestNextRequest:
+      type: object
+      properties:
+        expectedVersion:
+          $ref: "#/components/schemas/Version"
+        comment:
+          $ref: "#/components/schemas/Text"
+        period:
+          $ref: "#/components/schemas/Period"
+        sourceVersionId:
+          $ref: "#/components/schemas/Id"
+      required:
+        - expectedVersion
+        - comment
+        - period
+        - sourceVersionId
+      additionalProperties: false
+    ConfirmAndRegisterRequest:
+      type: object
+      properties:
+        expectedVersion:
+          $ref: "#/components/schemas/Version"
+        comment:
+          $ref: "#/components/schemas/Text"
+        plan:
+          $ref: "#/components/schemas/PlanInput"
+        nurseId:
+          anyOf:
+            - $ref: "#/components/schemas/Id"
+            - type: "null"
+        publish:
+          type: boolean
+      required:
+        - expectedVersion
+        - comment
+        - plan
+        - nurseId
+        - publish
+      additionalProperties: false
+    ReviewCorrectionRequest:
+      type: object
+      properties:
+        expectedVersion:
+          $ref: "#/components/schemas/Version"
+        comment:
+          $ref: "#/components/schemas/Text"
+        roundVersion:
+          $ref: "#/components/schemas/Version"
+        versionIds:
+          minItems: 2
+          type: array
+          items:
+            $ref: "#/components/schemas/Id"
+        result:
+          $ref: "#/components/schemas/Text"
+      required:
+        - expectedVersion
+        - comment
+        - roundVersion
+        - versionIds
+        - result
+      additionalProperties: false
   responses:
     Error401:
       description: 身份凭证无效或会话过期
@@ -13135,6 +16196,12 @@ components:
             $ref: "#/components/schemas/ErrorSchema"
     Error500:
       description: 服务异常
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorSchema"
+    Error503:
+      description: 数据库或服务未就绪
       content:
         application/json:
           schema:

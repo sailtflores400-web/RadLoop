@@ -1,6 +1,9 @@
 import { expect, type Page, type Locator } from '@playwright/test'
 export const text = (p: Page | Locator, s: string) => p.getByText(s, { exact: true }).first()
-export const click = (p: Page | Locator, s: string) => text(p, s).click()
+export async function click(p: Page | Locator, s: string) {
+  if (process.env.RADLOOP_TEST_CHROME) await ('page' in p ? p.page() : p).bringToFront()
+  await text(p, s).click()
+}
 export const modal = (page: Page) => page.locator('.arco-modal:visible').last()
 export const drawer = (page: Page) => page.locator('.arco-drawer:visible').last()
 export const row = (page: Page, s: string) => page.locator('tbody tr').filter({ hasText: s }).first()
@@ -27,6 +30,7 @@ export async function logout(page: Page) {
   await page.waitForURL(/login/, { timeout: 8000 })
 }
 export async function select(page: Page, loc: Locator, label: string) {
+  if (process.env.RADLOOP_TEST_CHROME) await page.bringToFront()
   await loc.click()
   await page.locator('.arco-select-option:visible').filter({ hasText: label }).first().click()
 }

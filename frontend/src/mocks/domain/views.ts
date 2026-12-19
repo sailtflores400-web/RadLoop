@@ -205,7 +205,7 @@ export function roundDetail(ctx: Context, r: Round): RoundDetail {
   }
 }
 export function appointmentView(db: DB, a: Appointment) {
-  const t = currentTask(db, a.roundId)
+  const t = a.roundId ? currentTask(db, a.roundId) : undefined
   return {
     ...a,
     patient: patientRef(requireRow(db.patients, a.patientId)),

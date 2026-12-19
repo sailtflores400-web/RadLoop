@@ -1,0 +1,214 @@
+"""Conservative exclusions for a cited assessment, never a clinical classifier."""
+
+import re
+
+TERMINATORS = "。！？；\n"
+_SENTENCES = re.compile(f"[^{TERMINATORS}]+")
+_FUTURE = re.compile(
+    r"建议|(?:拟|计划)(?=[在于行]|复查|随访)|请(?:患者)?[于在]|下次|下轮|日后"
+    r"|待(?:复查|[^，,]{1,20}后再)"
+    r"|(?:撤销|撤回|取消)(?=[^，,]*(?:复查|随访)[^，,]*(?:建议|计划|安排))"
+)
+_HISTORY = re.compile(
+    r"(?<![与同较比])(?<!对照)(?:(?:详|参)?见)?"
+    r"(?:上次|上轮|前次|既往|此前|原报告|病史|仅转录|仅摘录)"
+)
+_CURRENT = re.compile(r"本次|此次|本轮|当次|现已")
+_SITE = re.compile(r"[左右双](?:侧?肺|侧.{0,8}结节)|[上下中]叶.{0,8}结节")
+_CORRECTION = re.compile(r"(?:补充)?更正(.+?)(?:一句|一处|为)[，,:：]?")
+_ACTION = r"(?:影像(?:学)?)?(?:评价|评估|对照|比较|对比)"
+# Negation governs the act of evaluation, not findings such as 未见增大.
+_NEGATIVE = r"(?:未|没(?:有)?|无法|不能|难以|不|无)"
+_VERB = r"(?:进行|完成|作出?|做|行|予以?|实施|出具)"
+_MANNER = r"(?:单独|独立|分别|明确|正式)"
+_WITH = r"(?:与|同)(?:前片|原片|旧片|既往影像|上次|前次)"
+# Once the subject has been removed, 显示 with a finding as its object
+# negates that finding. A bare 未显示 or an image location is different.
+_NOT_SHOWN = re.compile(rf"{_NEGATIVE}显示(?=$|[，,在于])")
+_UNRESOLVED = re.compile(
+    rf"{_NEGATIVE}能?(?:对|为|就|针对|{_WITH})?{_MANNER}?(?:{_VERB}{_MANNER}?)?{_ACTION}"
+    rf"|未(?:见|显示)(?:明确|有效)?{_ACTION}(?:资料|依据|记录|结果)"
+    rf"|{_NEGATIVE}(?:将|把|被)?(?:纳入|列入|包括在)(?:检查|{_ACTION})"
+    rf"|(?:检查|{_ACTION})(?:范围)?{_NEGATIVE}(?:覆盖|包括|包含|涉及|含)"
+    rf"|(?:检查|{_ACTION})范围以?外"
+    rf"|{_ACTION}(?:工作)?{_NEGATIVE}能?{_VERB}"
+    rf"|{_ACTION}(?:意见|结果|结论)?尚?待(?:补|定|确认|核实)"
+    rf"|不在(?:{_ACTION}|检查)范围|仅记录|(?:待|需|暂缓)(?:{_ACTION}|核实|补证)"
+    rf"|不确定|无法(?:判定|确定|确认)|(?:资料|依据)不足|不具备{_ACTION}条件|不明确"
+    rf"|(?:是否|能否).{{0,10}}{_ACTION}"
+)
+_REVOKED = re.compile(
+    r"(?:结论|评价|评估|比较|对照|对比).{0,8}(?:撤回|撤销|作废|暂停采信)"
+    r"|(?:撤回|撤销).{0,24}(?:结论|评价|评估|比较|对照|对比)"
+)
+# A subject heading or an encounter reason can contain the full lesion name
+# and no finding at all. Match the *whole* residual clause, so an observation
+# after the heading still counts. Do not require a particular clinical finding.
+_EXAM = r"(?:检查|复查|随访)"
+_MENTION_ONLY = re.compile(
+    r"(?:仅)?(?:检查|报告|材料)?(?:已)?(?:登记|上传|签收|提交|归档|完成检查)"
+    rf"|(?:仅)?(?:为|是)?(?:{_EXAM}(?:目的|对象)?|就诊原因)(?:为|是)?{_EXAM}?"
+    r"|(?:为|是|的)|.*仅(?:提及|记载)"
+)
+
+
+def mentions(target, text):
+    return target.label in text or target.identifier in text
+
+
+def correction(statement):
+    return _CORRECTION.match(statement.strip())
+
+
+def _other_subject(target, text):
+    # A side-switched label is a different subject even outside the usual
+    # lung terminology. It can never establish identity for this target.
+    opposite = {"左": "右", "右": "左"}.get(target.label[:1])
+    return bool(
+        _SITE.search(text)
+        or (opposite and len(target.label) > 1 and opposite + target.label[1:] in text)
+    )
+
+
+def _scope(target, line):
+    """A subject may return later in a compound sentence."""
+    kept = []
+    relevant = None
+    # A pasted ASCII semicolon can separate targets within one selectable
+    # quote. Keep its original span, including in previously signed reviews.
+    for clause in re.split("[，,;]", line):
+        if mentions(target, clause):
+            relevant = True
+        elif _other_subject(target, clause):
+            if relevant is None:
+                kept.clear()
+            relevant = False
+        if relevant is not False:
+            kept.append(clause)
+    return "，".join(kept) if relevant is not None else ""
+
+
+def current_clause(target, line):
+    scoped = _scope(target, line)
+    current = scoped
+    if future := _FUTURE.search(scoped):
+        now = _CURRENT.search(scoped, future.end())
+        current = scoped[: future.start()] + (scoped[now.start() :] if now else "")
+    if not mentions(target, current):
+        return ""
+    # A prior comparison can be the subject of a new withdrawal. It must not
+    # disappear when discarding a purely historical clause.
+    if not _REVOKED.search(current):
+        earlier = _HISTORY.search(current)
+        if earlier:
+            now = _CURRENT.search(current, earlier.end())
+            current = current[now.start() :] if now else current[: earlier.start()]
+    return current
+
+
+def _present(target, line):
+    current = current_clause(target, line)
+    predicate = current.replace(target.label, "").replace(target.identifier, "")
+    return re.sub(r"[：:、“”（）()\s]|本次|此次|当次|本轮", "", predicate).strip("，")
+
+
+def _has_statement(target, line):
+    predicate = _present(target, line).replace("，", "")
+    return bool(predicate and not _MENTION_ONLY.fullmatch(predicate))
+
+
+def _unresolved(target, line):
+    if mentions(target, line):
+        predicate = _present(target, line)
+    elif _other_subject(target, line):
+        return False
+    else:
+        # Unknown scope is not permission to carry an older conclusion forward.
+        predicate = line
+    if _NOT_SHOWN.search(predicate):
+        return True
+    predicate = predicate.replace("，", "")
+    return bool(_REVOKED.search(predicate) or _UNRESOLVED.search(predicate))
+
+
+def affects_parent(target, content):
+    """Allow an explicit parent citation for a future-only or unrelated addendum."""
+    return any(
+        _present(target, s[0]) or _unresolved(target, s[0])
+        for s in _SENTENCES.finditer(content)
+    )
+
+
+def new_contradiction(target, before, after):
+    """An unchanged old sentence can coexist with a new unscoped reversal."""
+    previous = {s[0] for s in _SENTENCES.finditer(before)}
+    return any(
+        _unresolved(target, s[0])
+        for s in _SENTENCES.finditer(after)
+        if s[0] not in previous
+    )
+
+
+def assessment_supported(target, content, quote, *, replaced=None):
+    """Check the cited words and the signed context, including other assertions.
+
+    A quoted, superseded clause may be omitted only with a matching direct
+    parent. A model-supplied substring alone cannot remove a denial.
+    """
+    cited = False
+    for match in _SENTENCES.finditer(content):
+        line = match[0]
+        start = match.start()
+        change = correction(line) if replaced else None
+        if change and change[1] == replaced and mentions(target, replaced):
+            start += len(line) - len(line.lstrip()) + change.end()
+            line = content[start : match.end()]
+        if _unresolved(target, line):
+            return False
+        left, right = max(quote["start"], start), min(quote["end"], match.end())
+        if (
+            left < right
+            and _has_statement(target, line)
+            and _has_statement(target, content[left:right])
+        ):
+            cited = True
+    return cited
+
+
+_DIGITS = str.maketrans("〇零一二三四五六七八九", "00123456789")
+# Restrict the parser to an explicit comparison, preserving exactly the
+# precision in the statement. A month alone never acquires a day or a year.
+_COMPARISON = re.compile(
+    r"(?:与|较|同|对照|对比|比较)"
+    r"(?:(?:(\d{4})年)?([\d十]{1,3})月(?:([\d十]{1,3})[日号])?"
+    r"|(\d{4})[-/.](\d{1,2})(?:[-/.](\d{1,2}))?(?!\d))"
+)
+
+
+def _part(value):
+    if value is None:
+        return None
+    if "十" in value:
+        tens, _, units = value.partition("十")
+        if "十" in units:
+            return -1
+        return int(tens or "1") * 10 + int(units or "0")
+    return int(value)
+
+
+def comparison_dates(target, statement):
+    clause = re.sub(r"\s+", "", current_clause(target, statement)).translate(_DIGITS)
+    return {
+        tuple(map(_part, match.groups()[:3] if match[2] else match.groups()[3:]))
+        for match in _COMPARISON.finditer(clause)
+    }
+
+
+def unmatched(dates, exam_date):
+    return {
+        (y, m, d)
+        for y, m, d in dates
+        if m != exam_date.month
+        or (y is not None and y != exam_date.year)
+        or (d is not None and d != exam_date.day)
+    }

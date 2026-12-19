@@ -1,0 +1,19 @@
+{
+  "schemaVersion": "1.0",
+  "kind": "evaluation",
+  "candidates": [
+    {
+      "target": "右肺上叶结节",
+      "exam": "胸部 CT",
+      "qualifiers": [],
+      "evidence": [
+        {
+          "ref": "d1",
+          "version": 1,
+          "quote": "右肺上叶结节本次未评价。"
+        }
+      ],
+      "assessment": "explicitly_not_evaluated"
+    }
+  ]
+}

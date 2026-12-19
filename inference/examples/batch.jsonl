@@ -1,0 +1,6 @@
+{"schemaVersion": "1.0", "kind": "schedule", "documents": [{"ref": "d1", "version": 1, "date": "2026-01-10", "text": "左肺下叶结节仅记录。\n建议 2026 年 10 月复查胸部 CT，对照右肺上叶结节。"}]}
+{"schemaVersion": "1.0", "kind": "evaluation", "documents": [{"ref": "d1", "version": 1, "date": "2026-09-12", "text": "与 4 月影像对照，左肺下叶结节已评价，大小稳定。右肺上叶结节本次未评价。"}], "target": "右肺上叶结节"}
+{"schemaVersion": "1.0", "kind": "addendum", "documents": [{"ref": "d1", "version": 1, "date": "2026-09-12", "text": "与 4 月影像对照，左肺下叶结节已评价，大小稳定。右肺上叶结节本次未评价。"}, {"ref": "d2", "version": 1, "date": "2026-09-13", "text": "更正右肺上叶结节本次未评价一句，与 4 月影像对照右肺上叶结节稳定。\n建议 2027 年 3 月复查胸部 CT，对照右肺上叶结节。"}], "target": "右肺上叶结节"}
+{"schemaVersion": "1.0", "kind": "schedule", "documents": [{"ref": "d1", "version": 1, "date": "2026-01-10", "text": "左肺下叶结节仅记录。\n建议 2026 年 10 月复查胸部 CT，对照右肺上叶结节。"}, {"ref": "d2", "version": 1, "date": "2026-04-12", "text": "正式替代原建议，改于 2026 年 9 月复查胸部 CT，对照右肺上叶结节。"}]}
+{"schemaVersion": "1.0", "kind": "schedule", "documents": [{"ref": "d1", "version": 1, "date": "2026-01-10", "text": "左肺下叶结节仅记录。\n建议 2026 年 10 月复查胸部 CT，对照右肺上叶结节。"}, {"ref": "d2", "version": 1, "date": "2026-04-12", "text": "讨论提前至 2026 年 9 月复查胸部 CT，维持原建议。"}]}
+{"schemaVersion": "1.0", "kind": "schedule", "documents": [{"ref": "d1", "version": 1, "date": "2026-01-10", "text": "未见明确复查建议。"}]}

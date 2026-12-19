@@ -35,8 +35,8 @@ export function LinkEvidence({ round: r }: { round: RoundDetail }) {
         d.target.id !== r.targetId &&
         d.exam === r.plan.exam &&
         ['RECHECK', 'SUPPLEMENT'].includes(d.kind) &&
-        !r.reports.some((x) => x.id === d.id) &&
-        !query.data?.items.some((x) => x.supplementsVersionId === d.current.id),
+        d.status === 'VERIFIED' &&
+        !r.reports.some((x) => x.id === d.id),
     ) ?? []
   const selected = rows.find((d) => d.current.id === versionId)
   function close() {

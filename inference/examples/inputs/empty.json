@@ -1,0 +1,12 @@
+{
+  "schemaVersion": "1.0",
+  "kind": "schedule",
+  "documents": [
+    {
+      "ref": "d1",
+      "version": 1,
+      "date": "2026-01-10",
+      "text": "未见明确复查建议。"
+    }
+  ]
+}

@@ -20,10 +20,19 @@ export function Assistant() {
               title="AI 智能助手"
               sub={mockEnabled ? '模拟建议 · 发送前请人工核实' : '发送前请人工核实'}
             />
-            <Card title="今日工作摘要">
+            <Card title="当前工作摘要">
               <p className="note-box tint">{data.summary}</p>
             </Card>
-            {!data.enabled && <Alert type="warning" content="智能辅助已关闭，待办和任务处理仍可使用。" />}
+            {!data.enabled && (
+              <Alert
+                type="warning"
+                content={
+                  mockEnabled
+                    ? '智能辅助已关闭，待办和任务处理仍可使用。'
+                    : '当前使用业务记录填写的提醒模板，未调用模型。'
+                }
+              />
+            )}
             <div className="section-grid">
               <Card title="重点跟进事项">
                 <TodoRows todos={data.priorities} limit={data.priorities.length} />
@@ -64,7 +73,10 @@ export function Assistant() {
                 )}
               </Card>
             </div>
-            <Card title="反馈原文与候选信息" extra={<More to="/nurse/feedback" />}>
+            <Card
+              title={mockEnabled ? '反馈原文与候选信息' : '反馈原文与办理进度'}
+              extra={<More to="/nurse/feedback" />}
+            >
               {data.pairs.length ? (
                 data.pairs.map((p) => (
                   <div key={p.feedback.id} className="section-grid note-box">

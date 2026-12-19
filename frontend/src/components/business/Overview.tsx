@@ -102,7 +102,7 @@ export function WorkTodos({ data }: { data: Dashboard }) {
     <Card
       title={
         <span>
-          今日待处理事项 <span className="count">{data.todos.length}</span>
+          当前待处理事项 <span className="count">{data.todos.length}</span>
         </span>
       }
       extra={<More to={doctor ? '/doctor/todos' : '/nurse/assistant'} />}
@@ -114,7 +114,7 @@ export function WorkTodos({ data }: { data: Dashboard }) {
 export function Stats({ data }: { data: Dashboard }) {
   return (
     <div className="section-grid">
-      <Card title="病例单发布情况" extra={<span className="small soft">近 6 个月</span>}>
+      <Card title="病例单发布情况" extra={<span className="small soft">近 6 个月创建 · 当前已发布</span>}>
         <Chart data={data.caseStats} />
       </Card>
       <Card title="随访任务状态">
@@ -132,7 +132,7 @@ export function RecentCases({ data }: { data: Dashboard }) {
       <Table<CaseView>
         rowKey="id"
         scroll={{ x: 790 }}
-        data={data.cases}
+        data={data.cases.slice(0, 5)}
         pagination={false}
         columns={[
           col('病例单编号', (r) => <Link to={'/doctor/cases/' + r.id}>{r.number}</Link>, 175),

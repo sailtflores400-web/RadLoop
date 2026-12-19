@@ -1,7 +1,9 @@
+import { CodePointTextArea, lengthLimit } from '@/components/forms/CodePointTextArea'
+import { currentMaterials } from '@/utils/materials'
 import { useState } from 'react'
 import { Alert, Button, Card, DatePicker, Form, Input, Message, Select } from '@arco-design/web-react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { useAction, useData } from '@/hooks/data'
+import { useAction, useData, useFirstOption } from '@/hooks/data'
 import { followupPlanService, reportService } from '@/services'
 import { mockEnabled } from '@/app/config'
 import { useFiles } from '@/components/business/Attachments'
@@ -13,14 +15,14 @@ import { roundPath } from './Home'
 import { fmt } from '@/utils/period'
 
 export function UploadReport() {
-  const [search] = useSearchParams(),
-    [selected, setSelected] = useState(search.get('round') ?? '')
+  const [search] = useSearchParams()
   const me = useMe(),
     nurse = me.role === 'NURSE'
   const rounds = useData('upload-rounds', () => followupPlanService.uploadOptions())
   const rows = rounds.data?.items.filter((r) => r.task && (!nurse || r.task.ownerId === me.id)) ?? []
-  const id = selected || rows[0]?.id
-  const query = useData('round', () => followupPlanService.getById(id), id, !!id)
+  const [selected, setSelected] = useFirstOption(rows[0]?.id, search.get('round') ?? '')
+  const active = rows.some((r) => r.id === selected)
+  const query = useData('round', () => followupPlanService.getById(selected), selected, active)
   return (
     <div className="stack">
       {nurse && <PageTitle title="补充复查材料" back={'/nurse/tasks/' + selected} />}
@@ -29,7 +31,8 @@ export function UploadReport() {
           rows.length ? (
             <Card title="关联随访任务">
               <Select
-                value={id}
+                value={active ? selected : undefined}
+                placeholder="请选择执行中的随访任务"
                 onChange={setSelected}
                 options={rows.map((r) => ({
                   label:
@@ -43,6 +46,9 @@ export function UploadReport() {
                   value: r.id,
                 }))}
               />
+              {selected && !active && (
+                <Alert type="warning" content="原任务已不在可提交范围内，请重新选择" />
+              )}
             </Card>
           ) : (
             <Card>
@@ -52,8 +58,16 @@ export function UploadReport() {
           )
         }
       </Async>
-      {id && rows.some((r) => r.id === id) && (
-        <Async query={query}>{(r) => <UploadForm key={r.id} round={r} />}</Async>
+      {active && (
+        <Async query={query}>
+          {(r) =>
+            r.task?.status === 'IN_PROGRESS' ? (
+              <UploadForm key={r.id} round={r} />
+            ) : (
+              <Alert type="warning" content="任务已更新，当前无法提交材料" />
+            )
+          }
+        </Async>
       )}
     </div>
   )
@@ -70,15 +84,24 @@ function UploadForm({ round: r }: { round: RoundDetail }) {
     null,
     mockEnabled && me.role === 'PATIENT',
   )
-  const parents = r.reports.filter(
-    (d) =>
-      ['RECHECK', 'SUPPLEMENT'].includes(d.kind) &&
-      !r.reports.some((x) => x.supplementsVersionId === d.current.id),
-  )
+  const parents = currentMaterials(r.reports)
   const request = r.requests.find((q) => q.status === 'OPEN')
   const requested = request?.reportVersionId
   const initial = requested ?? parents[0]?.current.id
   const [parent, setParent] = useState<string | undefined>(initial ?? undefined)
+  const sourceId = requested || parent
+  const source = parents.find((d) => d.current.id === sourceId)
+  const task = r.task!
+  const basis = [
+    task.id,
+    task.version,
+    r.plan.id,
+    request?.id,
+    requested,
+    ...parents.map((p) => p.current.id).sort(),
+  ].join('/')
+  const [reviewed, setReviewed] = useState(basis)
+  const stale = basis !== reviewed
   const required = [{ required: true, message: '请填写此项' }]
   return (
     <Card title="检查材料">
@@ -88,6 +111,28 @@ function UploadForm({ round: r }: { round: RoundDetail }) {
           className="mb"
           title={requested ? '按补证要求提交 · 已关联指定报告' : '补充材料要求'}
           content={request.reason}
+        />
+      )}
+      {stale && (
+        <Alert
+          className="mb"
+          type="warning"
+          title="任务或补证要求已更新"
+          content={
+            <>
+              <p>请核对当前任务、补证要求和原件，确认所填内容与附件仍然适用。</p>
+              <Button
+                onClick={() => {
+                  if (requested || !parents.some((p) => p.current.id === parent))
+                    setParent(requested ?? undefined)
+                  setReviewed(basis)
+                  action.clear()
+                }}
+              >
+                已核实新要求
+              </Button>
+            </>
+          }
         />
       )}
       {sample.data && (
@@ -136,22 +181,22 @@ function UploadForm({ round: r }: { round: RoundDetail }) {
         form={form}
         layout="vertical"
         onSubmit={(b) => {
+          if (stale || upload.busy) return
           if (!upload.ids.length) {
             Message.error('请先上传报告附件')
             return
           }
-          const t = r.task!
           void action.run(
             () =>
               reportService.submit({
-                expectedVersion: t.version,
-                taskId: t.id,
-                hospital: b.hospital,
-                examDate: b.examDate,
+                expectedVersion: task.version,
+                taskId: task.id,
+                hospital: source?.hospital ?? b.hospital,
+                examDate: source?.examDate ?? b.examDate,
                 signedAt: b.signedAt ? b.signedAt.replace(' ', 'T') + '+08:00' : null,
                 content: b.content,
                 fileIds: upload.ids,
-                supplementsVersionId: requested || parent || null,
+                supplementsVersionId: sourceId ?? null,
               }),
             '材料已提交，等待护士核对',
             () =>
@@ -159,12 +204,26 @@ function UploadForm({ round: r }: { round: RoundDetail }) {
           )
         }}
       >
-        <Form.Item field="hospital" label="检查医院" rules={required}>
-          <Input placeholder="请输入检查医院" />
-        </Form.Item>
-        <Form.Item field="examDate" label="检查日期" rules={required}>
-          <DatePicker style={{ width: '100%' }} placeholder="请选择检查日期" />
-        </Form.Item>
+        {sourceId && !source && (
+          <Alert className="mb" content="请按原检查填写医院和检查日期，补充报告签发时间另填。" />
+        )}
+        {source ? (
+          <div className="note-box mb">
+            <b>沿用原检查信息</b>
+            <p>检查医院　{source.hospital}</p>
+            <p>检查日期　{source.examDate}</p>
+            <p>补充报告的签发时间请在下方单独填写。若原检查信息有误，请先联系医护人员核实。</p>
+          </div>
+        ) : (
+          <>
+            <Form.Item field="hospital" label="检查医院" rules={required}>
+              <Input placeholder="请输入检查医院" />
+            </Form.Item>
+            <Form.Item field="examDate" label="检查日期" rules={required}>
+              <DatePicker style={{ width: '100%' }} placeholder="请选择检查日期" />
+            </Form.Item>
+          </>
+        )}
         <Form.Item field="signedAt" label="报告签发时间（可选）">
           <DatePicker
             style={{ width: '100%' }}
@@ -176,12 +235,11 @@ function UploadForm({ round: r }: { round: RoundDetail }) {
         <Form.Item label="报告附件" required>
           {upload.control}
         </Form.Item>
-        <Form.Item label="报告内容及说明" field="content" rules={required}>
-          <Input.TextArea
+        <Form.Item label="报告内容及说明" field="content" rules={[...required, lengthLimit(5000)]}>
+          <CodePointTextArea
             autoSize={{ minRows: 4, maxRows: 12 }}
             placeholder="请填写报告文字或检查情况"
-            maxLength={5000}
-            showWordLimit
+            limit={5000}
           />
         </Form.Item>
         {action.error && <Alert type="error" content={action.error} />}
@@ -191,7 +249,7 @@ function UploadForm({ round: r }: { round: RoundDetail }) {
           size="large"
           long
           loading={action.busy}
-          disabled={upload.busy}
+          disabled={upload.busy || stale}
         >
           提交材料
         </Button>

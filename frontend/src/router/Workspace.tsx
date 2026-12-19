@@ -55,7 +55,7 @@ const PatientRound = lazy(() =>
 )
 const Reschedule = lazy(() => import('@/pages/patient/Followups').then((m) => ({ default: m.Reschedule })))
 const PatientFeedback = lazy(() =>
-  import('@/pages/patient/Followups').then((m) => ({ default: m.PatientFeedback })),
+  import('@/pages/patient/Feedback').then((m) => ({ default: m.PatientFeedback })),
 )
 const UploadReport = lazy(() =>
   import('@/pages/patient/UploadReport').then((m) => ({ default: m.UploadReport })),
@@ -86,6 +86,7 @@ const staff: Entry[] = [
 const pages: Record<Role, Entry[]> = {
   DOCTOR: [
     ['audit', 'audit.read', <Audit />],
+    ['imports', 'report.medicalReview', <DataManagement />],
     ['audit/:id', 'audit.read', <FindingPage />],
 
     ['followups', 'followup.read', <Rounds />],

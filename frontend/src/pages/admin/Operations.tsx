@@ -32,7 +32,7 @@ function Services({ m }: { m: Monitor }) {
             )}
             <b>{s.name}</b>
           </div>
-          <span className="muted clip">{s.description}</span>
+          <span className="muted">{s.description}</span>
           <Status value={s.status} />
         </div>
       ))}
@@ -143,8 +143,12 @@ export function AdminHome() {
           {me.permissions.includes('admin.supervise') && <DepartmentsTable d={d} />}
           <div className="section-grid">
             {monitor.data && (
-              <Card title="AI 推理趋势" extra="文档 / min">
-                <Chart data={monitor.data.throughput} height={310} />
+              <Card title="AI 推理趋势" extra={mockEnabled ? '文档 / min' : '近 15 分钟 · 提取成功 / 分钟'}>
+                {monitor.data.throughput.length ? (
+                  <Chart data={monitor.data.throughput} height={310} />
+                ) : (
+                  <Blank text="当前配置暂无近期推理记录" />
+                )}
               </Card>
             )}
             {me.permissions.includes('admin.audit') && <RecentLogs d={d} />}
@@ -190,6 +194,30 @@ export function MonitorPage() {
     </Async>
   )
 }
+function InferenceActivity({ m }: { m: Monitor }) {
+  const a = m.activity
+  if (!a) return null
+  return (
+    <Card title="调用与办理记录" extra="当前配置 · 累计">
+      <Info
+        items={[
+          ['核查作业', a.jobs + ' 项'],
+          ['提取尝试', a.attempts + ' 次，含 ' + a.retries + ' 次重试'],
+          ['提取结果', '成功 ' + a.succeeded + ' 次，失败或中止 ' + a.failed + ' 次'],
+          ['HTTP 请求', '已发出 ' + a.sent + ' 次，收到响应 ' + a.responses + ' 次'],
+          ['模型返回', a.modelReplies + ' 次'],
+          ['业务核对', a.reconciliations + ' 次，失败或中止 ' + a.reconcileFailed + ' 次'],
+          ['核查事项', a.issues + ' 项，含历史事项'],
+          ['医生办理', a.decisions + ' 条关联决定'],
+        ]}
+      />
+      <p className="small muted mt">
+        提取请求按适配器实际发送记录统计。模型返回须有匹配的模型名、响应标识和生成用量，内容仍须通过校验。
+        {a.unknown > 0 && '另有 ' + a.unknown + ' 次提取尚无传输记录。'}
+      </p>
+    </Card>
+  )
+}
 export function Inference() {
   const monitor = useData('monitor', () => systemService.getMonitor(), null, true, 5000)
   return (
@@ -198,9 +226,17 @@ export function Inference() {
         <div className="stack">
           <PageTitle title="AI 推理中心" sub={simulation}>
             <Tag
-              color={m.services.find((s) => s.name === 'SGLang')?.status === 'ONLINE' ? 'green' : 'gray'}
+              color={
+                m.services.find((s) => s.name === (mockEnabled ? 'SGLang' : '推理服务'))?.status ===
+                'ONLINE'
+                  ? 'green'
+                  : 'gray'
+              }
             >
-              SGLang · {label(m.services.find((s) => s.name === 'SGLang')?.status ?? '')}
+              {mockEnabled ? 'SGLang' : '推理服务'} ·{' '}
+              {label(
+                m.services.find((s) => s.name === (mockEnabled ? 'SGLang' : '推理服务'))?.status ?? '',
+              )}
             </Tag>
           </PageTitle>
           <Metrics items={m.metrics} ai />
@@ -209,30 +245,84 @@ export function Inference() {
               <Info
                 items={[
                   ['模型名称', m.model],
-                  ['推理引擎', 'SGLang'],
+                  [
+                    '推理引擎',
+                    mockEnabled ? 'SGLang' : m.services.find((s) => s.name === '推理服务')?.description,
+                  ],
                   ['计算资源', m.device],
                   ['任务模式', '后台队列 · 异步核查'],
+                  [
+                    '提供方',
+                    m.configuration?.protocol === 'sglang'
+                      ? 'SGLang · 本机 HTTP'
+                      : m.configuration?.provider === 'fixture'
+                        ? '测试提供方'
+                        : m.configuration?.provider === 'off'
+                          ? '关闭'
+                          : m.configuration?.protocol === 'contract'
+                            ? 'HTTP 契约提供方'
+                            : (m.configuration?.provider ?? '—'),
+                  ],
+                  ['提示词标识', m.configuration?.prompt ?? '未提供'],
+                  [
+                    '并发与重试',
+                    m.configuration
+                      ? m.configuration.concurrency +
+                        ' 并发 · ' +
+                        m.configuration.timeout +
+                        ' 秒超时 · ' +
+                        m.configuration.retries +
+                        ' 次重试'
+                      : '—',
+                  ],
+                  [
+                    '输入与输出限额',
+                    m.configuration
+                      ? m.configuration.maxInput + ' / ' + m.configuration.maxOutput + ' 字节'
+                      : '—',
+                  ],
                   ['访问范围', '仅显示技术指标与脱敏任务状态'],
                 ]}
               />
             </Card>
-            <Card title="GPU 资源">
-              <Resources items={m.gpu} />
-            </Card>
+            {m.activity ? (
+              <InferenceActivity m={m} />
+            ) : (
+              <Card title="GPU 资源">
+                {m.gpu.length ? <Resources items={m.gpu} /> : <Blank text="未采集 GPU 指标" />}
+              </Card>
+            )}
           </div>
           <div className="section-grid">
-            <Card title="吞吐趋势" extra="文档 / min">
-              <Chart data={m.throughput} />
+            <Card title="吞吐趋势" extra={mockEnabled ? '文档 / min' : '近 15 分钟 · 提取成功 / 分钟'}>
+              {m.throughput.length ? (
+                <Chart data={m.throughput} />
+              ) : (
+                <Blank text="当前配置暂无近期推理记录" />
+              )}
             </Card>
-            <Card title="P95 延迟趋势" extra="ms">
-              <Chart data={m.latency} color="#4f7cde" unit=" ms" />
+            <Card title={mockEnabled ? 'P95 延迟趋势' : '最近执行耗时'} extra="ms">
+              {m.latency.length ? (
+                <Chart data={m.latency} color="#4f7cde" unit=" ms" />
+              ) : (
+                <Blank text="当前配置暂无近期推理记录" />
+              )}
             </Card>
           </div>
           <Queue m={m} />
-          <JobQueue enabled={m.services.some((s) => s.name === 'SGLang' && s.status === 'ONLINE')} />
-          <Card title={mockEnabled ? '模拟性能对比' : '性能对比'} extra="文档 / min">
-            <Chart data={m.compare} type="bar" />
-          </Card>
+          <JobQueue
+            enabled={
+              m.configuration?.enabled ??
+              m.services.some(
+                (s) => s.name === (mockEnabled ? 'SGLang' : '推理服务') && s.status === 'ONLINE',
+              )
+            }
+          />
+          {mockEnabled && (
+            <Card title="模拟性能对比" extra="文档 / min">
+              <Chart data={m.compare} type="bar" />
+            </Card>
+          )}
         </div>
       )}
     </Async>

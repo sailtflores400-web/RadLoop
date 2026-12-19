@@ -60,7 +60,40 @@ export const dashboard = z.strictObject({
   logs: z.array(auditLog),
   aiEnabled: z.boolean(),
 })
+const count = z.number().int().nonnegative()
 export const monitor = z.strictObject({
+  activity: z
+    .strictObject({
+      jobs: count,
+      attempts: count,
+      sent: count,
+      responses: count,
+      modelReplies: count,
+      unknown: count,
+      succeeded: count,
+      failed: count,
+      retries: count,
+      reconciliations: count,
+      reconcileFailed: count,
+      issues: count,
+      decisions: count,
+    })
+    .optional(),
+  configuration: z
+    .strictObject({
+      provider: name,
+      protocol: z.enum(['contract', 'sglang']).nullable().optional(),
+      modelStatus: z.enum(['READY', 'UNAVAILABLE', 'MODEL_MISMATCH', 'UNVERIFIED']).nullable().optional(),
+      enabled: z.boolean(),
+      workerOnline: z.boolean(),
+      timeout: z.number(),
+      retries: z.number(),
+      concurrency: z.number(),
+      maxInput: z.number(),
+      maxOutput: z.number(),
+      prompt: name.nullable(),
+    })
+    .optional(),
   services: z.array(
     z.strictObject({ name, description: text, status: z.enum(['ONLINE', 'OFFLINE', 'DEGRADED']) }),
   ),
@@ -101,7 +134,10 @@ export const batch = z.strictObject({
 export const importRow = z
   .strictObject({
     number: z.string().describe('档案编号，所有来源必填'),
-    roundId: z.string().describe('轮次编号，预约和任务台账必填'),
+    roundId: z.string().describe('任务台账必填，独立预约可用目标标识'),
+    targetIdentifier: z.string().describe('档案页展示的 T- 目标标识，禁止按名称或部位匹配'),
+    parentCode: z.string().describe('关联的原始报告编号，须同时指定 parentVersion'),
+    parentVersion: z.string().describe('签发时所引原件版本号，服务端核对当前版本'),
     code: z.string().describe('报告、会诊编号'),
     exam: z.string().describe('报告、会诊检查项目'),
     date: z.string().describe('报告检查日期或预约日 YYYY-MM-DD'),
@@ -118,6 +154,12 @@ export const importColumns = {
   CONSULT: ['number', 'code', 'exam', 'date', 'content', 'hospital', 'roundId', 'confirmed', 'signedAt'],
   APPOINTMENT: ['number', 'roundId', 'date', 'slot', 'hospital'],
   LEDGER: ['number', 'roundId'],
+} satisfies Record<z.infer<typeof batch.shape.source>, (keyof ImportRow)[]>
+export const phase2ImportColumns = {
+  REPORT: [...importColumns.REPORT, 'targetIdentifier'],
+  CONSULT: [...importColumns.CONSULT, 'targetIdentifier', 'parentCode', 'parentVersion'],
+  APPOINTMENT: [...importColumns.APPOINTMENT, 'targetIdentifier', 'code', 'exam'],
+  LEDGER: importColumns.LEDGER,
 } satisfies Record<z.infer<typeof batch.shape.source>, (keyof ImportRow)[]>
 export const importInput = z.strictObject({
   source: batch.shape.source,

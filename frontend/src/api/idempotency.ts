@@ -1,4 +1,4 @@
-import type { Operation } from '@/contracts/api'
+import type { HttpOperation as Operation } from '@/contracts/phase2'
 
 const uncertain = new Map<string, { key: string; until: number }>()
 async function fingerprint(bytes: ArrayBuffer) {

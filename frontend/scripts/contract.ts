@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { stringify } from 'yaml'
-import { api, type Operation } from '../src/contracts/api'
+import { api as shared } from '../src/contracts/api'
+import { httpApi as api, type HttpOperation as Operation } from '../src/contracts/phase2'
 import { conditions, permissionsByRole, patientCommands } from '../src/contracts/rules'
 import { ceilings, dependencies } from '../src/contracts/access'
 import { roles } from '../src/contracts/base'
@@ -19,6 +20,7 @@ const errors = {
   422: '参数或关联记录不合法',
   429: '操作频率受限',
   500: '服务异常',
+  503: '数据库或服务未就绪',
 }
 const upper = (k: string) => k[0].toUpperCase() + k.slice(1)
 export function contract() {
@@ -58,7 +60,8 @@ export function contract() {
         in: 'header',
         required: true,
         schema: { type: 'string', minLength: 8, maxLength: 128 },
-        description: '同一操作重试保持不变，24 小时内生效',
+        description:
+          '同一操作重试保持不变。业务命令重放先重新授权，同键不同载荷拒绝。会话与一次性凭据按当前认证状态重新验证。',
       })
       register(operationId + 'Request', e.input)
       requestBody = {
@@ -92,6 +95,7 @@ export function contract() {
       'x-patient-required-permissions': patientCommands[operationId as Operation],
       'x-additional-any-of-by-role': permissionsByRole[operationId as Operation],
       description: conditions[operationId as Operation],
+      'x-http-only': !(operationId in shared) || undefined,
       'x-mock-only': ['demo', 'samples', 'reset'].includes(operationId) || undefined,
       parameters,
       requestBody,
@@ -128,9 +132,10 @@ export function contract() {
   return {
     openapi: '3.1.0',
     'x-permission-dependencies': dependencies,
+    'x-role-ceilings': ceilings,
     info: {
       title: 'RadLoop 影迹 · 业务 API',
-      version: '1.0.0',
+      version: '1.1.0',
       description:
         'ID 是不透明字符串。时间戳包含时区，计划按月、单日或起止日表达。空值使用 null。分页从 1 开始，默认 20 条。keyword 模糊查询，status、kind 与关联编号精确匹配，日期区间包含边界。权限由服务端结合身份、授权与责任范围复核。',
     },

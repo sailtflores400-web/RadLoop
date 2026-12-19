@@ -1,4 +1,6 @@
-import { useState } from 'react'
+import { mockEnabled } from '@/app/config'
+import { arrangementService } from '@/services'
+import { useRef, useState } from 'react'
 import { Alert, Button, Card, Form, Input, Select } from '@arco-design/web-react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
@@ -22,8 +24,8 @@ export function PlanForm() {
     fid = params.get('findingId')
   const sheet = useData('case', () => caseSheetService.getById(cid!), cid, !!cid)
   const finding = useData('finding', () => auditService.getFindingById(fid!), fid, !!fid)
-  if (cid) return <Async query={sheet}>{(c) => <Editor sheet={c} />}</Async>
-  if (fid) return <Async query={finding}>{(f) => <Editor finding={f} />}</Async>
+  if (cid) return <Async query={sheet}>{(c) => <Editor key={c.id} sheet={c} />}</Async>
+  if (fid) return <Async query={finding}>{(f) => <Editor key={f.id} finding={f} />}</Async>
   return <Editor />
 }
 function Editor({ sheet, finding }: { sheet?: CaseView; finding?: FindingDetail }) {
@@ -32,7 +34,14 @@ function Editor({ sheet, finding }: { sheet?: CaseView; finding?: FindingDetail 
     [form] = Form.useForm<PlanInput>(),
     action = useAction()
   const [pid, setPid] = useState(sheet?.patientId ?? finding?.patientId ?? params.get('patientId') ?? '')
+  const [note, setNote] = useState('')
   const me = useMe()
+  const [basis] = useState({ caseVersion: sheet?.currentVersionId, issueVersion: finding?.version })
+  const changed =
+    !mockEnabled &&
+    ((!!sheet && (sheet.status !== 'PUBLISHED' || basis.caseVersion !== sheet.currentVersionId)) ||
+      (!!finding && (finding.status !== 'PENDING_REVIEW' || basis.issueVersion !== finding.version)))
+  const intent = useRef<'draft' | 'confirm' | 'register'>('confirm')
   const people = usePatientOptions(pid)
   const targets = useData('targets', () => followupTargetService.forPatient(pid), pid, !!pid)
   const docs = useData(
@@ -43,13 +52,18 @@ function Editor({ sheet, finding }: { sheet?: CaseView; finding?: FindingDetail 
   )
   const required = [{ required: true, message: '请填写此项' }]
   const v = sheet?.current,
-    origin = finding?.reports.find((d) => d.kind === 'ORIGINAL')
+    suggestion = finding?.planSuggestion,
+    origin =
+      (suggestion && finding?.reports.find((d) => d.current.id === suggestion.sourceVersionId)) ||
+      finding?.reports.find((d) => d.kind === 'ORIGINAL') ||
+      finding?.reports[0]
   const initial = {
     patientId: pid || undefined,
     targetId: v?.targetId ?? finding?.targetId ?? null,
-    targetLabel: v?.targetLabel ?? origin?.target?.label ?? '',
-    exam: v?.exam ?? origin?.exam,
-    period: v?.period ?? undefined,
+    targetLabel:
+      v?.targetLabel ?? suggestion?.targetLabel ?? (finding?.targetId ? origin?.target?.label : '') ?? '',
+    exam: v?.exam ?? suggestion?.exam ?? origin?.exam,
+    period: v?.period ?? suggestion?.period,
     requirements: v?.requirements ?? '',
     sourceVersionId: origin?.current.id ?? null,
   }
@@ -57,9 +71,21 @@ function Editor({ sheet, finding }: { sheet?: CaseView; finding?: FindingDetail 
     <div className="stack">
       <PageTitle title="确认复查计划" back="/doctor/followups" />
       <Alert content="确认后将在所选目标下建立独立轮次。若已有进行中的同一目标，请在原轮次变更计划。" />
+      {changed && (
+        <Alert type="warning" content="计划依据已更新，请保留编辑内容，返回原件或待办重新核实。" />
+      )}
+      {!mockEnabled && sheet && (
+        <Card title={'病例单依据 · ' + sheet.number + ' · V' + sheet.current.version}>
+          <p className="pre">{sheet.current.content}</p>
+          <p className="pre mt">{sheet.current.opinion}</p>
+        </Card>
+      )}
       {origin && (
         <Card title={'原始证据 · ' + origin.code}>
           <p className="pre">{origin.current.content}</p>
+          {suggestion && (
+            <p className="small mt">已按待核实建议填入目标、检查项目和时间。请对照原文确认或修正。</p>
+          )}
         </Card>
       )}
       <Card title="医疗计划">
@@ -68,6 +94,7 @@ function Editor({ sheet, finding }: { sheet?: CaseView; finding?: FindingDetail 
           form={form}
           initialValues={initial}
           onSubmit={(b) => {
+            if (changed) return
             const plan: PlanInput = {
               patientId: pid,
               targetId: b.targetId || null,
@@ -75,18 +102,36 @@ function Editor({ sheet, finding }: { sheet?: CaseView; finding?: FindingDetail 
                 b.targetLabel || targets.data?.items.find((t) => t.id === b.targetId)?.label || '',
               exam: b.exam,
               caseId: sheet?.id ?? null,
+              caseVersionId: mockEnabled ? undefined : basis.caseVersion,
               period: b.period,
               requirements: b.requirements,
               sourceVersionId: b.sourceVersionId || null,
             }
+            const mode = intent.current
+            intent.current = 'confirm'
             void action.run(
               () =>
-                followupPlanService.create({
-                  plan,
-                  findingId: finding?.id,
-                  expectedVersion: finding?.version,
-                }),
-              '复查计划已确认',
+                mode === 'draft'
+                  ? arrangementService.draft({ plan })
+                  : mode === 'register' && finding
+                    ? arrangementService.register(finding.id, {
+                        plan,
+                        expectedVersion: basis.issueVersion!,
+                        comment: note.trim() || plan.requirements,
+                        nurseId: null,
+                        publish: true,
+                      })
+                    : followupPlanService.create({
+                        plan,
+                        findingId: finding?.id,
+                        expectedVersion: basis.issueVersion,
+                        ...(note.trim() ? { comment: note.trim() } : {}),
+                      }),
+              mode === 'draft'
+                ? '草稿已保存'
+                : mode === 'register'
+                  ? '计划已确认、登记并发布'
+                  : '复查计划已确认',
               (r) => navigate('/doctor/followups/' + r.id),
             )
           }}
@@ -98,6 +143,7 @@ function Editor({ sheet, finding }: { sheet?: CaseView; finding?: FindingDetail 
                 disabled={!!finding || !!sheet}
                 onChange={(id) => {
                   setPid(id)
+                  setNote('')
                   form.setFieldsValue({
                     targetId: null,
                     targetLabel: '',
@@ -132,6 +178,7 @@ function Editor({ sheet, finding }: { sheet?: CaseView; finding?: FindingDetail 
                   value: t.id,
                   label: t.label + ' · ' + t.identifier,
                 }))}
+                disabled={!mockEnabled && !!sheet?.current.targetId}
                 placeholder="选择具体目标"
                 onChange={(id) =>
                   form.setFieldValue(
@@ -151,12 +198,51 @@ function Editor({ sheet, finding }: { sheet?: CaseView; finding?: FindingDetail 
               <PeriodInput />
             </Form.Item>
           </div>
-          <Form.Item field="requirements" label="医生要求及依据" rules={required}>
+          <Form.Item field="requirements" label="复查要求（发布后患者可见）" rules={required}>
             <Input.TextArea autoSize={{ minRows: 4 }} placeholder="请填写正式复查要求" />
           </Form.Item>
+          {!mockEnabled && finding && (
+            <Form.Item label="核实或修订依据（仅院内记录）">
+              <Input.TextArea
+                value={note}
+                onChange={setNote}
+                placeholder="可填写与原建议不同的原因或核实经过"
+              />
+            </Form.Item>
+          )}
           <div className="actions">
             <Button onClick={() => navigate(-1)}>取消</Button>
-            <Button type="primary" htmlType="submit" loading={action.busy}>
+            {!mockEnabled && !finding && (
+              <Button
+                disabled={changed || action.busy}
+                onClick={() => {
+                  intent.current = 'draft'
+                  form.submit()
+                }}
+              >
+                保存计划草稿
+              </Button>
+            )}
+            {!mockEnabled && finding && me.permissions.includes('followup.register') && (
+              <Button
+                disabled={changed || action.busy}
+                onClick={() => {
+                  intent.current = 'register'
+                  form.submit()
+                }}
+              >
+                确认并登记发布
+              </Button>
+            )}
+            <Button
+              type="primary"
+              disabled={changed}
+              htmlType="submit"
+              onClick={() => {
+                intent.current = 'confirm'
+              }}
+              loading={action.busy}
+            >
               确认计划
             </Button>
           </div>

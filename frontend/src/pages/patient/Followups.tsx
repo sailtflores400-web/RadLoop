@@ -1,3 +1,4 @@
+import { arrangementService } from '@/services'
 import { useState } from 'react'
 import { useCan } from '@/stores/session'
 import { Link, useNavigate, useParams } from 'react-router-dom'
@@ -10,20 +11,19 @@ import {
   Input,
   Pagination,
   Radio,
-  Select,
   Steps,
   Tag,
 } from '@arco-design/web-react'
 import { IconCalendar, IconRight, IconUpload } from '@arco-design/web-react/icon'
 import { useAction, useData, useList } from '@/hooks/data'
-import { followupPlanService, appointmentService, feedbackService } from '@/services'
+import { followupPlanService, appointmentService } from '@/services'
 import { Async } from '@/pages/exception/Exception'
 import { Info, Blank, Status } from '@/components/common/Views'
 import { Command } from '@/components/forms/Command'
 import { Attachments } from '@/components/business/Attachments'
 import { fmt, periodText } from '@/utils/period'
 import { dateText, roundPath } from './Home'
-import type { RoundDetail } from '@/contracts/clinical'
+import type { Appointment, RoundDetail } from '@/contracts/clinical'
 
 export function PatientFollowups() {
   const list = useList('my-followups', followupPlanService.list, { status: 'OPEN' }, true)
@@ -48,14 +48,24 @@ export function PatientFollowups() {
                   <Card
                     title={r.plan.exam}
                     extra={
-                      <Tag color={r.status === 'COMPLETED' ? 'green' : 'arcoblue'}>
-                        {r.status === 'COMPLETED'
-                          ? '已完成'
-                          : r.task?.needsSupplement
-                            ? '待补材料'
-                            : r.task?.status === 'PENDING_REVIEW'
-                              ? '医生审核中'
-                              : '随访中'}
+                      <Tag
+                        color={
+                          r.resultUnderReview
+                            ? 'orangered'
+                            : r.status === 'COMPLETED'
+                              ? 'green'
+                              : 'arcoblue'
+                        }
+                      >
+                        {r.resultUnderReview
+                          ? '结果待重新审核'
+                          : r.status === 'COMPLETED'
+                            ? '已完成'
+                            : r.task?.needsSupplement
+                              ? '待补材料'
+                              : r.task?.status === 'PENDING_REVIEW'
+                                ? '医生审核中'
+                                : '随访中'}
                       </Tag>
                     }
                   >
@@ -90,23 +100,27 @@ export function PatientFollowups() {
 }
 function Progress({ r }: { r: RoundDetail }) {
   const ap = r.appointments.find((a) => a.status !== 'CANCELLED')
-  const receipt = r.receipt,
+  const receipt = r.published
+      ? { receivedAt: r.published.receivedAt, status: r.published.receivedAt ? 'ACKNOWLEDGED' : 'PENDING' }
+      : r.receipt,
     doc = r.reports.find((d) => d.kind === 'RECHECK' || d.kind === 'SUPPLEMENT')
   const steps: [string, string | undefined | null][] = [
-    ['医生发布计划', fmt(r.plan.createdAt)],
+    ['医生发布计划', fmt(r.published?.createdAt ?? r.plan.createdAt)],
     ['患者确认', receipt?.receivedAt ? fmt(receipt.receivedAt) : receipt ? '等待确认' : '无需确认'],
     ['预约登记', ap?.date],
-    ['复查检查', doc?.examDate],
+    ['复查检查', r.examinedAt ?? doc?.examDate],
     ['提交报告', doc ? fmt(doc.createdAt) : null],
     [
       '医生审核',
-      r.status === 'COMPLETED'
-        ? '审核通过'
-        : r.task?.status === 'PENDING_REVIEW'
-          ? '正在审核'
-          : r.task?.needsSupplement
-            ? '需要补充材料'
-            : undefined,
+      r.resultUnderReview
+        ? '结果待重新审核'
+        : r.status === 'COMPLETED'
+          ? '审核通过'
+          : r.task?.status === 'PENDING_REVIEW'
+            ? '正在审核'
+            : r.task?.needsSupplement
+              ? '需要补充材料'
+              : undefined,
     ],
     ['本轮完成', r.completedAt ? fmt(r.completedAt) : null],
   ]
@@ -156,6 +170,26 @@ export function PatientRound() {
         const open = r.requests.find((q) => q.status === 'OPEN')
         return (
           <div className="stack">
+            {r.published && (
+              <Card title="安排回执">
+                {r.published.receivedAt ? (
+                  <span>已确认 · {fmt(r.published.receivedAt)}</span>
+                ) : (
+                  <Command
+                    type="primary"
+                    label="确认收到安排"
+                    submit={() =>
+                      arrangementService.acknowledge(r.id, {
+                        expectedVersion: r.version,
+                        publicationId: r.published!.id,
+                      })
+                    }
+                  >
+                    请确认已阅读本次发布的时间、项目和要求。
+                  </Command>
+                )}
+              </Card>
+            )}
             {r.resultUnderReview && (
               <Alert
                 type="warning"
@@ -244,7 +278,11 @@ export function PatientRound() {
                       long
                       icon={<IconCalendar />}
                       disabled={
-                        !r.task?.appointmentId || appointment?.status !== 'BOOKED' || !active || !!change
+                        !!r.examinedAt ||
+                        !r.task?.appointmentId ||
+                        appointment?.status !== 'BOOKED' ||
+                        !active ||
+                        !!change
                       }
                       onClick={() => navigate('/patient/reschedule/' + r.id)}
                     >
@@ -281,159 +319,117 @@ export function PatientRound() {
 }
 export function Reschedule() {
   const { id = '' } = useParams(),
-    query = useData('round', () => followupPlanService.getById(id), id),
-    navigate = useNavigate(),
-    action = useAction()
+    query = useData('round', () => followupPlanService.getById(id), id)
   return (
     <Async query={query}>
       {(r) => {
         const a = r.task?.appointment
-        if (!a || a.status !== 'BOOKED' || r.task?.status !== 'IN_PROGRESS')
+        if (!a || r.examinedAt || a.status !== 'BOOKED' || r.task?.status !== 'IN_PROGRESS')
           return (
             <Card>
               <Blank text="暂无可改期的预约" />
             </Card>
           )
-        return (
-          <Card title="调整复查日期">
-            <div className="note-box mb">
-              <Info
-                items={[
-                  ['原预约', a.date + ' ' + a.slot],
-                  ['检查项目', a.exam],
-                  ['医院', a.hospital],
-                ]}
-              />
-            </div>
-            <Form
-              layout="vertical"
-              onSubmit={(v) =>
-                action.run(
-                  () =>
-                    appointmentService.reschedule({
-                      appointmentId: a.id,
-                      expectedVersion: a.version,
-                      desiredDate: v.desiredDate,
-                      reason: v.reason,
-                      notes: v.notes ?? '',
-                    }),
-                  '申请已提交，原预约暂时保留',
-                  () => navigate(roundPath(id), { replace: true }),
-                )
-              }
-            >
-              <Form.Item
-                label="希望日期"
-                field="desiredDate"
-                rules={[{ required: true, message: '请选择希望日期' }]}
-              >
-                <DatePicker
-                  style={{ width: '100%' }}
-                  defaultPickerValue={a.date}
-                  placeholder="选择希望日期"
-                  editable
-                />
-              </Form.Item>
-              <Form.Item
-                label="改期原因"
-                field="reason"
-                rules={[{ required: true, message: '请填写改期原因' }]}
-              >
-                <Input.TextArea placeholder="请输入改期原因" maxLength={500} />
-              </Form.Item>
-              <Form.Item label="补充说明" field="notes">
-                <Input.TextArea placeholder="如有其他时间偏好，可在此补充" />
-              </Form.Item>
-              <Alert content="申请获批前，原预约保持不变。超出医疗计划范围需由医生审核。" />
-              <Button
-                long
-                className="mt"
-                size="large"
-                loading={action.busy}
-                type="primary"
-                htmlType="submit"
-              >
-                提交申请
-              </Button>
-            </Form>
-          </Card>
-        )
+        return <RescheduleForm key={r.id} appointment={a} round={r} />
       }}
     </Async>
   )
 }
-export function PatientFeedback() {
-  const tasks = useData('feedback-rounds', () => followupPlanService.feedbackOptions())
-  const list = useList('feedback', feedbackService.list)
-  const [taskId, setTaskId] = useState<string>()
-  const [content, setContent] = useState('')
-  const action = useAction()
-  const choices =
-    tasks.data?.items.flatMap((r) =>
-      r.task
-        ? [
-            {
-              value: r.task.id,
-              label: r.plan.exam + ' · ' + r.target.label + ' · 第 ' + r.sequence + ' 轮',
-            },
-          ]
-        : [],
-    ) ?? []
+function RescheduleForm({ appointment: a, round: r }: { appointment: Appointment; round: RoundDetail }) {
+  const navigate = useNavigate(),
+    action = useAction()
+  const [original, setOriginal] = useState(a)
+  const pending = r.changes.some(
+    (c) => c.appointmentId === a.id && ['PENDING', 'PROCESSING'].includes(c.status),
+  )
+  const changed = original.id !== a.id || original.version !== a.version
   return (
-    <div className="stack">
-      <Card title="联系医护">
-        <div className="stack">
-          <Select
-            placeholder="选择关联随访"
-            value={taskId ?? choices[0]?.value}
-            options={choices}
-            onChange={setTaskId}
-          />
-          {!choices.length && <Alert content="暂时没有可关联的随访任务，任务登记后可在此留言。" />}
-          <Input.TextArea
-            placeholder="请输入想向医生或护士反馈的问题"
-            maxLength={1000}
-            showWordLimit
-            autoSize={{ minRows: 4, maxRows: 10 }}
-            value={content}
-            onChange={setContent}
-          />
-          <Button
-            long
-            type="primary"
-            size="large"
-            loading={action.busy}
-            disabled={!content.trim() || !choices.length}
-            onClick={() =>
-              action.run(
-                () => feedbackService.create({ taskId: taskId ?? choices[0].value, content }),
-                '反馈已发送',
-                () => setContent(''),
-              )
+    <Card title="调整复查日期">
+      <div className="note-box mb">
+        <Info
+          items={[
+            ['原预约', a.date + ' ' + a.slot],
+            ['检查项目', a.exam],
+            ['医院', a.hospital],
+          ]}
+        />
+      </div>
+      {pending ? (
+        <Alert className="mb" content={<Link to={roundPath(r.id)}>已有申请办理中，查看进度</Link>} />
+      ) : (
+        changed && (
+          <Alert
+            className="mb"
+            type="warning"
+            title="原预约已更新"
+            content={
+              <>
+                <p>
+                  上次填写时的预约为 {original.date} {original.slot}。请根据最新预约核实希望日期和申请原因。
+                </p>
+                <Button
+                  onClick={() => {
+                    setOriginal(a)
+                    action.clear()
+                  }}
+                >
+                  已核实新预约
+                </Button>
+              </>
             }
-          >
-            发送反馈
-          </Button>
-        </div>
-      </Card>
-      <Async query={list.result}>
-        {(d) => (
-          <>
-            {d.items.map((f) => (
-              <Card key={f.id} title={fmt(f.createdAt)} extra={<Status value={f.status} />}>
-                <p className="pre">{f.content}</p>
-                {f.replies.map((x, i) => (
-                  <div key={i} className="note-box tint mt">
-                    <b>{x.author}</b>
-                    <p>{x.content}</p>
-                  </div>
-                ))}
-              </Card>
-            ))}
-            {d.total > d.pageSize && <Pagination {...list.pagination} />}
-          </>
-        )}
-      </Async>
-    </div>
+          />
+        )
+      )}
+      <Form
+        layout="vertical"
+        onSubmit={(v) =>
+          !changed &&
+          !pending &&
+          action.run(
+            () =>
+              appointmentService.reschedule({
+                appointmentId: original.id,
+                expectedVersion: original.version,
+                desiredDate: v.desiredDate,
+                reason: v.reason,
+                notes: v.notes ?? '',
+              }),
+            '申请已提交，原预约暂时保留',
+            () => navigate(roundPath(r.id), { replace: true }),
+          )
+        }
+      >
+        <Form.Item
+          label="希望日期"
+          field="desiredDate"
+          rules={[{ required: true, message: '请选择希望日期' }]}
+        >
+          <DatePicker
+            style={{ width: '100%' }}
+            defaultPickerValue={a.date}
+            placeholder="选择希望日期"
+            editable
+          />
+        </Form.Item>
+        <Form.Item label="改期原因" field="reason" rules={[{ required: true, message: '请填写改期原因' }]}>
+          <Input.TextArea placeholder="请输入改期原因" maxLength={500} />
+        </Form.Item>
+        <Form.Item label="补充说明" field="notes">
+          <Input.TextArea placeholder="如有其他时间偏好，可在此补充" />
+        </Form.Item>
+        <Alert content="申请获批前，原预约保持不变。超出医疗计划范围需由医生审核。" />
+        <Button
+          long
+          className="mt"
+          size="large"
+          loading={action.busy}
+          type="primary"
+          htmlType="submit"
+          disabled={changed || pending}
+        >
+          提交申请
+        </Button>
+      </Form>
+    </Card>
   )
 }

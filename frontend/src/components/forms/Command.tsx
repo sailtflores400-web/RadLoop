@@ -1,3 +1,4 @@
+import { CodePointTextArea, lengthLimit } from '@/components/forms/CodePointTextArea'
 import { useRef, useState, type ReactNode } from 'react'
 import { Alert, Button, DatePicker, Form, Input, Modal, Select } from '@arco-design/web-react'
 import type { ButtonProps } from '@arco-design/web-react'
@@ -8,6 +9,7 @@ export type Field = {
   label: string
   type?: 'date' | 'text' | 'area' | 'password'
   options?: Option[]
+  multiple?: boolean
   initial?: string
   optional?: boolean
   placeholder?: string
@@ -21,6 +23,7 @@ export const commentField = (label = '处理意见', key = 'comment', initial = 
 })
 export const reasonField = (label = '原因') => commentField(label, 'reason')
 export type Values = Record<string, string>
+type Selections = Record<string, string[]>
 export function Command<T>({
   label,
   title,
@@ -34,7 +37,7 @@ export function Command<T>({
 }: {
   label: ReactNode
   title?: ReactNode
-  submit: (values: Values) => Promise<T>
+  submit: (values: Values, selections: Selections) => Promise<T>
   fields?: Field[]
   success?: string
   done?: (data: T) => void
@@ -45,7 +48,7 @@ export function Command<T>({
   // Keep the exact record version that the user opened, including during cross-tab refetches.
   const snapshot = useRef(submit)
   const action = useAction()
-  const [form] = Form.useForm<Values>()
+  const [form] = Form.useForm<Record<string, string | string[]>>()
   function close() {
     setVisible(false)
     action.clear()
@@ -54,7 +57,13 @@ export function Command<T>({
   async function send() {
     const values = await form.validate().catch(() => null)
     if (!values) return
-    if (await action.run(() => snapshot.current(values), success, done)) close()
+    const single: Values = {}
+    const selections: Selections = {}
+    for (const [key, value] of Object.entries(values)) {
+      if (Array.isArray(value)) selections[key] = value
+      else single[key] = value
+    }
+    if (await action.run(() => snapshot.current(single, selections), success, done)) close()
   }
   return (
     <>
@@ -90,21 +99,29 @@ export function Command<T>({
               key={f.key}
               label={f.label}
               field={f.key}
-              rules={
-                f.optional
+              rules={[
+                ...(f.optional
                   ? []
                   : [
                       {
                         required: true,
                         message: '请填写' + f.label,
-                        validator: (v, cb) =>
-                          cb(typeof v === 'string' && v.trim() ? undefined : '请填写' + f.label),
+                        validator: (v: unknown, cb: (message?: string) => void) =>
+                          cb(
+                            (f.multiple ? Array.isArray(v) && v.length : typeof v === 'string' && v.trim())
+                              ? undefined
+                              : '请填写' + f.label,
+                          ),
                       },
-                    ]
-              }
+                    ]),
+                ...(!f.options && (!f.type || f.type === 'text' || f.type === 'area')
+                  ? [lengthLimit(f.max ?? (f.type === 'area' ? 1000 : 80))]
+                  : []),
+              ]}
             >
               {f.options ? (
                 <Select
+                  mode={f.multiple ? 'multiple' : undefined}
                   showSearch
                   allowClear
                   options={f.options}
@@ -113,16 +130,15 @@ export function Command<T>({
               ) : f.type === 'date' ? (
                 <DatePicker style={{ width: '100%' }} placeholder="选择日期" />
               ) : f.type === 'area' ? (
-                <Input.TextArea
-                  maxLength={f.max ?? 1000}
-                  showWordLimit
+                <CodePointTextArea
+                  limit={f.max ?? 1000}
                   autoSize={{ minRows: 3, maxRows: 8 }}
                   placeholder={f.placeholder ?? '请输入' + f.label}
                 />
               ) : f.type === 'password' ? (
                 <Input.Password autoComplete="new-password" placeholder="至少 8 位字符" />
               ) : (
-                <Input placeholder={f.placeholder ?? '请输入' + f.label} maxLength={f.max ?? 80} />
+                <Input placeholder={f.placeholder ?? '请输入' + f.label} />
               )}
             </Form.Item>
           ))}

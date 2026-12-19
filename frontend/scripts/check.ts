@@ -1,9 +1,10 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { posix } from 'node:path'
+import SwaggerParser from '@apidevtools/swagger-parser'
 import { forbiddenImport } from './dependencies'
 import ts from 'typescript'
 import { yamlContract } from './contract'
-import { api } from '../src/contracts/api'
+import { httpApi as api } from '../src/contracts/phase2'
 import { listInputs } from '../src/contracts/filters'
 const failures: string[] = []
 const modules = new Set<string>()
@@ -53,4 +54,5 @@ for (const path of Object.keys(listInputs))
 if (readFileSync('contracts/openapi.yaml', 'utf8') !== yamlContract())
   failures.push('契约已过期，请执行 npm run contract')
 if (failures.length) throw new Error(failures.join('\n'))
+await SwaggerParser.validate('contracts/openapi.yaml')
 console.log('Architecture and contract OK ·', modules.size, 'operations')

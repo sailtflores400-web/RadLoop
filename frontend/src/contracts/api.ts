@@ -3,6 +3,7 @@ import { listInputs } from './filters'
 import {
   id,
   text,
+  verbatim,
   note,
   name,
   version,
@@ -74,7 +75,7 @@ import {
 
 const empty = z.strictObject({})
 type Access = Permission | 'public' | 'session'
-function spec<const Path extends string, I extends z.ZodType, O extends z.ZodType>(
+export function spec<const Path extends string, I extends z.ZodType, O extends z.ZodType>(
   method: 'GET' | 'POST' | 'PATCH' | 'DELETE',
   path: Path,
   access: Access,
@@ -117,6 +118,12 @@ const post = <const P extends string, I extends z.ZodType>(
 const staffRoles: Role[] = ['DOCTOR', 'NURSE']
 const employeeCreate = employeeInput.extend({ account: name, password })
 const changeInput = expected.extend({ comment: text })
+const citedStatement = z.strictObject({
+  versionId: id,
+  quote: verbatim,
+  start: z.number().int().nonnegative(),
+  end: z.number().int().positive(),
+})
 const departmentInput = z.strictObject({
   name,
   code: name,
@@ -213,7 +220,7 @@ const loginRoutes = {
     'PATCH',
     '/users/me',
     'profile.read',
-    expected.extend({ phone }),
+    expected.extend({ phone, code: otp.optional() }),
     ref,
     '更新个人资料',
   ),
@@ -303,7 +310,7 @@ const managementRoutes = {
     ref,
     '保存设置',
   ),
-  monitor: get('/system/monitor', 'session', monitor, '模拟服务及资源监控', ['ADMIN']),
+  monitor: get('/system/monitor', 'session', monitor, '服务及资源监控', ['ADMIN']),
   imports: list('/imports', 'admin.import', batch, '导入批次'),
   import: post('/imports', 'admin.import', importInput, '导入数据'),
   retryImport: post('/imports/{id}/retry', 'admin.import', expected, '重试失败数据'),
@@ -382,7 +389,7 @@ const recordsRoutes = {
   correctReport: post(
     '/documents/{id}/corrections',
     'report.medicalReview',
-    expected.extend({ content: text, reason: text, targetIds: z.array(id) }),
+    expected.extend({ content: verbatim, reason: text, targetIds: z.array(id) }),
     '更正报告并使旧证据失效',
   ),
   reports: list('/reports', 'report.read', reportView, '材料及报告列表'),
@@ -537,6 +544,7 @@ const auditRoutes = {
       pendingDocs: z.number().int(),
       pendingFindings: z.number().int(),
       gaps: z.number().int(),
+      failures: z.number().int().nonnegative().optional(),
       enabled: z.boolean(),
     }),
     '核查统计',
@@ -546,7 +554,7 @@ const auditRoutes = {
     '/audit-jobs',
     'audit.create',
     jobInput,
-    z.strictObject({ jobId: id }),
+    z.strictObject({ jobId: id, jobIds: z.array(id).min(1).optional() }),
     '异步提交文档核查',
   ),
   job: get('/audit-jobs/{id}', 'audit.read', job, '核查进度'),
@@ -576,7 +584,16 @@ const auditRoutes = {
   confirmTarget: post(
     '/rounds/{id}/target-reviews',
     'report.medicalReview',
-    expected.extend({ evidenceIds: z.array(id).min(1), comment: text }),
+    expected.extend({
+      evidenceIds: z.array(id).min(1),
+      comment: text,
+      targetId: id.optional(),
+      attribution: z.array(citedStatement.extend({ preserved: citedStatement.optional() })).optional(),
+      anchorVersionId: id.optional(),
+      anchorQuote: verbatim.optional(),
+      comparisonVersionId: id.optional(),
+      comparisonQuote: verbatim.optional(),
+    }),
     '人工核实报告与目标关联',
   ),
   complete: post(

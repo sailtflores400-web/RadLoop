@@ -1,3 +1,4 @@
+import { mockEnabled } from '@/app/config'
 import { useEffect, useState } from 'react'
 import { Button, Image, Modal, Upload } from '@arco-design/web-react'
 import { IconAttachment, IconDelete, IconDownload, IconUpload } from '@arco-design/web-react/icon'
@@ -46,12 +47,13 @@ function Preview({ file }: { file: FileRecord }) {
   )
 }
 export function Attachments({ files, remove }: { files: FileRecord[]; remove?: (id: string) => void }) {
-  const [active, setActive] = useState<FileRecord>()
+  const [activeId, setActive] = useState<string>()
+  const active = files.find((item) => item.id === activeId)
   return (
     <>
       {files.map((f) => (
         <div key={f.id} className="between note-box">
-          <button type="button" className="text-link clip" onClick={() => setActive(f)}>
+          <button type="button" className="text-link clip" onClick={() => setActive(f.id)}>
             <IconAttachment /> {f.name}
           </button>
           <span className="row">
@@ -107,7 +109,7 @@ export function useFiles(initial: FileRecord[] = []) {
       <Upload
         showUploadList={false}
         fileList={[]}
-        accept=".pdf,.png,.jpg,.jpeg,.txt"
+        accept={mockEnabled ? '.pdf,.png,.jpg,.jpeg,.txt' : '.txt'}
         disabled={busy}
         beforeUpload={(f) => {
           add(f)
@@ -118,7 +120,11 @@ export function useFiles(initial: FileRecord[] = []) {
           选择文件
         </Button>
       </Upload>
-      <div className="small soft">支持 PDF、JPG、PNG、TXT，点击文件名预览</div>
+      <div className="small soft">
+        {mockEnabled
+          ? '支持 PDF、JPG、PNG、TXT，点击文件名预览'
+          : '仅接受虚构 UTF-8 TXT 资料，点击文件名预览'}
+      </div>
       {upload.error && <div className="danger">{normalizeError(upload.error).message}</div>}
       {discard.error && <div className="danger">{normalizeError(discard.error).message}</div>}
       <Attachments files={files} remove={busy ? undefined : (id) => discard.mutate(id)} />

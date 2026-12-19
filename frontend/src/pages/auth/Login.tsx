@@ -120,7 +120,13 @@ export default function Login() {
     <AuthLayout>
       <h2>{register ? '患者注册' : '欢迎登录'}</h2>
       <p className="hint">
-        {register ? '验证手机号后，绑定医院签发的患者档案。' : '登录影迹 RadLoop 医疗影像随访管理系统'}
+        {mockEnabled
+          ? register
+            ? '验证手机号后，绑定医院签发的患者档案。'
+            : '登录影迹 RadLoop 医疗影像随访管理系统'
+          : register
+            ? '仅限虚构资料，核验后可绑定医生签发的档案。'
+            : '仅限虚构资料，请勿输入真实账号或个人信息。'}
       </p>
       {!register && (
         <div className="auth-tabs">
@@ -179,7 +185,11 @@ export default function Login() {
               field="code"
               rules={[{ required: true, match: /^\d{6}$/, message: '请输入 6 位验证码' }]}
               extra={
-                demoCode && mockEnabled ? <span className="teal">演示验证码　{demoCode}</span> : undefined
+                demoCode ? (
+                  <span className="teal">
+                    {mockEnabled ? '演示验证码' : '隔离核验码'}　{demoCode}
+                  </span>
+                ) : undefined
               }
             >
               <Input

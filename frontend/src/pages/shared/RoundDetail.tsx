@@ -1,3 +1,6 @@
+import { mockEnabled } from '@/app/config'
+import { PublicationActions, ExamAction, ExternalReceipt } from '@/components/business/Arrangements'
+import { SuggestNext, ComparisonChoice } from '@/components/business/TargetVerification'
 import { Alert, Card, Tag, Timeline, Typography } from '@arco-design/web-react'
 import { Link, useParams } from 'react-router-dom'
 import { useData } from '@/hooks/data'
@@ -28,7 +31,16 @@ export function RoundPage() {
   const { id = '' } = useParams(),
     me = useMe(),
     doctor = me.role === 'DOCTOR'
-  const query = useData('round', () => followupPlanService.getById(id), id)
+  const withChoices =
+    !mockEnabled &&
+    doctor &&
+    me.permissions.includes('followup.plan') &&
+    me.permissions.includes('appointment.read')
+  const query = useData(
+    'round',
+    () => followupPlanService.getById(id, withChoices ? { includeBookingChoices: '1' } : undefined),
+    withChoices ? [id, 'bookingChoices'] : id,
+  )
   const base = doctor ? '/doctor' : '/nurse'
   return (
     <Async query={query}>
@@ -52,14 +64,28 @@ export function RoundPage() {
               )}
             </PageTitle>
             {!doctor && <NurseToolbar r={r} />}
+            {!mockEnabled && doctor && <PublicationActions r={r} />}
+            {!mockEnabled && !doctor && (
+              <div className="actions">
+                <ExamAction r={r} />
+              </div>
+            )}
+            {!mockEnabled && doctor && me.permissions.includes('report.medicalReview') && (
+              <div className="actions">
+                <SuggestNext r={r} />
+                {me.permissions.includes('audit.create') && <ComparisonChoice r={r} />}
+              </div>
+            )}
             {r.resultUnderReview && (
               <Alert
                 type="warning"
                 title="原结案依据已更正"
-                content="原审核记录已存档。请重新核对材料和目标，再提交本轮审核。"
+                content="原审核记录已存档。请在核查事项中复核更正语句及目标，勿重复结案。"
               />
             )}
-            {r.result && <Alert type="success" title="本轮随访已完成，结果已发布" content={r.result} />}
+            {r.result && !r.resultUnderReview && (
+              <Alert type="success" title="本轮随访已完成，结果已发布" content={r.result} />
+            )}
             {r.requests
               .filter((q) => ['OPEN', 'SUBMITTED'].includes(q.status))
               .map((q) => (
@@ -155,7 +181,13 @@ export function RoundPage() {
                         </article>
                       ))
                     ) : (
-                      <Blank text="尚未关联报告" />
+                      <Blank
+                        text={
+                          doctor && r.plan.sourceVersionId
+                            ? '本轮暂无关联材料。计划已有报告依据，制定计划时引用的报告不会自动列为本轮复查材料。'
+                            : '本轮暂无关联材料'
+                        }
+                      />
                     )}
                   </Card>
                 )}
@@ -163,7 +195,7 @@ export function RoundPage() {
                 {doctor && r.recommendations.length > 0 && (
                   <Card title="下一轮建议 · 独立审核">
                     {r.recommendations.map((rec) => (
-                      <NextReview key={rec.id} rec={rec} completed={r.status === 'COMPLETED'} />
+                      <NextReview key={rec.id} rec={rec} round={r} />
                     ))}
                   </Card>
                 )}
@@ -210,7 +242,7 @@ export function RoundPage() {
                   />
                 </Card>
                 {me.permissions.includes('appointment.read') && (
-                  <Card title="预约记录">
+                  <Card title="预约记录" extra={doctor && <ExternalReceipt r={r} />}>
                     {r.appointments.length ? (
                       r.appointments.map((a) => (
                         <div key={a.id} className="note-box">

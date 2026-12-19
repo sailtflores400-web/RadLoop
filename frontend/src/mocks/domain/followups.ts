@@ -315,7 +315,9 @@ export const followupHandlers: Handlers<
               ? !v.task
               : q.kind === 'OVERDUE'
                 ? v.overdue
-                : q.kind === v.task?.status)),
+                : q.kind === 'LIVE'
+                  ? v.task && !['CANCELLED', 'COMPLETED'].includes(v.task.status)
+                  : q.kind === v.task?.status)),
       ),
       q,
     )

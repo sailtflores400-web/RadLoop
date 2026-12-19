@@ -1,7 +1,7 @@
 import { Link, useParams } from 'react-router-dom'
 import { Card, Tag, Timeline } from '@arco-design/web-react'
 import { useData, useList } from '@/hooks/data'
-import { documentService, followupPlanService, reportService } from '@/services'
+import { documentService, followupPlanService, followupTargetService, reportService } from '@/services'
 import { useMe } from '@/stores/session'
 import { col, DataTable, Info, PageTitle, Status } from '@/components/common/Views'
 import { Async } from '@/pages/exception/Exception'
@@ -25,7 +25,7 @@ export function Reports({ patientId }: { patientId?: string }) {
         filters={{
           placeholder: '患者、报告编号或医院',
           kinds: reportTypes,
-          statuses: options('SUBMITTED', 'PENDING_CHECK', 'NEEDS_SUPPLEMENT', 'VERIFIED'),
+          statuses: options('SUBMITTED', 'PENDING_CHECK', 'NEEDS_SUPPLEMENT', 'VERIFIED', 'STALE'),
           date: true,
         }}
         columns={[
@@ -75,27 +75,44 @@ function ReportPage({ report: d }: { report: ReportView }) {
     !!d.roundId && me.permissions.includes('followup.read'),
   )
   const r = query.data
+  const targets = useData(
+    'targets',
+    () => followupTargetService.forPatient(d.patientId),
+    d.patientId,
+    doctor && me.permissions.includes('followup.read') && me.permissions.includes('report.medicalReview'),
+  )
   const back = doctor ? '/doctor/patients/' + d.patientId + '?tab=reports' : '/nurse/reports'
   return (
     <div className="stack">
       <PageTitle title={d.code + ' · ' + label(d.kind)} back={back} sub={d.patient.name}>
-        {doctor && me.permissions.includes('report.medicalReview') && (
+        {doctor && d.status !== 'STALE' && me.permissions.includes('report.medicalReview') && (
           <Command
             label="更正报告"
             fields={[
               { ...commentField('更正后的完整报告', 'content', d.current.content), max: 5000 },
               reasonField('更正原因'),
+              {
+                key: 'affected',
+                label: '受影响的目标（可多选）',
+                options:
+                  targets.data?.items.map((t) => ({
+                    value: t.id,
+                    label: t.label + ' · ' + t.identifier,
+                  })) ?? [],
+                multiple: true,
+                optional: true,
+              },
             ]}
-            submit={(v) =>
+            submit={(v, selections) =>
               documentService.correct(d.id, {
                 expectedVersion: d.version,
                 content: v.content,
                 reason: v.reason,
-                targetIds: [],
+                targetIds: selections.affected ?? [],
               })
             }
           >
-            保留原文与历史版本，关联核查结论将失效。若更正已用于结案的报告，原结论将暂停使用，需重新核实目标和材料。
+            保留原文与历史版本。请标明受影响的目标，即使原句仍保留。未指定范围时，引用该版本的结案结果均暂停公开，等待医生复核。
           </Command>
         )}
         {r && <Link to={(doctor ? '/doctor/followups/' : '/nurse/tasks/') + r.id}>查看随访任务</Link>}
