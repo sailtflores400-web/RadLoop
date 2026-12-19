@@ -81,9 +81,25 @@ export const job = z.strictObject({
   finishedAt: time.nullable(),
   retryOf: id.nullable(),
 })
+// Only available to treating doctors who explicitly filter current originals and consultations.
+const reportJob = z.strictObject({
+  reportId: id,
+  versionId: id,
+  version,
+  code: name,
+  patientName: name,
+  followup: z
+    .strictObject({
+      decisions: z.number().int().nonnegative(),
+      tasks: z.number().int().nonnegative(),
+      drafts: z.number().int().nonnegative(),
+      roundId: id.nullable(),
+    })
+    .optional(),
+})
 export const jobSummary = job
   .omit({ versionIds: true, patientId: true })
-  .extend({ documentCount: z.number().int() })
+  .extend({ documentCount: z.number().int(), report: reportJob.optional() })
 export const findingKind = z.enum(['MISSING', 'PLAN_CHANGE', 'INSUFFICIENT', 'NEXT_ROUND', 'DATA_GAP'])
 export const finding = z.strictObject({
   ...entity,

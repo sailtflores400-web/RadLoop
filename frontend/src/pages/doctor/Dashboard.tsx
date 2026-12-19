@@ -6,6 +6,8 @@ import { useMe } from '@/stores/session'
 import { useData, useList } from '@/hooks/data'
 import { Async } from '@/pages/exception/Exception'
 import { Metrics, RecentCases, Stats, WorkTodos } from '@/components/business/Overview'
+import { ReportFilters } from '@/components/business/JobQueue'
+import { reportPlanPath } from '@/router/navigation'
 import { Chart } from '@/components/charts/Charts'
 import { PageTitle, More, DataTable, col, Status, Ellipsis } from '@/components/common/Views'
 import { options } from '@/utils/labels'
@@ -99,6 +101,9 @@ function ReportProgress({ checks }: { checks: ReportCheck[] }) {
       title="报告处理进度"
       extra={<span className="small muted">最近提交的原件与会诊 · 最多 5 份</span>}
     >
+      <div className="mb">
+        <ReportFilters />
+      </div>
       <div role="status">
         {checks.map((c) => (
           <div className="between wrap note-box" key={c.versionId}>
@@ -128,7 +133,7 @@ function ReportProgress({ checks }: { checks: ReportCheck[] }) {
                 !c.pendingCount &&
                 c.state !== 'STALE' &&
                 me.permissions.includes('followup.plan') && (
-                  <Link to={'/doctor/followups/new?patientId=' + c.patientId}>人工制定计划</Link>
+                  <Link to={reportPlanPath(c.reportId, c.versionId)}>人工制定计划</Link>
                 )}
             </div>
           </div>

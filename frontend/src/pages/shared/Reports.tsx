@@ -1,5 +1,7 @@
-import { Link, useParams } from 'react-router-dom'
-import { Card, Tag, Timeline } from '@arco-design/web-react'
+import { Link, useParams, useSearchParams } from 'react-router-dom'
+import { mockEnabled } from '@/app/config'
+import { reportPlanPath } from '@/router/navigation'
+import { Alert, Card, Tag, Timeline } from '@arco-design/web-react'
 import { useData, useList } from '@/hooks/data'
 import { documentService, followupPlanService, followupTargetService, reportService } from '@/services'
 import { useMe } from '@/stores/session'
@@ -81,10 +83,18 @@ function ReportPage({ report: d }: { report: ReportView }) {
     d.patientId,
     doctor && me.permissions.includes('followup.read') && me.permissions.includes('report.medicalReview'),
   )
+  const [params] = useSearchParams()
+  const changed = doctor && params.has('versionId') && params.get('versionId') !== d.current.id
   const back = doctor ? '/doctor/patients/' + d.patientId + '?tab=reports' : '/nurse/reports'
   return (
     <div className="stack">
       <PageTitle title={d.code + ' · ' + label(d.kind)} back={back} sub={d.patient.name}>
+        {!mockEnabled &&
+          doctor &&
+          me.permissions.includes('followup.plan') &&
+          d.status === 'VERIFIED' &&
+          ['ORIGINAL', 'CONSULT'].includes(d.kind) &&
+          !changed && <Link to={reportPlanPath(d.id, d.current.id)}>人工制定计划</Link>}
         {doctor && d.status !== 'STALE' && me.permissions.includes('report.medicalReview') && (
           <Command
             label="更正报告"
@@ -117,6 +127,9 @@ function ReportPage({ report: d }: { report: ReportView }) {
         )}
         {r && <Link to={(doctor ? '/doctor/followups/' : '/nurse/tasks/') + r.id}>查看随访任务</Link>}
       </PageTitle>
+      {changed && (
+        <Alert type="warning" content="报告已更正，当前显示最新原文。请重新核实，旧版结果不适用。" />
+      )}
       <div className="section-grid wide-left">
         <div className="stack">
           <Card title="报告预览" extra={<Tag>V{d.current.version}</Tag>}>

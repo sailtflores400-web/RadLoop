@@ -278,6 +278,16 @@ const extra = {
 export const httpApi = {
   ...api,
   ...extra,
+  jobs: {
+    ...api.jobs,
+    input: api.jobs.input.extend({
+      keyword: name.describe('仅与 reportResult 同用，按患者姓名或报告编号搜索').optional(),
+      reportResult: z
+        .enum(['EMPTY', 'FAILED'])
+        .describe('主管筛选当前原件与会诊的最近作业，分别为空提取或处理失败')
+        .optional(),
+    }),
+  },
   round: {
     ...api.round,
     input: api.round.input.extend({ includeBookingChoices: z.literal('1').optional() }),

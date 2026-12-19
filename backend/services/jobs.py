@@ -2,21 +2,22 @@
 
 from datetime import date
 
-from sqlalchemy import Date, cast, func, select
+from sqlalchemy import Date, case, cast, func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
-from sqlalchemy.orm import defer
+from sqlalchemy.orm import aliased, defer
 
 from backend.errors import allow, current, require, valid
 from backend.models.base import now
-from backend.models.clinical import Report, ReportVersion, Round
+from backend.models.clinical import Decision, Plan, Report, ReportVersion, Round
+from backend.models.execution import Task
 from backend.models.identity import Patient
 from backend.models.work import Attempt, Job, Result
 from inference.contract import FORMATS
 
-from .core import digest, get, modify
+from .core import LIVE, digest, get, modify
 from .inference_input import fresh, latest, model_input
 from .query import match
-from .scope import Scope
+from .scope import Scope, patient_filter
 
 
 def finish_attempt(db, j, error=None):
@@ -259,8 +260,18 @@ def show_extraction(ctx, views):
                 done[job_id]["diagnostics"]["extraction"] = status
 
 
+def latest_report_version(version):
+    """A missing parent satisfies this check for standalone originals."""
+    newer = aliased(ReportVersion)
+    return (
+        ~select(newer.id)
+        .where(newer.report_id == version.report_id, newer.version > version.version)
+        .exists()
+    )
+
+
 def report_state(report, job, enabled):
-    if report.status == "STALE":
+    if report.status == "STALE" or not report.parent_current:
         return "STALE"
     if not enabled:
         return "DISABLED"
@@ -282,12 +293,7 @@ def report_state(report, job, enabled):
 def recent_report_checks(scope, issues):
     """Bounded worklist projection. No report bodies or candidate payloads."""
     v = ReportVersion
-    latest_number = (
-        select(func.max(v.version))
-        .where(v.report_id == Report.id)
-        .correlate(Report)
-        .scalar_subquery()
-    )
+    parent = aliased(ReportVersion)
     reports = scope.db.execute(
         select(
             Report.id,
@@ -297,12 +303,15 @@ def recent_report_checks(scope, issues):
             v.id.label("vid"),
             v.version,
             v.parent_id,
+            latest_report_version(parent).label("parent_current"),
         )
+        .select_from(Report)
         .join(v, v.report_id == Report.id)
+        .outerjoin(parent, parent.id == v.parent_id)
         .where(
             Report.patient_id.in_(scope.ids),
             Report.kind.in_(("ORIGINAL", "CONSULT")),
-            v.version == latest_number,
+            latest_report_version(v),
         )
         .order_by(v.created_at.desc(), v.id)
         .limit(5)
@@ -353,6 +362,98 @@ def recent_report_checks(scope, issues):
     return checks
 
 
+def current_report_jobs(ctx):
+    """Choose the latest submission before filtering by outcome or date."""
+    allow(ctx.role == "DOCTOR" and "report.read" in ctx.grants)
+    v = ReportVersion
+    parent = aliased(ReportVersion)
+    # Match the complete schedule input, never a parent cited by another job.
+    mapping = case(
+        (v.parent_id.is_(None), func.jsonb_build_object("d1", v.id)),
+        else_=func.jsonb_build_object("d1", v.parent_id, "d2", v.id),
+    )
+    return (
+        select(
+            Job.id.label("job_id"),
+            Report.id.label("report_id"),
+            Report.code,
+            v.id.label("vid"),
+            v.version,
+            Patient.name.label("patient_name"),
+            func.row_number()
+            .over(partition_by=v.id, order_by=(Job.created_at.desc(), Job.id))
+            .label("position"),
+        )
+        .select_from(Patient)
+        .join(Report, Report.patient_id == Patient.id)
+        .join(v, v.report_id == Report.id)
+        .outerjoin(parent, parent.id == v.parent_id)
+        .join(Job, (Job.patient_id == Patient.id) & (Job.mapping == mapping))
+        .where(
+            patient_filter(ctx),
+            Report.kind.in_(("ORIGINAL", "CONSULT")),
+            Report.status == "VERIFIED",
+            latest_report_version(v),
+            latest_report_version(parent),
+        )
+        .subquery()
+    )
+
+
+def report_context(ctx, records):
+    """Only direct plan sources. A visit or a single task cannot clear a report."""
+    reports = {}
+    for row in records:
+        info = {
+            "reportId": row.report_id,
+            "code": row.code,
+            "versionId": row.vid,
+            "version": row.version,
+            "patientName": row.patient_name,
+        }
+        reports[row.vid] = info
+    if not reports or "followup.read" not in ctx.grants:
+        return reports
+    for info in reports.values():
+        info["followup"] = {"decisions": 0, "tasks": 0, "drafts": 0, "roundId": None}
+    current = (Round.status == "OPEN") & Plan.status.in_(("ACTIVE", "PENDING_REVIEW"))
+    open_round = case((current, Round.id))
+    summary = (
+        select(
+            Plan.source_version_id,
+            func.count(Decision.id.distinct()),
+            func.count(Task.id.distinct()).filter(current),
+            func.count(Plan.id.distinct()).filter(
+                current & (Plan.status == "PENDING_REVIEW")
+            ),
+            func.count(open_round.distinct()),
+            func.min(open_round),
+        )
+        .select_from(Plan)
+        .join(Round, Round.id == Plan.round_id)
+        .outerjoin(
+            Decision,
+            (Decision.round_id == Round.id)
+            & (Decision.snapshot["plan"].as_string() == Plan.id)
+            & Decision.decision.in_(("CONFIRM_PLAN", "CHANGE_PLAN")),
+        )
+        .outerjoin(Task, (Task.plan_id == Plan.id) & Task.status.in_(LIVE))
+        .where(
+            Plan.source_version_id.in_(reports),
+            Round.patient_id.in_(select(Patient.id).where(patient_filter(ctx))),
+        )
+        .group_by(Plan.source_version_id)
+    )
+    for vid, decisions, tasks, drafts, n, rid in ctx.db.execute(summary):
+        reports[vid]["followup"] = {
+            "decisions": decisions,
+            "tasks": tasks,
+            "drafts": drafts,
+            "roundId": rid if n == 1 else None,
+        }
+    return reports
+
+
 def jobs(ctx, q, key):
     admin = ctx.role == "ADMIN"
     config_key = ctx.config.fingerprint()
@@ -362,9 +463,36 @@ def jobs(ctx, q, key):
         detail = job_view(j, job_totals(ctx.db, [j]), config_key)
         show_extraction(ctx, [detail])
         return detail
-    terms = [] if admin else [Job.patient_id.in_(Scope(ctx, q.get("patientId")).ids)]
-    if admin:
+    outcome = q.get("reportResult")
+    stmt = select(Job)
+    terms = []
+    valid(outcome or "keyword" not in q)
+    if outcome:
+        source = current_report_jobs(ctx)
+        if q.get("keyword"):
+            query = q["keyword"].strip()
+            terms.append(
+                source.c.patient_name.icontains(query, autoescape=True)
+                | source.c.code.icontains(query, autoescape=True)
+            )
+        stmt = stmt.join(source, source.c.job_id == Job.id).add_columns(source)
+        terms.append(source.c.position == 1)
+        if outcome == "EMPTY":
+            stmt = stmt.join(Result, Result.job_id == Job.id)
+            terms.extend(
+                [
+                    Job.status == "SUCCEEDED",
+                    Result.validated["status"].as_string() == "not_mentioned",
+                ]
+            )
+        else:
+            terms.append(Job.status == "FAILED")
+    elif admin:
         allow(not q.get("patientId"))
+    else:
+        terms.append(Job.patient_id.in_(select(Patient.id).where(patient_filter(ctx))))
+    if q.get("patientId"):
+        terms.append(Job.patient_id == q["patientId"])
     if q.get("status"):
         terms.append(Job.status == q["status"])
     if q.get("kind"):
@@ -375,17 +503,24 @@ def jobs(ctx, q, key):
     if q.get("to"):
         terms.append(day <= date.fromisoformat(q["to"]))
     page_number, size = q.get("page", 1), q.get("pageSize", 20)
-    total = ctx.db.scalar(select(func.count()).select_from(Job).where(*terms))
-    stmt = (
-        select(Job)
-        .options(defer(Job.payload))
-        .where(*terms)
-        .order_by(Job.created_at.desc(), Job.id)
+    stmt = stmt.where(*terms)
+    total = ctx.db.scalar(
+        stmt.with_only_columns(func.count(), maintain_column_froms=True)
     )
-    items = list(ctx.db.scalars(stmt.offset((page_number - 1) * size).limit(size)))
+    records = ctx.db.execute(
+        stmt.options(defer(Job.payload))
+        .order_by(Job.created_at.desc(), Job.id)
+        .offset((page_number - 1) * size)
+        .limit(size)
+    ).all()
+    items = [row.Job for row in records]
     totals = job_totals(ctx.db, items)
     views = [job_view(j, totals, config_key, True, admin) for j in items]
     show_extraction(ctx, views)
+    if outcome:
+        reports = report_context(ctx, records)
+        for row, view in zip(records, views, strict=True):
+            view["report"] = reports[row.vid]
     return {
         "total": total,
         "page": page_number,

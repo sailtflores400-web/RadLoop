@@ -102,3 +102,170 @@ def test_recent_progress_bounded_independent_of_todo_filter(ai):
     assert data["total"] == 0 and not data["items"]
     assert [r["code"] for r in data["reportChecks"]] == ["F5", "F4", "F3", "F2", "F1"]
     assert calls(pid) == 0
+
+
+def empty_reply(*_):
+    return b'{"kind":"schedule","schemaVersion":"1.0","candidates":[]}'
+
+
+def filtered(doc, result="EMPTY", **q):
+    return doc.get("/audit-jobs", body={"reportResult": result, **q})
+
+
+def test_filtered_reports_survive_page_turn_and_transfer(
+    ai, api, database, admin, nurse
+):
+    from .test_plans import version
+
+    pid, t = record(ai)
+    for i in range(6):
+        sign(ai, pid, t["id"], f"虚构第{i}份。", code=f"F{i}")
+        assert step(CONFIG, "empty", provider=empty_reply)
+        drain()
+    assert "F0" not in str(checks(ai))
+    with reads() as single:
+        page = filtered(ai, pageSize=5, page=2)
+    assert page["total"] == 6
+    (row,) = page["items"]
+    report = row["report"]
+    assert report["code"] == "F0" and report["version"] == 1
+    assert report["followup"] == {
+        "decisions": 0,
+        "tasks": 0,
+        "drafts": 0,
+        "roundId": None,
+    }
+    with reads() as batch:
+        others = filtered(ai, pageSize=5)
+    assert len(batch) == len(single)
+    assert all(
+        "report_version.content" not in q and "inference_job.payload" not in q
+        for q in batch
+    )
+    assert [j["report"]["code"] for j in others["items"]] == [
+        f"F{i}" for i in range(5, 0, -1)
+    ]
+    assert filtered(ai, keyword="f0")["items"] == [row]
+    assert not filtered(ai, keyword="%")["total"]
+    assert not filtered(ai, "FAILED")["total"]
+    assert not ai.get("/todos")["total"]
+    assert all("report" not in j for j in ai.get("/audit-jobs")["items"])
+    assert "F0" not in str(admin.get("/audit-jobs"))
+    for actor in (admin, nurse):
+        actor.get("/audit-jobs", body={"reportResult": "EMPTY"}, status=403)
+    ai.get("/audit-jobs", body={"reportResult": "ALL"}, status=422)
+    other = api.login("docb", database)
+    assert not filtered(other, patientId=pid)["total"]
+    path = "/patients/" + pid
+    ai.post(
+        path + "/doctor-transfers",
+        version(ai.get(path), newDoctorId=other.get("/auth/me")["id"], reason="交接"),
+    )
+    assert not filtered(ai, patientId=pid)["total"]
+    ai.get("/reports/" + report["reportId"], status=403)
+    # Transfer schedules a fresh business reconciliation, not another inference.
+    assert sum(j["status"] == "QUEUED" for j in other.get("/audit-jobs")["items"]) == 1
+    drain()
+    assert filtered(other)["total"] == 6 and calls(pid) == 6
+
+
+def test_empty_plan_context_tracks_only_explicit_versioned_facts(ai):
+    from .test_plans import plan, register, version
+    from .test_records import target
+
+    pid, t = record(ai)
+    second = target(ai, pid, "左肺下叶结节")
+    d = sign(ai, pid, t["id"], code="LIMIT", targetIds=[t["id"], second["id"]])
+    assert step(CONFIG, "empty", provider=empty_reply)
+    drain()
+
+    def current():
+        (j,) = filtered(ai)["items"]
+        return j["report"]
+
+    link = current()
+    original = ai.get("/reports/" + link["reportId"])
+    assert link["versionId"] == original["current"]["id"] and current() == link
+    b = plan(pid, t["id"], link["versionId"])
+    r = ai.post("/followup-plans/drafts", {"plan": b})
+    url = "/rounds/" + r["id"]
+    assert current()["followup"] == {
+        "decisions": 0,
+        "tasks": 0,
+        "drafts": 1,
+        "roundId": r["id"],
+    }
+    ai.post(url + "/plan-confirmation", version(r, comment="原文人工复核"))
+    drain()
+    assert current()["followup"] == {
+        "decisions": 1,
+        "tasks": 0,
+        "drafts": 0,
+        "roundId": r["id"],
+    }
+    register(ai, ai.get(url))
+    drain()
+    assert current()["followup"] == {
+        "decisions": 1,
+        "tasks": 1,
+        "drafts": 0,
+        "roundId": r["id"],
+    }
+    ai.post("/followup-plans", {"plan": b}, status=409)
+    ai.post(
+        "/followup-plans",
+        {"plan": dict(b, targetId=second["id"], targetLabel="左肺下叶结节")},
+    )
+    drain()
+    assert current()["followup"] == {
+        "decisions": 2,
+        "tasks": 1,
+        "drafts": 0,
+        "roundId": None,
+    }
+    correct(ai, ai.get("/reports/" + d["id"]), "虚构更正后的原文。", [t["id"]])
+    assert not filtered(ai)["total"]
+    assert step(CONFIG, "empty", provider=empty_reply)
+    drain()
+    assert current()["version"] == 2 and current()["versionId"] != link["versionId"]
+    assert current()["followup"] == {
+        "decisions": 0,
+        "tasks": 0,
+        "drafts": 0,
+        "roundId": None,
+    }
+    ai.post("/followup-plans", {"plan": b}, status=409)
+
+
+def test_filtered_latest_input_before_result_filter_and_distinct_consult(ai):
+    from .test_plans import version
+
+    pid, t = record(ai)
+    parent = add_report(ai, pid, t)
+    assert not filtered(ai)["total"]
+    assert step(CONFIG, "empty", provider=empty_reply)
+    assert not filtered(ai)["total"]
+    drain()
+    child = consult(ai, pid, t, parent)
+    assert step(CONFIG, "empty", provider=empty_reply)
+    drain()
+    assert [j["report"]["versionId"] for j in filtered(ai)["items"]] == [child, parent]
+    first = filtered(ai)["items"][-1]
+    ai.post(
+        "/audit-jobs/" + first["id"] + "/rerun",
+        version(first, reason="明确要求重新核查"),
+    )
+    assert filtered(ai)["total"] == 1
+    drain()
+    assert [j["report"]["versionId"] for j in filtered(ai)["items"]] == [child]
+    sign(ai, pid, t["id"], "未命中测试提供方。", code="FAIL")
+    drain()
+    (failed,) = filtered(ai, "FAILED")["items"]
+    assert (
+        failed["report"]["code"] == "FAIL" and "extraction" not in failed["diagnostics"]
+    )
+    assert filtered(ai)["total"] == 1
+    d = ai.get("/reports/" + first["report"]["reportId"])
+    correct(ai, d, "新原文。", [t["id"]])
+    assert not filtered(ai)["total"]
+    assert next(c for c in checks(ai) if c["versionId"] == child)["state"] == "STALE"
