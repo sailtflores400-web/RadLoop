@@ -88,6 +88,7 @@ const reportJob = z.strictObject({
   version,
   code: name,
   patientName: name,
+  candidateCount: z.number().int().nonnegative().describe('本次提取的候选数，含讨论意见').optional(),
   followup: z
     .strictObject({
       decisions: z.number().int().nonnegative(),

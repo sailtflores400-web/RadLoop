@@ -6700,7 +6700,7 @@ paths:
             type: string
             minLength: 1
             maxLength: 80
-            description: 仅与 reportResult 同用，按患者姓名或报告编号搜索
+            description: 仅与 reportResult 同用，按患者姓名、报告编号或本版原文搜索
         - name: reportResult
           in: query
           required: false
@@ -6708,8 +6708,9 @@ paths:
             type: string
             enum:
               - EMPTY
+              - LOCATED
               - FAILED
-            description: 主管筛选当前原件与会诊的最近作业，分别为空提取或处理失败
+            description: 主管筛选当前原件与会诊的最近作业，分别为空提取、已提取候选或处理失败
       responses:
         "200":
           description: 成功
@@ -13394,6 +13395,11 @@ components:
               $ref: "#/components/schemas/Name"
             patientName:
               $ref: "#/components/schemas/Name"
+            candidateCount:
+              type: integer
+              minimum: 0
+              maximum: 9007199254740991
+              description: 本次提取的候选数，含讨论意见
             followup:
               type: object
               properties:

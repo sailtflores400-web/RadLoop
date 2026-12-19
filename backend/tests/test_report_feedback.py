@@ -129,6 +129,10 @@ def test_filtered_reports_survive_page_turn_and_transfer(
     (row,) = page["items"]
     report = row["report"]
     assert report["code"] == "F0" and report["version"] == 1
+    assert (
+        report["candidateCount"] == 0
+        and row["diagnostics"]["extraction"] == "not_mentioned"
+    )
     assert report["followup"] == {
         "decisions": 0,
         "tasks": 0,
@@ -146,6 +150,9 @@ def test_filtered_reports_survive_page_turn_and_transfer(
         f"F{i}" for i in range(5, 0, -1)
     ]
     assert filtered(ai, keyword="f0")["items"] == [row]
+    assert filtered(ai, keyword="第0份")["items"] == [row]
+    assert "虚构第0份" not in str(row)
+    assert not filtered(ai, keyword="第_份")["total"]
     assert not filtered(ai, keyword="%")["total"]
     assert not filtered(ai, "FAILED")["total"]
     assert not ai.get("/todos")["total"]
@@ -153,15 +160,22 @@ def test_filtered_reports_survive_page_turn_and_transfer(
     assert "F0" not in str(admin.get("/audit-jobs"))
     for actor in (admin, nurse):
         actor.get("/audit-jobs", body={"reportResult": "EMPTY"}, status=403)
+        actor.get(
+            "/audit-jobs",
+            body={"reportResult": "LOCATED", "keyword": "第0份"},
+            status=403,
+        )
     ai.get("/audit-jobs", body={"reportResult": "ALL"}, status=422)
     other = api.login("docb", database)
     assert not filtered(other, patientId=pid)["total"]
+    assert not filtered(other, keyword="第0份")["total"]
     path = "/patients/" + pid
     ai.post(
         path + "/doctor-transfers",
         version(ai.get(path), newDoctorId=other.get("/auth/me")["id"], reason="交接"),
     )
     assert not filtered(ai, patientId=pid)["total"]
+    assert not filtered(ai, keyword="第0份")["total"]
     ai.get("/reports/" + report["reportId"], status=403)
     # Transfer schedules a fresh business reconciliation, not another inference.
     assert sum(j["status"] == "QUEUED" for j in other.get("/audit-jobs")["items"]) == 1
@@ -228,6 +242,7 @@ def test_empty_plan_context_tracks_only_explicit_versioned_facts(ai):
     assert step(CONFIG, "empty", provider=empty_reply)
     drain()
     assert current()["version"] == 2 and current()["versionId"] != link["versionId"]
+    assert filtered(ai, keyword="更正后的原文")["total"] == 1
     assert current()["followup"] == {
         "decisions": 0,
         "tasks": 0,
@@ -256,8 +271,15 @@ def test_filtered_latest_input_before_result_filter_and_distinct_consult(ai):
         version(first, reason="明确要求重新核查"),
     )
     assert filtered(ai)["total"] == 1
+    assert not filtered(ai, "LOCATED")["total"]
     drain()
+    (located,) = filtered(ai, "LOCATED", keyword="左肺下叶")["items"]
+    assert located["report"]["versionId"] == parent
+    assert located["report"]["candidateCount"] == 1
+    assert located["diagnostics"]["extraction"] == "located"
+    assert "左肺下叶" not in str(located)
     assert [j["report"]["versionId"] for j in filtered(ai)["items"]] == [child]
+    assert not filtered(ai, keyword="左肺下叶")["total"]
     sign(ai, pid, t["id"], "未命中测试提供方。", code="FAIL")
     drain()
     (failed,) = filtered(ai, "FAILED")["items"]
@@ -268,4 +290,5 @@ def test_filtered_latest_input_before_result_filter_and_distinct_consult(ai):
     d = ai.get("/reports/" + first["report"]["reportId"])
     correct(ai, d, "新原文。", [t["id"]])
     assert not filtered(ai)["total"]
+    assert not filtered(ai, "LOCATED")["total"]
     assert next(c for c in checks(ai) if c["versionId"] == child)["state"] == "STALE"

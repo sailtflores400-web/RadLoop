@@ -362,11 +362,21 @@ def recent_report_checks(scope, issues):
     return checks
 
 
-def current_report_jobs(ctx):
+def current_report_jobs(ctx, keyword):
     """Choose the latest submission before filtering by outcome or date."""
     allow(ctx.role == "DOCTOR" and "report.read" in ctx.grants)
     v = ReportVersion
     parent = aliased(ReportVersion)
+    # Search only the signed version being listed. The text is never projected
+    # into a queue row, and a parent match cannot pull in a consultation.
+    match_report = True
+    if keyword:
+        term = keyword.strip()
+        match_report = (
+            Patient.name.icontains(term, autoescape=True)
+            | Report.code.icontains(term, autoescape=True)
+            | v.content.icontains(term, autoescape=True)
+        )
     # Match the complete schedule input, never a parent cited by another job.
     mapping = case(
         (v.parent_id.is_(None), func.jsonb_build_object("d1", v.id)),
@@ -391,6 +401,7 @@ def current_report_jobs(ctx):
         .join(Job, (Job.patient_id == Patient.id) & (Job.mapping == mapping))
         .where(
             patient_filter(ctx),
+            match_report,
             Report.kind.in_(("ORIGINAL", "CONSULT")),
             Report.status == "VERIFIED",
             latest_report_version(v),
@@ -464,29 +475,29 @@ def jobs(ctx, q, key):
         show_extraction(ctx, [detail])
         return detail
     outcome = q.get("reportResult")
+    extraction = None
     stmt = select(Job)
     terms = []
     valid(outcome or "keyword" not in q)
     if outcome:
-        source = current_report_jobs(ctx)
-        if q.get("keyword"):
-            query = q["keyword"].strip()
-            terms.append(
-                source.c.patient_name.icontains(query, autoescape=True)
-                | source.c.code.icontains(query, autoescape=True)
-            )
+        source = current_report_jobs(ctx, q.get("keyword"))
         stmt = stmt.join(source, source.c.job_id == Job.id).add_columns(source)
         terms.append(source.c.position == 1)
-        if outcome == "EMPTY":
-            stmt = stmt.join(Result, Result.job_id == Job.id)
+        if outcome == "FAILED":
+            terms.append(Job.status == "FAILED")
+        else:
+            extraction = {"EMPTY": "not_mentioned", "LOCATED": "located"}[outcome]
+            stmt = stmt.join(Result, Result.job_id == Job.id).add_columns(
+                func.jsonb_array_length(Result.validated["result"]["candidates"]).label(
+                    "candidate_count"
+                )
+            )
             terms.extend(
                 [
                     Job.status == "SUCCEEDED",
-                    Result.validated["status"].as_string() == "not_mentioned",
+                    Result.validated["status"].as_string() == extraction,
                 ]
             )
-        else:
-            terms.append(Job.status == "FAILED")
     elif admin:
         allow(not q.get("patientId"))
     else:
@@ -516,11 +527,16 @@ def jobs(ctx, q, key):
     items = [row.Job for row in records]
     totals = job_totals(ctx.db, items)
     views = [job_view(j, totals, config_key, True, admin) for j in items]
-    show_extraction(ctx, views)
-    if outcome:
+    # The report filter already joined the validated result for this page.
+    if not outcome:
+        show_extraction(ctx, views)
+    else:
         reports = report_context(ctx, records)
         for row, view in zip(records, views, strict=True):
             view["report"] = reports[row.vid]
+            if extraction:
+                view["diagnostics"]["extraction"] = extraction
+                view["report"]["candidateCount"] = row.candidate_count
     return {
         "total": total,
         "page": page_number,

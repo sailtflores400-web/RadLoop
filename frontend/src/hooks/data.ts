@@ -2,7 +2,7 @@ import { mockEnabled } from '@/app/config'
 import { useQuery, QueryClient, QueryCache } from '@tanstack/react-query'
 import { Message } from '@arco-design/web-react'
 import { useEffect, useRef, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { useLocation, useSearchParams } from 'react-router-dom'
 import { useSession } from '@/stores/session'
 import { normalizeError } from '@/api/errors'
 import type { Page, Query } from '@/contracts/base'
@@ -84,20 +84,27 @@ export function useList<T>(
   key: string,
   list: (q: Query) => Promise<Page<T>>,
   initial: Query = {},
-  fromRoute = false,
+  fromRoute: boolean | 'history' = false,
   poll?: (data: Page<T> | undefined) => number | false,
 ) {
   const [search] = useSearchParams()
+  // Scope the last submitted filters to this history entry. Never put search
+  // text in the page URL or persistent storage. Session/access changes clear client.
+  const entry = useLocation().key
   const [params, set] = useState<Query>(() => ({
     page: 1,
     pageSize: 10,
     ...initial,
-    ...(fromRoute
+    ...(fromRoute === true
       ? Object.fromEntries(
           ['kind', 'status', 'keyword'].filter((k) => search.has(k)).map((k) => [k, search.get(k)]),
         )
       : {}),
+    ...(fromRoute === 'history' ? client.getQueryData<Query>(['filters', key, entry]) : {}),
   }))
+  useEffect(() => {
+    if (fromRoute === 'history') client.setQueryData(['filters', key, entry], params)
+  }, [entry, fromRoute, key, params])
   const result = useData(key, () => list(params), params, true, poll)
   function filter(q: Query) {
     set((p) => ({ ...p, ...q, page: 1 }))
