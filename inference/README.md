@@ -52,7 +52,7 @@ python -m scripts.handoff
 
 ## 第三阶段工作界面
 
-3 号以项目负责人给出的 `feature/phase2-backend` 完整交付 SHA 建 `feature/phase3-sglang`，与 2 号共用该起点。在完整仓库按 docs/team/README.md 的命令核对基线。只收到独立 ZIP 时，解压后进入包含 inference/ 的目录，先看本文件，在已激活环境运行 `sh inference/check.sh`（解压未保留执行位时也适用）。此包无需 Git。联调需另取完整仓库，不能在独立 ZIP 里启动 Worker。
+在完整仓库按[团队基线](../docs/team/README.md)从 `main` 开展新任务。原 `feature/phase3-sglang` 分支保留供追溯，首次开工起点见[阶段记录](../docs/phase3.md)。只收到独立 ZIP 时，解压后进入包含 inference/ 的目录，先看本文件，在已激活环境运行 `sh inference/check.sh`（解压未保留执行位时也适用）。此包无需 Git。联调需另取完整仓库，不能在独立 ZIP 里启动 Worker。
 
 |kind|标准请求和候选响应|适配重点|
 |---|---|---|
