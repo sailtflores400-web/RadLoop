@@ -148,8 +148,15 @@ describe('契约及隔离', () => {
     )
     expect((await ok('appointments', p)).items[0].date).toBe('2026-09-10')
     const pending = await ok('coordinate', n, { expectedVersion: c.version, comment: '请审核' }, c.id)
+    const current = await ok('round', p, {}, r.id)
+    expect(current.changes[0].response).toBe('已提交医生审核')
+    expect((await ok('round', d, {}, r.id)).changes[0].response).toBe('请审核')
+    for (const data of [current, await ok('changes', p), await ok('notices', p)]) {
+      expect(JSON.stringify(data)).not.toContain('请审核')
+    }
     await ok('approve', d, { expectedVersion: pending.version, comment: '医生确认' }, c.id)
     const after = await ok('round', p, {}, r.id)
+    expect(after.changes[0].response).toBe('医生确认')
     expect(after.plan.period).toEqual({ precision: 'DAY', date: '2026-10-02' })
     expect(after.task?.appointment?.date).toBe('2026-10-02')
     expect((await ok('rounds', p)).total).toBe(1)

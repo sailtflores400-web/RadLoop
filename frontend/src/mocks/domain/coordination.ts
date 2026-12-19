@@ -99,8 +99,10 @@ function decide(
       '/doctor/followups/' + t.roundId,
     )
   if (me.role !== 'NURSE') notify(db, t.ownerId, 'NURSE', title, comment, '/nurse/appointments')
-  if (me.role !== 'PATIENT') toPatient(db, c.patientId, title, comment, '/patient/followups/' + t.roundId)
-  event(ctx, t.roundId, title, comment, true, 'appointment.read')
+  // Coordination is a staff handoff. The actual reply follows approval or rejection.
+  const progress = mode === 'PROCESSING' ? '已提交医生审核' : comment
+  if (me.role !== 'PATIENT') toPatient(db, c.patientId, title, progress, '/patient/followups/' + t.roundId)
+  event(ctx, t.roundId, title, progress, true, 'appointment.read')
   log(ctx, title, id)
   return reference(c)
 }
@@ -229,7 +231,7 @@ export const coordinationHandlers: Handlers<
             filters(q, c) &&
             matches(q, c.reason, requireRow(db.patients, c.patientId).name),
         )
-        .map((c) => changeView(db, c)),
+        .map((c) => changeView(ctx, c)),
       q,
     )
   },

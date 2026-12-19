@@ -57,8 +57,10 @@ def change_view(s, t, c):
     data = c.view(
         "appointment_id task_id original_date desired_date reason notes status response needs_doctor"
     )
-    if s.role == "PATIENT" and c.status == "PROCESSING":
-        data["response"] = "已提交医生审核"
+    # A plan amendment can return a coordinated request to PENDING while
+    # retaining the nurse's note for staff. Only a final reply is public.
+    if s.role == "PATIENT" and c.status in ("PENDING", "PROCESSING"):
+        data["response"] = "已提交医生审核" if c.status == "PROCESSING" else ""
     return dict(**data, patientId=t.patient_id)
 
 
