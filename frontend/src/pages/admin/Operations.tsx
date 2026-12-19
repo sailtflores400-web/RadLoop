@@ -143,7 +143,7 @@ export function AdminHome() {
           {me.permissions.includes('admin.supervise') && <DepartmentsTable d={d} />}
           <div className="section-grid">
             {monitor.data && (
-              <Card title="AI 推理趋势" extra={mockEnabled ? '文档 / min' : '近 15 分钟 · 提取成功 / 分钟'}>
+              <Card title="AI 推理趋势" extra={mockEnabled ? '文档 / min' : '近 15 分钟 · 校验保存 / 分钟'}>
                 {monitor.data.throughput.length ? (
                   <Chart data={monitor.data.throughput} height={310} />
                 ) : (
@@ -203,7 +203,7 @@ function InferenceActivity({ m }: { m: Monitor }) {
         items={[
           ['核查作业', a.jobs + ' 项'],
           ['提取尝试', a.attempts + ' 次，含 ' + a.retries + ' 次重试'],
-          ['提取结果', '成功 ' + a.succeeded + ' 次，失败或中止 ' + a.failed + ' 次'],
+          ['提取结果', '已校验保存 ' + a.succeeded + ' 次，失败或中止 ' + a.failed + ' 次'],
           ['HTTP 请求', '已发出 ' + a.sent + ' 次，收到响应 ' + a.responses + ' 次'],
           ['模型返回', a.modelReplies + ' 次'],
           ['业务核对', a.reconciliations + ' 次，失败或中止 ' + a.reconcileFailed + ' 次'],
@@ -212,7 +212,7 @@ function InferenceActivity({ m }: { m: Monitor }) {
         ]}
       />
       <p className="small muted mt">
-        提取请求按适配器实际发送记录统计。模型返回须有匹配的模型名、响应标识和生成用量，内容仍须通过校验。
+        提取请求按适配器实际发送记录统计。模型返回须有匹配的模型名、响应标识和生成用量，校验保存次数含空结果，不能据此判断是否漏提。
         {a.unknown > 0 && '另有 ' + a.unknown + ' 次提取尚无传输记录。'}
       </p>
     </Card>
@@ -294,7 +294,7 @@ export function Inference() {
             )}
           </div>
           <div className="section-grid">
-            <Card title="吞吐趋势" extra={mockEnabled ? '文档 / min' : '近 15 分钟 · 提取成功 / 分钟'}>
+            <Card title="吞吐趋势" extra={mockEnabled ? '文档 / min' : '近 15 分钟 · 校验保存 / 分钟'}>
               {m.throughput.length ? (
                 <Chart data={m.throughput} />
               ) : (

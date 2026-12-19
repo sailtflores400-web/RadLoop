@@ -1,10 +1,9 @@
 import { useEffect, useRef } from 'react'
 import { Link } from 'react-router-dom'
-import { Alert, Progress, Popover } from '@arco-design/web-react'
-import { useQuery } from '@tanstack/react-query'
+import { Alert, Popover } from '@arco-design/web-react'
 import { mockEnabled } from '@/app/config'
 import { auditService, arrangementService } from '@/services'
-import { refresh, useList } from '@/hooks/data'
+import { refresh, useData, useList } from '@/hooks/data'
 import { useMe } from '@/stores/session'
 import { Command, reasonField } from '@/components/forms/Command'
 import { DataTable, Status, col, Ellipsis } from '@/components/common/Views'
@@ -38,12 +37,13 @@ function explanation(error: string) {
 export function JobProgress({ id }: { id: string }) {
   const me = useMe(),
     sent = useRef('')
-  const query = useQuery({
-    queryKey: [me.id, 'audit-job', id],
-    queryFn: () => auditService.getJob(id),
-    refetchInterval: (q) => (q.state.data && active(q.state.data.status) ? 750 : false),
-    staleTime: 0,
-  })
+  const query = useData(
+    'audit-job',
+    () => auditService.getJob(id),
+    id,
+    true,
+    (job) => (job && active(job.status) ? 2500 : false),
+  )
   useEffect(() => {
     if (!query.data || active(query.data.status) || sent.current === id) return
     sent.current = id
@@ -68,9 +68,7 @@ export function JobProgress({ id }: { id: string }) {
                   {job.diagnostics?.canTransfer
                     ? '原配置已更改，请在任务记录中核实并切换配置。'
                     : '正在核查 ' + job.versionIds.length + ' 份文档，离开后可在任务记录中查看结果。'}
-                  {mockEnabled ? (
-                    <Progress percent={job.status === 'QUEUED' ? 8 : 55} animation showText={false} />
-                  ) : (
+                  {!mockEnabled && (
                     <p>
                       {job.diagnostics?.stage === 'RECONCILE' ? '台账核对' : '候选提取'} · 已发起{' '}
                       {job.diagnostics?.attempts ?? 0} 次执行
@@ -100,19 +98,109 @@ export function JobProgress({ id }: { id: string }) {
     </Async>
   )
 }
+type Outcome = 'EMPTY' | 'FAILED'
+const outcomes = { EMPTY: '未提取到候选的报告', FAILED: '处理失败的报告' }
+export function ReportFilters({ active }: { active?: Outcome }) {
+  const me = useMe()
+  if (
+    mockEnabled ||
+    me.role !== 'DOCTOR' ||
+    !me.permissions.includes('audit.read') ||
+    !me.permissions.includes('report.read')
+  )
+    return null
+  return (
+    <div className="actions wrap small">
+      {active && <Link to="/doctor/audit">全部核查记录</Link>}
+      {(['EMPTY', 'FAILED'] as const).map((k) =>
+        active === k ? null : (
+          <Link key={k} to={'/doctor/audit?reportResult=' + k}>
+            {outcomes[k]}
+          </Link>
+        ),
+      )}
+    </div>
+  )
+}
+
+function PlanHistory({ job }: { job: JobSummary }) {
+  const facts = job.report?.followup
+  if (!facts) return '—'
+  return (
+    <>
+      <div>{facts.decisions ? '计划确认或变更 ' + facts.decisions + ' 次' : '未记录本版计划决定'}</div>
+      {!!facts.drafts && <span>草稿 {facts.drafts} 份 · </span>}
+      <span>在办任务 {facts.tasks} 项</span>
+      {facts.roundId && (
+        <div>
+          <Link to={'/doctor/followups/' + facts.roundId}>查看关联轮次</Link>
+        </div>
+      )}
+    </>
+  )
+}
+
+export function ReportJobs({ outcome }: { outcome: Outcome }) {
+  const list = useList('jobs-' + outcome, (q) => auditService.listJobs({ ...q, reportResult: outcome }))
+  return (
+    <DataTable<JobSummary>
+      title={outcomes[outcome]}
+      extra={<ReportFilters active={outcome} />}
+      state={list}
+      filters={{ placeholder: '患者姓名或报告编号', date: true }}
+      emptyText="暂无符合条件的报告"
+      columns={[
+        col(
+          '患者与报告版次',
+          (j) =>
+            j.report && (
+              <div className="report-identity">
+                <b>{j.report.patientName}</b>
+                <div>
+                  {j.report.code} · V{j.report.version}
+                </div>
+              </div>
+            ),
+          195,
+        ),
+        col('作业提交时间', (j) => fmt(j.createdAt), 160),
+        col('最近处理结果', (j) =>
+          outcome === 'EMPTY' ? 'AI 未提取到候选' : j.errors.map(explanation).join(' '),
+        ),
+        col('直接引用本版的随访', (j) => <PlanHistory job={j} />, 200),
+        col(
+          '操作',
+          (j) =>
+            j.report && (
+              <div className="stack">
+                <Link to={'/doctor/reports/' + j.report.reportId + '?versionId=' + j.report.versionId}>
+                  核对原文
+                </Link>
+                <Link to={'/doctor/audit?job=' + j.id}>处理记录</Link>
+              </div>
+            ),
+          110,
+        ),
+      ]}
+    >
+      <p className="muted mb">
+        仅显示当前主管范围内原始报告与会诊的最新版本，按作业提交时间筛选。
+        {outcome === 'EMPTY' && '空提取仍可能漏掉建议。'}
+        查看原文不会登记核实结果，单项目标的决定不能代表整份报告已核实。
+      </p>
+    </DataTable>
+  )
+}
+
 export function JobQueue({ onJob, enabled = true }: { onJob?: (id: string) => void; enabled?: boolean }) {
   const me = useMe(),
-    list = useList('jobs', auditService.listJobs, { pageSize: 5 })
-  const running = list.items.some((j) => active(j.status))
-  const refetch = list.result.refetch
-  useEffect(() => {
-    if (!running) return
-    const timer = window.setInterval(() => void refetch(), 1000)
-    return () => clearInterval(timer)
-  }, [running, refetch])
+    list = useList('jobs', auditService.listJobs, { pageSize: 5 }, false, (data) =>
+      data?.items.some((j) => active(j.status)) ? 2500 : mockEnabled ? false : 10000,
+    )
   return (
     <DataTable<JobSummary>
       title="推理任务队列"
+      extra={<ReportFilters />}
       state={list}
       width={mockEnabled ? 880 : 1010}
       filters={{

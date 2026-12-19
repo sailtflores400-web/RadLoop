@@ -10,7 +10,7 @@ import { useMe } from '@/stores/session'
 import { Async } from '@/pages/exception/Exception'
 import { PageTitle, col, Status, DataTable, Info, Ellipsis } from '@/components/common/Views'
 import { Metrics } from '@/components/business/Overview'
-import { JobProgress, JobQueue } from '@/components/business/JobQueue'
+import { JobProgress, JobQueue, ReportJobs } from '@/components/business/JobQueue'
 import { Amend, NextReview, Register, Supplement } from '@/components/business/DoctorActions'
 import { Command, commentField, reasonField } from '@/components/forms/Command'
 import { findingOptions, options, label } from '@/utils/labels'
@@ -68,6 +68,20 @@ export function Findings({ patientId }: { patientId?: string }) {
 }
 
 export function Audit() {
+  const [params] = useSearchParams()
+  const outcome = params.get('reportResult')
+  if (!mockEnabled && (outcome === 'EMPTY' || outcome === 'FAILED')) {
+    return (
+      <div className="stack">
+        <PageTitle title="AI 智能核查中心" sub="推理任务队列" />
+        <ReportJobs key={outcome} outcome={outcome} />
+      </div>
+    )
+  }
+  return <AuditCenter />
+}
+
+function AuditCenter() {
   const me = useMe(),
     [params, setParams] = useSearchParams()
   const [patient, setPatient] = useState(params.get('patientId') ?? '')
@@ -260,9 +274,11 @@ function Disposition({ f }: { f: FindingDetail }) {
   }
   return (
     <div className="actions">
-      {f.kind === 'DATA_GAP' && !r && me.permissions.includes('patient.read') && (
-        <Link to={'/doctor/patients/' + f.patientId}>核对档案与台账</Link>
-      )}
+      {f.kind === 'DATA_GAP' &&
+        (!r || f.reports.some((d) => d.kind === 'ORIGINAL' || d.kind === 'CONSULT')) &&
+        me.permissions.includes('patient.read') && (
+          <Link to={'/doctor/patients/' + f.patientId}>核对档案与台账</Link>
+        )}
       {allowed && (
         <Command
           label="驳回"
@@ -277,7 +293,7 @@ function Disposition({ f }: { f: FindingDetail }) {
         (f.kind === 'MISSING' || (!mockEnabled && f.kind === 'DATA_GAP' && !r)) &&
         (!r ? (
           me.permissions.includes('followup.plan') && (
-            <Link to={'/doctor/followups/new?findingId=' + f.id}>确认随访计划</Link>
+            <Link to={'/doctor/followups/new?findingId=' + f.id}>制定随访计划</Link>
           )
         ) : (
           <Register round={r} finding={f} />
@@ -287,18 +303,27 @@ function Disposition({ f }: { f: FindingDetail }) {
       {allowed && ['PLAN_CHANGE', 'DATA_GAP'].includes(f.kind) && (
         <Command
           type="primary"
-          label="确认核实"
+          label="仅记录核实意见"
+          success="已记录院内意见，核查移出待办。未变更计划、登记任务或发布安排。"
           fields={[commentField('人工核实结论')]}
           submit={(v) =>
             reviewService.confirmRecommendation(f.id, { expectedVersion: f.version, comment: v.comment })
           }
         >
-          确认核实只记录复核意见。计划需通过“变更计划”单独修改。
+          本项将移出待办，不会登记任务或向患者发布。
+          {r ? '调整时间请用“变更计划”。' : '如需据此建计划，请返回并选择“制定随访计划”。'}
         </Command>
       )}
       {r && <Link to={'/doctor/followups/' + r.id}>查看随访轮次</Link>}
     </div>
   )
+}
+function ledgerText(f: FindingDetail) {
+  if (f.coverage) return '已覆盖建议时段'
+  if (!f.targetId) return '先核实目标，再核对台账'
+  if (!f.ledgerInfo) return '尚未核实覆盖范围'
+  if (f.ledger === 'AVAILABLE') return '来源可用，尚不能确认覆盖建议时段'
+  return label(f.ledger)
 }
 export function FindingPage() {
   const { id = '' } = useParams()
@@ -362,10 +387,26 @@ export function FindingPage() {
                   <div className="mt">
                     <Info
                       items={[
-                        ['目标核对', <Status value={f.assessment.match} />],
-                        ['判断说明', f.assessment.reason],
-                        ['数据范围', f.coverage ? '已覆盖授权数据' : '覆盖不完整'],
-                        ['任务台账', label(f.ledger)],
+                        [
+                          '目标依据',
+                          <span>
+                            <Status value={f.assessment.match} /> {f.assessment.reason}
+                          </span>,
+                        ],
+                        ...(f.extractions.length
+                          ? [
+                              [
+                                'AI 提取',
+                                f.extractions.some((x) => x.facts.length)
+                                  ? '有候选，需核对原文'
+                                  : '未提取到明确候选，请人工核实',
+                              ] as [string, string],
+                            ]
+                          : []),
+                        ...(f.reports.some((d) => d.kind === 'ORIGINAL' || d.kind === 'CONSULT') &&
+                        !f.correction
+                          ? [['执行台账', ledgerText(f)] as [string, string]]
+                          : []),
                         ...(f.ledgerInfo
                           ? [
                               ['台账来源', f.ledgerInfo.source] as [string, string],
@@ -387,6 +428,7 @@ export function FindingPage() {
                   {!!f.appointments?.length && (
                     <div className="note-box">
                       <b>核查时匹配的预约 · {f.appointments.length} 条</b>
+                      <p>已有预约仍需核对任务登记情况。</p>
                       {f.appointments.map((a) => (
                         <p key={a.id}>
                           {a.date} {a.slot} · {a.hospital} · {a.exam}

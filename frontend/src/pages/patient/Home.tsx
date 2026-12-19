@@ -18,6 +18,7 @@ import { Blank, More, Status } from '@/components/common/Views'
 import { Command } from '@/components/forms/Command'
 import { CaseBody } from '@/pages/doctor/Cases'
 import { fmt, periodText, startOf } from '@/utils/period'
+import { eventTitle } from '@/utils/labels'
 import type { RoundView } from '@/contracts/clinical'
 
 export const roundPath = (id: string) => '/patient/followups/' + id
@@ -38,7 +39,7 @@ function Latest({ id }: { id: string }) {
             {r.timeline.slice(0, 4).map((e, i) => (
               <Timeline.Item key={i} dotColor={i ? '#ccd8da' : '#0f766e'}>
                 <div className="between">
-                  <b>{e.title}</b>
+                  <b>{eventTitle(e.title)}</b>
                   <small className="soft">{fmt(e.at, 'MM-DD HH:mm')}</small>
                 </div>
                 <p className="muted">{e.description}</p>
@@ -95,6 +96,9 @@ export default function PatientHome() {
                     ? current.plan.exam + '　·　' + current.patient.doctorName
                     : '新的复查安排会显示在这里。'}
                 </p>
+                {current?.published && (
+                  <p>本版安排 · {current.published.receivedAt ? '已确认收到' : '请查看详情并确认收到'}</p>
+                )}
                 {current && (
                   <Link to={roundPath(current.id)}>
                     {next ? '查看复查详情' : '查看随访结果'} <IconArrowRight />

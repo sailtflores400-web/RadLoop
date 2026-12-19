@@ -88,5 +88,7 @@ export function routeGranted(me: Me, to: string) {
   const target = menus[me.role].find((n) => n.key === section)
   return !target || me.permissions.includes(target.permission)
 }
+export const reportPlanPath = (reportId: string, versionId: string) =>
+  '/doctor/followups/new?reportId=' + reportId + '&versionId=' + versionId
 export const basePath = (me: Me) => '/' + me.role.toLowerCase()
 export const toPath = (me: Me, key: string) => basePath(me) + (key ? '/' + key : '')

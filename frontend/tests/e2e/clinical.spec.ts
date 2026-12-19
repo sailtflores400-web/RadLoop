@@ -131,7 +131,7 @@ test('医生手动建计划按月保存，护士日历、取消记录与无效�
   await page.getByPlaceholder('请输入复查项目').fill('低剂量 CT')
   await date(page.getByPlaceholder('请选择复查月份'), '2027-02')
   await page.getByPlaceholder('请填写正式复查要求').fill('标识独立的左肺目标')
-  await click(page, '确认计划')
+  await click(page, '仅确认计划')
   await expect(page.locator('main')).toContainText('2027 年 2 月')
   await expect(page.locator('main')).toContainText('T-2001')
   await click(page, '登记任务')

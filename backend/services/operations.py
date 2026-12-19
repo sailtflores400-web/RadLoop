@@ -14,6 +14,7 @@ from backend.models.identity import Account, Audit, Department, Notice, Patient
 from backend.models.work import Attempt, Finding, Heartbeat, Job
 
 from .core import rows
+from .publications import PLAN_NOTICE
 from .query import match, overdue, page
 from .scope import Scope
 
@@ -130,8 +131,8 @@ def logs(ctx, q, key):
     }
 
 
-def visible_notices(ctx, *terms):
-    scope = Scope(ctx)
+def visible_notices(scope, *terms):
+    ctx = scope.ctx
     publications = (
         {
             p.id
@@ -162,20 +163,54 @@ def visible_notices(ctx, *terms):
 
 
 def notices(ctx, q, key):
+    scope = Scope(ctx)
+    # Bind by the authorized publication, never by the route or message body.
+    # Reminders and replies can share this FK. Only format the release template.
+    releases = (
+        {p.id: p for p in scope.pubs if p.round_id}
+        if ctx.role == "PATIENT" and "followup.read" in ctx.grants
+        else {}
+    )
+    plans = (
+        {
+            p.id: p
+            for p in ctx.db.execute(
+                select(Plan.id, Plan.exam, Plan.period).where(
+                    Plan.id.in_([r.plan_id for r in releases.values()])
+                )
+            )
+        }
+        if releases
+        else {}
+    )
     data = []
-    for n in visible_notices(ctx):
+    for n in visible_notices(scope):
+        title, content = n.title, n.content or n.title
+        release = releases.get(n.publication_id)
+        if release and n.title == PLAN_NOTICE and n.content is None:
+            plan = plans[release.plan_id]
+            period = plan.period
+            when = (
+                period.get("month")
+                or period.get("date")
+                or f"{period['start']} 至 {period['end']}"
+            )
+            if release.id in scope.receipts:
+                title = "复查安排已确认收到"
+            content = f"{plan.exam} · {when}，查看本版安排"
         if match(
             q,
-            n.title,
+            title,
             status="READ" if n.read_at else "UNREAD",
             kind="业务通知",
             when=n.created_at,
         ):
             data.append(
                 dict(
-                    **n.view("user_id role title route read_at"),
+                    **n.view("user_id role route read_at"),
+                    title=title,
                     kind="业务通知",
-                    content=n.content or n.title,
+                    content=content,
                 )
             )
     return page(q, data)
@@ -183,7 +218,7 @@ def notices(ctx, q, key):
 
 def read(ctx, b, key):
     if key:
-        n = next(visible_notices(ctx, Notice.id == key), None)
+        n = next(visible_notices(Scope(ctx), Notice.id == key), None)
         allow(n)
         if n.publication_id:
             ctx.proof["publication"] = n.publication_id
@@ -193,7 +228,7 @@ def read(ctx, b, key):
         if n.patient_id:
             ctx.patient(n.patient_id)
         return ctx.change(n, read_at=now()).ref()
-    for n in visible_notices(ctx, Notice.read_at.is_(None)):
+    for n in visible_notices(Scope(ctx), Notice.read_at.is_(None)):
         ctx.change(n, read_at=now())
     return {"message": "已全部标为已读"}
 

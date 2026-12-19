@@ -14,6 +14,7 @@ from .cases import case_view
 from .coordination import nurse_handles_feedback
 from .core import LIVE, rows
 from .external_receipt import pending as receipt_pending
+from .jobs import recent_report_checks
 from .operations import logs, metric, series, stats
 from .query import bounds, match, page
 from .scope import Scope
@@ -98,7 +99,7 @@ def followup_reminders(ctx, s, add):
         )
 
 
-def overview(ctx):
+def overview(ctx, *, include_report_checks=False):
     out = {
         "metrics": [],
         "todos": [],
@@ -247,6 +248,8 @@ def overview(ctx):
                 Finding.status == "PENDING_REVIEW",
             )
             out["anomalyStats"] = series(Counter(f.kind for f in issues))
+            if only_todos and include_report_checks and "report.read" in grants:
+                out["reportChecks"] = recent_report_checks(s, issues)
             for f in issues:
                 add(
                     f,
@@ -401,10 +404,10 @@ def overview(ctx):
 
 
 def dashboard(ctx, q, key):
-    data = overview(ctx)
+    data = overview(ctx, include_report_checks=q.get("includeReportChecks") == "1")
     if ctx.operation == "todos":
         ctx.can("todo.read")
-        return page(
+        result = page(
             q,
             [
                 i
@@ -414,6 +417,9 @@ def dashboard(ctx, q, key):
                 )
             ],
         )
+        if "reportChecks" in data:
+            result["reportChecks"] = data["reportChecks"]
+        return result
     if ctx.operation == "assistant":
         drafts = []
         for r in data["rounds"]:

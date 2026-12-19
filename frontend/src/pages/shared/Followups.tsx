@@ -104,7 +104,7 @@ export function Rounds({ patientId }: { patientId?: string }) {
   )
 }
 const tabs = [
-  { value: 'ALL', label: '全部任务' },
+  { value: 'ALL', label: mockEnabled ? '全部任务' : '全部在办' },
   { value: 'PENDING_ACCEPTANCE', label: '待签收' },
   { value: 'IN_PROGRESS', label: '执行中' },
   { value: 'SUPPLEMENT', label: '待补材料' },
@@ -115,6 +115,7 @@ export function Tasks() {
   const canBook = useCan('appointment.read')
   const state = useList('tasks', followupTaskService.list, {}, true)
   const active = state.params.kind === 'SUPPLEMENT' ? 'SUPPLEMENT' : (state.params.status ?? 'ALL')
+  const filtered = !!(state.params.keyword || state.params.status || state.params.kind)
   return (
     <div className="stack">
       <PageTitle title="随访任务">
@@ -123,28 +124,48 @@ export function Tasks() {
       {!mockEnabled && <AssignmentInbox />}
       <DataTable<TaskView>
         state={state}
-        width={1040}
+        title={mockEnabled ? undefined : '我负责的任务'}
+        extra={
+          !mockEnabled &&
+          state.result.data && (
+            <span className="small muted">
+              {filtered ? '筛选结果' : '已接手且在办'} · {state.result.data.total} 项
+            </span>
+          )
+        }
+        emptyText={
+          mockEnabled
+            ? undefined
+            : filtered
+              ? '我负责的在办任务中没有符合条件的记录，请调整筛选条件。'
+              : '暂未接手在办任务。签收后任务会显示在这里，完成或移交后移出。'
+        }
+        width={mockEnabled ? 955 : 818}
         filters={{ placeholder: '患者、目标或检查项目' }}
         columns={[
-          col('患者', (r) => <Link to={'/nurse/tasks/' + r.roundId}>{r.patient.name}</Link>, 92),
           col(
-            '复查项目 / 对象',
+            '患者',
             (r) => (
-              <>
-                {r.plan.exam}
-                <p className="small soft">{r.target.label}</p>
-              </>
+              <Link className="task-patient" to={'/nurse/tasks/' + r.roundId}>
+                {r.patient.name}
+              </Link>
             ),
-            165,
+            104,
           ),
+          col('复查项目 / 对象', (r) => (
+            <div className="task-exam">
+              <b>{r.plan.exam}</b>
+              <p className="small muted">{r.target.label}</p>
+            </div>
+          )),
           col(
-            '有效时间',
+            '复查时间',
             (r) => (
               <>
                 {periodText(r.plan.period)} {r.overdue && <Tag color="red">逾期</Tag>}
               </>
             ),
-            210,
+            162,
           ),
           col(
             '执行状态',
@@ -152,12 +173,14 @@ export function Tasks() {
               <div className="wrap">
                 <Status value={r.status} />
                 {r.needsSupplement && <Tag color="orange">待补材料</Tag>}
+                {r.pendingHandover && <Tag>交接中</Tag>}
+                {!mockEnabled && r.status === 'IN_PROGRESS' && !r.contacted && <Tag>待联系</Tag>}
               </div>
             ),
-            130,
+            161,
           ),
-          col('预约日期', (r) => (canBook ? (r.appointment?.date ?? '未预约') : '—'), 124),
-          col('责任人', (r) => r.ownerName ?? '科室值守', 105),
+          col('预约日期', (r) => (canBook ? (r.appointment?.date ?? '未关联预约') : '—'), 126),
+          ...(mockEnabled ? [col<TaskView>('责任人', (r) => r.ownerName ?? '科室值守', 105)] : []),
           col(
             '操作',
             (r) => (
@@ -166,7 +189,7 @@ export function Tasks() {
                 <Accept task={r} compact />
               </div>
             ),
-            165,
+            mockEnabled ? 144 : 78,
           ),
         ]}
       >

@@ -25,7 +25,7 @@ test('T4 真实值守、拒收回队、双停用、限制协调和主管移交',
   await author.getByPlaceholder('请输入复查项目').fill('胸部 CT')
   await date(author.getByPlaceholder('请选择复查月份'), '2027-03')
   await author.getByPlaceholder('请填写正式复查要求').fill('虚构交接安排')
-  await click(author, '确认计划')
+  await click(author, '仅确认计划')
   await click(author, '登记任务')
   await confirm(author)
   await click(author, '分派护士')

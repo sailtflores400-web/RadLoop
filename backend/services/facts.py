@@ -88,6 +88,15 @@ class Candidate:
             if self.job.mapping[q["ref"]] == self.version.id
         ]
 
+    def linked_targets(self):
+        """A candidate name can only narrow the links on its signed version."""
+        return [
+            tid
+            for tid in self.version.target_ids
+            if tid in self.targets
+            and self.targets[tid].label == self.fact.get("target")
+        ]
+
     def cites_target(self, target, fact):
         return fact.get("target") == target.label and any(
             target.label in text or target.identifier in text

@@ -10,7 +10,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useMe } from '@/stores/session'
 import { useData, useList } from '@/hooks/data'
 import { contactService, patientService } from '@/services'
-import { DataTable, PageTitle, col, Status, Info } from '@/components/common/Views'
+import { DataTable, PageTitle, col, Info } from '@/components/common/Views'
 import { Async } from '@/pages/exception/Exception'
 import type { Patient } from '@/contracts/access'
 import type { Output } from '@/contracts/api'
@@ -24,6 +24,15 @@ import { Reports } from './Reports'
 import { Responsibilities } from '@/components/business/Responsibilities'
 import { Rounds } from './Followups'
 import { basePath } from '@/router/navigation'
+// The archive summarizes sources across targets, without the proposed follow-up period.
+const ledgerLabels = {
+  AVAILABLE: '台账来源可用',
+  PARTIAL: '台账部分覆盖',
+  UNAVAILABLE: '台账未核实或不可用',
+} satisfies Record<Patient['ledger'], string>
+function LedgerSummary({ status }: { status: Patient['ledger'] }) {
+  return <Tag color={status === 'PARTIAL' ? 'orange' : undefined}>{ledgerLabels[status]}</Tag>
+}
 export function Patients() {
   const me = useMe(),
     navigate = useNavigate(),
@@ -41,7 +50,7 @@ export function Patients() {
         state={list}
         filters={{
           placeholder: '姓名、档案编号或手机号',
-          statuses: options('AVAILABLE', 'PARTIAL', 'UNAVAILABLE'),
+          statuses: Object.entries(ledgerLabels).map(([value, label]) => ({ value, label })),
           kinds: options('男', '女'),
           kindLabel: '性别',
         }}
@@ -63,7 +72,7 @@ export function Patients() {
           col('性别 / 年龄', (p) => p.sex + ' · ' + p.age + ' 岁', 110),
           col('主管医生', (p) => p.doctorName, 104),
           col('责任护士', (p) => p.nurseNames.join('、') || '—', 110),
-          col('任务台账', (p) => <Status value={p.ledger} />, 125),
+          col('任务台账', (p) => <LedgerSummary status={p.ledger} />, 162),
           col('跟进说明', (p) => p.notes),
           col(
             '操作',
@@ -120,7 +129,8 @@ export function PatientDetail() {
                 <div className="row">
                   <h2>{p.name}</h2>
                   <Tag>{p.number}</Tag>
-                  <Status value={p.ledger} />
+                  <LedgerSummary status={p.ledger} />
+                  <span className="small muted">覆盖范围按目标和建议时段分别核实</span>
                 </div>
                 <span className="muted">
                   {p.sex}　{p.age} 岁　 ·　{p.departmentName}　 ·　主管医生 {p.doctorName}

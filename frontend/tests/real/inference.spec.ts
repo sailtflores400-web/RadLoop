@@ -129,10 +129,10 @@ test('T2/T3 独立报告 → 真实 Worker → 医生登记发布 → 护士及�
   await expect(doc.locator('main')).toContainText('虚构检查中心')
   await expect(doc.locator('main')).toContainText('精确到月')
   await checkpoint(doc, 'B05 M1 正式替代，核实九月预约')
-  await click(doc, '确认随访计划')
+  await click(doc, '制定随访计划')
   await doc.getByPlaceholder('请填写正式复查要求').fill('请按九月预约携带原片。')
   await doc.getByPlaceholder('可填写与原建议不同的原因或核实经过').fill('核对会诊原句、沿用已有预约')
-  await click(doc, '确认并登记发布')
+  await click(doc, '登记并发布给患者')
   await expect(doc.locator('main')).toContainText('已公开')
   await expect(doc.locator('main')).toContainText('2026-09-10')
   const rid = doc.url().split('/').at(-1)!

@@ -12,6 +12,16 @@
 .section-grid.evidence-grid {
   grid-template-columns: minmax(0, 11fr) minmax(0, 9fr);
 }
+.report-identity {
+  width: min(100%, 220px);
+  overflow-wrap: anywhere;
+}
+.report-identity + .grow {
+  flex-basis: 220px;
+}
+.report-identity + .grow .warning-text {
+  color: #915109;
+}
 .page-title {
   flex-wrap: wrap;
   min-height: 34px;
@@ -299,6 +309,11 @@ button.metric:hover {
 .table-panel .arco-table-cell a,
 .table-panel .arco-table-cell button {
   white-space: nowrap;
+}
+.table-panel .arco-table-cell a.task-patient,
+.task-exam {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .table-panel .arco-tabs + .query-bar {
   margin-top: 16px;

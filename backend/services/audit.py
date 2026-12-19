@@ -114,6 +114,45 @@ def extract_fact(item, job, result, versions, f, evidence, *, replaced=False):
     )
 
 
+def target_evidence(f, target, candidates, *, superseded):
+    """Assess the cited subject, independently of coverage, appointments and tasks."""
+    if superseded:
+        return "UNKNOWN", "原文已更正，历史核实意见仅对应当时版本"
+    if f.status == "STALE":
+        return "UNKNOWN", "原核查已失效，请查看最新版本"
+    if any(len(c.linked_targets()) > 1 for c in candidates):
+        return "AMBIGUOUS", "签发版本关联了多个同名目标，请核对目标标识和原句"
+    if not target:
+        return "UNKNOWN", "尚未唯一关联档案目标，请核实原文与目标"
+    outcome = f.basis.get("assessment")
+    if outcome in ("conflict", "uncertain"):
+        return "AMBIGUOUS", "本轮评价有分歧，请核对原目标与引文"
+    if outcome:
+        return "UNKNOWN", f"尚无充分依据确认对{target.label}的有效评价"
+    selected = set(f.basis.get("facts", ()))
+    if not selected or selected != {c.identity for c in candidates}:
+        return "UNKNOWN", "请对照原文独立核实目标"
+    # A discussion does not replace the original. A formal replacement
+    # supersedes only the version it actually cites.
+    replaced = {c.version.parent_id for c in candidates if c.confirmed_change(target)}
+    current = [
+        c
+        for c in candidates
+        if c.version.id not in replaced and c.version.conclusion != "DISCUSSION"
+    ]
+    if not current or any(
+        not c.version.signed_at
+        or c.doc.status != "VERIFIED"
+        or c.linked_targets() != [target.id]
+        or c.fact["action"] not in ("recommend", "replace")
+        or not c.cites_target(target, c.fact)
+        or not c.proposed_period(c.fact, target)
+        for c in current
+    ):
+        return "UNKNOWN", f"请核实引文中的复查建议是否明确对应{target.label}"
+    return "MATCH", f"原文中的复查建议明确对应{target.label}"
+
+
 def detail(ctx, q, key):
     f = get(ctx.db, Finding, key)
     ctx.patient(f.patient_id)
@@ -127,9 +166,19 @@ def detail(ctx, q, key):
     reports = [
         report_view(s, s.documents[v.report_id], version=v) for v in versions.values()
     ]
+    # Corrections retire pending findings. Completed decisions retain their
+    # historical status, so check their source versions as a group.
+    superseded = f.status not in ("PENDING_REVIEW", "STALE") and ctx.db.scalar(
+        select(
+            select(ReportVersion.id)
+            .where(ReportVersion.previous_version_id.in_(versions))
+            .exists()
+        )
+    )
     evidence = {}
     extractions = []
     changes = []
+    candidates = []
     suggestion = None
     stmt = (
         select(Result, Job)
@@ -149,9 +198,15 @@ def detail(ctx, q, key):
         ]:
             if selected and digest([current.id, fact]) not in selected:
                 continue
+            candidate = Candidate(
+                j, result, s.documents[current.report_id], current, fact, s.targets
+            )
+            if selected and output["kind"] == "schedule":
+                candidates.append(candidate)
             facts.append(extract_fact(fact, j, result, versions, f, evidence))
             if (
-                f.kind == "MISSING"
+                f.status == "PENDING_REVIEW"
+                and f.kind == "MISSING"
                 and f.target_id in s.targets
                 and current.id == f.basis.get("source")
                 and fact.get("action") in ("recommend", "replace")
@@ -173,14 +228,9 @@ def detail(ctx, q, key):
                 changes.append(
                     {
                         "proposed": period(fact["timing"]),
-                        "confirmed": Candidate(
-                            j,
-                            result,
-                            s.documents[current.report_id],
-                            current,
-                            fact,
-                            s.targets,
-                        ).confirmed_change(s.targets.get(f.target_id)),
+                        "confirmed": candidate.confirmed_change(
+                            s.targets.get(f.target_id)
+                        ),
                         "sourceVersionId": current.id,
                     }
                 )
@@ -229,6 +279,9 @@ def detail(ctx, q, key):
         else None
     )
     r = s.rounds.get(f.round_id)
+    match_status, reason = target_evidence(
+        f, s.targets.get(f.target_id), candidates, superseded=superseded
+    )
     ledger_info = None
     if f.basis.get("ledgerId"):
         ledger = get(ctx.db, Ledger, f.basis["ledgerId"])
@@ -250,12 +303,8 @@ def detail(ctx, q, key):
         changes=changes,
         assessment={
             "targetId": f.target_id,
-            "match": "UNKNOWN"
-            if not f.target_id
-            else "AMBIGUOUS"
-            if f.kind in ("INSUFFICIENT", "DATA_GAP")
-            else "MATCH",
-            "reason": f.action,
+            "match": match_status,
+            "reason": reason,
         },
         round=round_view(s, r) if r else None,
         recommendation=recommendation(s, rec) if rec else None,

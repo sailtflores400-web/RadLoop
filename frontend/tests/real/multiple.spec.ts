@@ -51,7 +51,7 @@ test('SGLang · 同一签发版本按两个已关联目标分别核对证据和�
     await expect(doc.locator('mark')).toContainText(month)
     await expect(doc.locator('mark')).toContainText(exam)
     await checkpoint(doc, 'B10 ' + label + ' ' + month + ' ' + exam)
-    await click(doc, '确认随访计划')
+    await click(doc, '制定随访计划')
     await expect(doc.getByPlaceholder('具体部位和定位信息')).toHaveValue(label)
     await expect(doc.getByPlaceholder('请输入复查项目')).toHaveValue(exam)
     await expect(doc.getByPlaceholder('请选择复查月份')).toHaveValue(value)

@@ -8,7 +8,7 @@ import type { RoundDetail } from '@/contracts/clinical'
 import type { Period } from '@/contracts/base'
 import { useAction, useData } from '@/hooks/data'
 import { fmt, periodText, within } from '@/utils/period'
-import { Status } from '@/components/common/Views'
+import { Info, Status } from '@/components/common/Views'
 import { Async } from '@/pages/exception/Exception'
 
 export function AssignmentInbox() {
@@ -19,7 +19,10 @@ export function AssignmentInbox() {
     <Async query={inbox}>
       {(items) =>
         items.length ? (
-          <Card title="待签收 · 接手后可查看档案">
+          <Card
+            title={`待我签收 · ${items.length} 项`}
+            extra={<span className="small muted">签收后可查看档案</span>}
+          >
             {items.map((t) => (
               <div className="between wrap note-box" key={t.id}>
                 <span>
@@ -29,6 +32,7 @@ export function AssignmentInbox() {
                   <Command
                     label="签收任务"
                     type="primary"
+                    success="已签收，可在“我负责的任务”中查看并跟进"
                     submit={() => followupTaskService.accept(t.id, { expectedVersion: t.version })}
                   >
                     签收后由您跟进联系、预约和材料核验。
@@ -214,6 +218,8 @@ function ChooseBooking({ r }: { r: RoundDetail }) {
 export function PublicationActions({ r }: { r: RoundDetail }) {
   const allowed = useCan('followup.plan')
   const { published, publications } = r
+  const booking = r.task?.appointment
+  const outside = !!booking && !within(r.plan.period, booking.date)
   if (!allowed) return null
   return (
     <Card
@@ -227,9 +233,10 @@ export function PublicationActions({ r }: { r: RoundDetail }) {
           ) : (
             <>
               {!r.task?.appointmentId && !r.examinedAt && <ChooseBooking r={r} />}
-              {r.task?.appointment && !within(r.plan.period, r.task.appointment.date) && (
+              {outside && (
                 <span className="danger">原预约不在当前计划内，请先由护士核实实际协调结果。</span>
               )}
+              {!r.task && <span className="muted">先登记任务，再发布给患者。</span>}
               {published ? (
                 <Command
                   label="撤回公开安排"
@@ -244,11 +251,30 @@ export function PublicationActions({ r }: { r: RoundDetail }) {
               ) : (
                 <Command
                   type="primary"
-                  disabled={!r.task}
+                  disabled={!r.task || outside}
                   label={publications?.length ? '重新发布安排' : '发布安排'}
                   submit={() => arrangementService.publish(r.id, { expectedVersion: r.version })}
+                  success="本版安排已公开，请等待患者确认收到"
                 >
-                  请核对时间、检查要求和执行责任。患者需按本次发布单独回执。
+                  <Info
+                    items={[
+                      ['患者与目标', r.patient.name + ' · ' + r.target.label + ' · ' + r.target.identifier],
+                      ['复查计划', r.plan.exam + ' · ' + periodText(r.plan.period)],
+                      ['患者可见要求', <span className="pre">{r.plan.requirements}</span>],
+                      [
+                        '任务责任',
+                        r.task?.ownerName ??
+                          (r.task?.assignedName
+                            ? '已分派给' + r.task.assignedName + '，待签收，科室值守'
+                            : '科室值守，待分派护士'),
+                      ],
+                      [
+                        '关联预约',
+                        booking ? [booking.date, booking.slot, booking.hospital].join(' · ') : '未关联预约',
+                      ],
+                    ]}
+                  />
+                  <p className="mt">确认后患者立即可见本版安排，需单独确认收到。院内依据不公开。</p>
                 </Command>
               )}
               <Command
@@ -283,7 +309,9 @@ export function PublicationActions({ r }: { r: RoundDetail }) {
           <span>
             第 {publications.length - i} 次发布 · {fmt(pub.createdAt)}　<Status value={pub.status} />
           </span>
-          <span className="muted">{pub.receivedAt ? '患者已确认 · ' + fmt(pub.receivedAt) : '未回执'}</span>
+          <span className="muted">
+            {pub.receivedAt ? '患者已确认收到 · ' + fmt(pub.receivedAt) : '本版未回执'}
+          </span>
         </div>
       ))}
     </Card>

@@ -179,6 +179,7 @@ export function DataTable<T extends { id: string }>({
   columns,
   width = 900,
   filters,
+  emptyText,
   extra,
   title,
   children,
@@ -187,6 +188,7 @@ export function DataTable<T extends { id: string }>({
   columns: ColumnProps<T>[]
   width?: number
   filters?: FilterProps
+  emptyText?: string
   extra?: ReactNode
   title?: ReactNode
   children?: ReactNode
@@ -203,7 +205,7 @@ export function DataTable<T extends { id: string }>({
             data={data.items}
             scroll={{ x: width }}
             loading={state.result.isFetching}
-            noDataElement={<Blank />}
+            noDataElement={<Blank text={emptyText} />}
             pagination={state.pagination}
           />
         )}

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { Alert, Button, Card, Modal, Typography } from '@arco-design/web-react'
 import { Command, commentField, reasonField } from '@/components/forms/Command'
 import { useCan, useMe } from '@/stores/session'
@@ -189,6 +189,10 @@ export function BindingTicket({ patient: p }: { patient: Patient }) {
 }
 
 export function RecordActions({ patient: p }: { patient: Patient }) {
+  const [submitted, setSubmitted] = useState('')
+  const canTrack = useCan('todo.read')
+  const canAudit = useCan('audit.read')
+  const canRead = useCan('report.read')
   const targets = useData('targets', () => followupTargetService.forPatient(p.id), p.id)
   const reports = useData('documents', () => documentService.forPatient(p.id), p.id)
   const canPlan = useCan('followup.plan')
@@ -264,7 +268,8 @@ export function RecordActions({ patient: p }: { patient: Patient }) {
                 targetIds: selections.target ?? [],
               })
             }
-            success="已保存原文及签发版本"
+            success="报告已提交，原文和签发版本已保存"
+            done={(r) => setSubmitted(r.id)}
           >
             只录入虚构文字，去除姓名、档案号和联系方式。会诊替代须明确选择对应原件。
           </Command>
@@ -330,6 +335,23 @@ export function RecordActions({ patient: p }: { patient: Patient }) {
           />
         )}
       </div>
+      {submitted && canMedical && canRead && reports.data?.items.some((d) => d.id === submitted) && (
+        <Alert
+          className="mt"
+          type="success"
+          content={
+            <span>
+              报告已提交。 <Link to={'/doctor/reports/' + submitted}>核对原文</Link>
+              {canTrack && canAudit && (
+                <>
+                  {' '}
+                  · <Link to="/doctor/todos">查看处理进度与待办</Link>
+                </>
+              )}
+            </span>
+          }
+        />
+      )}
       {targets.data?.items.map((t) => (
         <div className="note-box mt" key={t.id}>
           <b>

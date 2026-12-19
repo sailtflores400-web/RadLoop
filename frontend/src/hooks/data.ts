@@ -48,7 +48,7 @@ export function useData<T>(
   load: () => Promise<T>,
   args: unknown = null,
   enabled = true,
-  poll?: number,
+  poll?: number | ((data: T | undefined) => number | false),
 ) {
   const token = useSession((s) => s.token)
   const accessRevision = useSession((s) => s.accessRevision)
@@ -64,8 +64,12 @@ export function useData<T>(
     // A just-submitted report often finishes during the first few visits
     // to the worklist. Limit faster polling to this visible query's first 30 s.
     refetchInterval:
-      poll ??
-      (live ? (query) => (key === 'todos' && query.state.dataUpdateCount <= 12 ? 2500 : 10000) : false),
+      typeof poll === 'function'
+        ? (query) => poll(query.state.data)
+        : (poll ??
+          (live
+            ? (query) => (key === 'todos' && query.state.dataUpdateCount <= 12 ? 2500 : 10000)
+            : false)),
   })
 }
 // Pin the first choice only once. An update must not move a draft to another task.
@@ -81,6 +85,7 @@ export function useList<T>(
   list: (q: Query) => Promise<Page<T>>,
   initial: Query = {},
   fromRoute = false,
+  poll?: (data: Page<T> | undefined) => number | false,
 ) {
   const [search] = useSearchParams()
   const [params, set] = useState<Query>(() => ({
@@ -93,7 +98,7 @@ export function useList<T>(
         )
       : {}),
   }))
-  const result = useData(key, () => list(params), params)
+  const result = useData(key, () => list(params), params, true, poll)
   function filter(q: Query) {
     set((p) => ({ ...p, ...q, page: 1 }))
   }

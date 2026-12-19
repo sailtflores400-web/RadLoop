@@ -51,7 +51,7 @@ export function Register({
           findingVersion: f?.version,
         })
       }
-      success="已登记执行任务"
+      success={mockEnabled ? '已登记执行任务' : '已登记任务，尚未发布。请分派护士并核对公开安排。'}
       done={() => navigate('/doctor/followups/' + r.id)}
     >
       <Info
@@ -60,6 +60,9 @@ export function Register({
           ['复查对象', r.target.label + ' · ' + r.target.identifier],
           ['有效计划', periodText(r.plan.period) + ' · ' + r.plan.exam],
           ['既有预约', a ? '已选定 ' + a.date + ' ' + a.slot : '尚未关联，登记时核对匹配预约'],
+          ...(!mockEnabled
+            ? [['登记后', '由科室值守，需另行分派护士和发布给患者'] as [string, string]]
+            : []),
         ]}
       />
     </Command>
@@ -126,6 +129,13 @@ export function Amend({ r }: { r: RoundView }) {
         confirmLoading={action.busy}
         onOk={() => form.submit()}
       >
+        {!mockEnabled && snapshot.published && (
+          <Alert
+            className="mb"
+            type="warning"
+            content="保存会停止公开旧版。任务保留，新计划需重新发布，患者需再次确认。"
+          />
+        )}
         <Form
           layout="vertical"
           form={form}
@@ -152,7 +162,7 @@ export function Amend({ r }: { r: RoundView }) {
           <Form.Item field="period" label="有效时间" rules={[{ required: true }]}>
             <PeriodInput />
           </Form.Item>
-          <Form.Item field="requirements" label="医疗要求" rules={[{ required: true }]}>
+          <Form.Item field="requirements" label="医疗要求（发布后患者可见）" rules={[{ required: true }]}>
             <Input.TextArea />
           </Form.Item>
           {!mockEnabled && canRead && (

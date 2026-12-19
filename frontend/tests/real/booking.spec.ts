@@ -36,7 +36,7 @@ test('多条匹配预约必须可由主管选择，同一项目仅空格不同',
     if (url.pathname === '/api/v1/appointments') lookups.push('list')
     if (url.searchParams.get('includeBookingChoices') === '1') lookups.push('choices')
   })
-  await click(doc, '确认计划')
+  await click(doc, '仅确认计划')
   await click(doc, '登记任务')
   const registration = doc.waitForResponse(
     (r) => r.request().method() === 'POST' && r.url().endsWith('/followup-tasks'),

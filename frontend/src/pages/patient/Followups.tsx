@@ -1,4 +1,5 @@
 import { arrangementService } from '@/services'
+import { mockEnabled } from '@/app/config'
 import { useState } from 'react'
 import { useCan } from '@/stores/session'
 import { Link, useNavigate, useParams } from 'react-router-dom'
@@ -74,7 +75,15 @@ export function PatientFollowups() {
                         ['关注对象', r.target.label],
                         ['复查安排', dateText(r)],
                         ['主管医生', r.patient.doctorName],
-                        ['责任护士', r.task?.ownerName ?? '待确认'],
+                        ['责任护士', r.task?.ownerName ?? '科室值守'],
+                        ...(r.published
+                          ? [
+                              ['本版安排', r.published.receivedAt ? '已确认收到' : '请确认收到'] as [
+                                string,
+                                string,
+                              ],
+                            ]
+                          : []),
                       ]}
                     />
                     <div className="between mt">
@@ -102,11 +111,13 @@ function Progress({ r }: { r: RoundDetail }) {
   const ap = r.appointments.find((a) => a.status !== 'CANCELLED')
   const receipt = r.published
       ? { receivedAt: r.published.receivedAt, status: r.published.receivedAt ? 'ACKNOWLEDGED' : 'PENDING' }
-      : r.receipt,
+      : mockEnabled
+        ? r.receipt
+        : null,
     doc = r.reports.find((d) => d.kind === 'RECHECK' || d.kind === 'SUPPLEMENT')
   const steps: [string, string | undefined | null][] = [
     ['医生发布计划', fmt(r.published?.createdAt ?? r.plan.createdAt)],
-    ['患者确认', receipt?.receivedAt ? fmt(receipt.receivedAt) : receipt ? '等待确认' : '无需确认'],
+    ['安排回执', receipt?.receivedAt ? fmt(receipt.receivedAt) : receipt ? '等待确认' : '暂无本版回执'],
     ['预约登记', ap?.date],
     ['复查检查', r.examinedAt ?? doc?.examDate],
     ['提交报告', doc ? fmt(doc.createdAt) : null],
@@ -173,11 +184,12 @@ export function PatientRound() {
             {r.published && (
               <Card title="安排回执">
                 {r.published.receivedAt ? (
-                  <span>已确认 · {fmt(r.published.receivedAt)}</span>
+                  <span>已确认收到本版安排 · {fmt(r.published.receivedAt)}</span>
                 ) : (
                   <Command
                     type="primary"
                     label="确认收到安排"
+                    success="已确认收到本版安排"
                     submit={() =>
                       arrangementService.acknowledge(r.id, {
                         expectedVersion: r.version,
@@ -185,7 +197,7 @@ export function PatientRound() {
                       })
                     }
                   >
-                    请确认已阅读本次发布的时间、项目和要求。
+                    请确认已阅读本版安排的时间、项目和要求。确认后仍需按安排复查。
                   </Command>
                 )}
               </Card>
@@ -222,7 +234,7 @@ export function PatientRound() {
                   ],
                   ['检查医院', appointment?.hospital],
                   ['主管医生', r.patient.doctorName],
-                  ['责任护士', r.task?.ownerName ?? '待确认'],
+                  ['责任护士', r.task?.ownerName ?? '科室值守'],
                   ['医生要求', r.plan.requirements],
                 ]}
               />

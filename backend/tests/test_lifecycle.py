@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from backend.db import engine
 from backend.models.clinical import Decision, Receipt
 from backend.models.execution import Activity, Appointment, Handover, Reschedule
+from backend.models.identity import Notice
 from backend.services.query import bounds
 
 from .test_plans import setup, version
@@ -19,6 +20,47 @@ def book(nurse, task):
         "/appointments",
         version(t, taskId=t["id"], date="2026-09-10", slot="上午", hospital="虚构外院"),
     )
+
+
+def test_notice_tracks_one_publication_without_rewriting_history(doctor, bound, nurse):
+    pid, p = bound
+    first, _ = setup(doctor, pid, nurse)
+    other, _ = setup(doctor, pid, nurse)
+
+    def notices():
+        return {n["route"]: n for n in p.get("/notifications")["items"]}
+
+    route = "/patient/followups/" + first.split("/")[-1]
+    other_route = "/patient/followups/" + other.split("/")[-1]
+    prior = notices()[route]
+    assert not prior["readAt"] and "待确认" in prior["title"]
+    p.post("/notifications/" + prior["id"] + "/read", version(prior))
+    assert notices()[route]["readAt"] and "待确认" in notices()[route]["title"]
+    r = p.get(first)
+    p.post(first + "/acknowledgements", version(r, publicationId=r["published"]["id"]))
+    current = notices()
+    assert "已确认收到" in current[route]["title"] and "待确认" not in str(
+        current[route]
+    )
+    assert (
+        "待确认" in current[other_route]["title"] and not current[other_route]["readAt"]
+    )
+    second = p.get(other)
+    p.post(
+        other + "/acknowledgements",
+        version(second, publicationId=second["published"]["id"]),
+    )
+    unread = notices()[other_route]
+    assert "已确认收到" in unread["title"] and not unread["readAt"]
+    with Session(engine()) as db:
+        assert db.get(Notice, prior["id"]).title == prior["title"]
+    stored = doctor.post(first + "/withdraw", version(doctor.get(first), reason="核对"))
+    assert route not in notices()
+    doctor.post(first + "/publications", version(stored))
+    assert (
+        "待确认" in notices()[route]["title"] and notices()[route]["id"] != prior["id"]
+    )
+    assert not p.get(first)["published"]["receivedAt"]
 
 
 def test_outside_change_and_republication(doctor, bound, nurse):
