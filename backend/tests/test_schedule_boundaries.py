@@ -61,6 +61,92 @@ def test_unusable_schedule_never_claims_missing(ai, mode):
     (issue,) = findings(ai, pid)
     assert issue["kind"] == "DATA_GAP" and "漏登" not in issue["summary"]
     assert calls(pid) == 1 and ai.get("/rounds")["total"] == 0
+    if mode == "other":
+        detail = ai.get("/audit-findings/" + issue["id"])
+        assert detail["assessment"]["match"] != "MATCH"
+        assert not detail["planSuggestion"]
+
+
+def test_target_evidence_is_independent_of_ledger_and_booking(ai):
+    pid, item = record(ai)
+    text = "建议2026年9月复查胸部 CT，对照右肺上叶结节。"
+    sign(ai, pid, item["id"], text)
+    respond([candidate(text)])
+    before = None
+    for status in (None, "PARTIAL", "UNAVAILABLE", "AVAILABLE"):
+        if status:
+            item = ledger(ai, item, status)
+            drain()
+        (issue,) = findings(ai, pid)
+        d = ai.get("/audit-findings/" + issue["id"])
+        assert d["assessment"]["match"] == "MATCH"
+        assert "右肺上叶结节" in d["assessment"]["reason"]
+        assert not before or d["assessment"] == before
+        before = d["assessment"]
+        assert d["ledger"] == (status or "UNAVAILABLE")
+        assert bool(d["ledgerInfo"]) == bool(status)
+        assert d["coverage"] == (status == "AVAILABLE")
+        assert d["kind"] == ("MISSING" if d["coverage"] else "DATA_GAP")
+        assert not d["appointments"]
+    ap = book(ai, pid, item)
+    drain()
+    (issue,) = findings(ai, pid)
+    d = ai.get("/audit-findings/" + issue["id"])
+    assert d["assessment"] == before and d["kind"] == "MISSING"
+    assert [a["id"] for a in d["appointments"]] == [ap["id"]]
+    assert calls(pid) == 1 and not ai.get("/followup-tasks")["total"]
+
+
+def test_previous_confirmation_is_history_after_correction(ai):
+    from .test_target_integrity import correct
+
+    pid, item = record(ai)
+    text = "建议2026年9月复查胸部 CT，对照右肺上叶结节。"
+    report = sign(ai, pid, item["id"], text)
+    respond([candidate(text)])
+    (issue,) = findings(ai, pid)
+    path = "/audit-findings/" + issue["id"]
+    ai.post(path + "/confirm", version(issue, comment="按原件核实"))
+    assert ai.get(path)["assessment"]["match"] == "MATCH"
+    d = ai.get("/reports/" + report["id"])
+    correct(ai, d, "更新原件，原建议更正。", [item["id"]])
+    old = ai.get(path)
+    assert old["status"] == "CONFIRMED" and old["evidence"]
+    assert old["assessment"]["match"] == "UNKNOWN" and not old["planSuggestion"]
+
+
+def test_same_label_on_two_linked_targets_is_ambiguous(ai):
+    from .test_records import target
+
+    pid, first = record(ai)
+    second = target(ai, pid, description="另一枚同名目标")
+    text = "建议2026年9月复查胸部 CT，对照右肺上叶结节。"
+    sign(ai, pid, None, text, targetIds=[first["id"], second["id"]])
+    respond([candidate(text)])
+    (issue,) = findings(ai, pid)
+    d = ai.get("/audit-findings/" + issue["id"])
+    assert d["assessment"]["match"] == "AMBIGUOUS"
+    assert not d["targetId"] and not d["planSuggestion"]
+
+
+def test_corrected_report_keeps_history_but_retires_target_advice(ai):
+    from .test_target_integrity import correct
+
+    pid, item = record(ai)
+    ledger(ai, item)
+    text = "建议2026年9月复查胸部 CT，对照右肺上叶结节。"
+    report = sign(ai, pid, item["id"], text)
+    respond([candidate(text)])
+    (issue,) = findings(ai, pid)
+    path = "/audit-findings/" + issue["id"]
+    assert ai.get(path)["planSuggestion"]
+    correct(
+        ai, ai.get("/reports/" + report["id"]), "已更正，原建议撤回。", [item["id"]]
+    )
+    old = ai.get(path)
+    assert old["evidence"][0]["quote"] == text
+    assert old["status"] == "STALE" and old["assessment"]["match"] == "UNKNOWN"
+    assert not old["planSuggestion"]
 
 
 def test_unlinked_second_target_does_not_hide_the_first(ai):
@@ -210,6 +296,9 @@ def test_one_paragraph_cannot_attribute_the_other_targets_month(ai):
     sign(ai, pid, None, line, targetIds=[right["id"], left["id"]])
     respond([candidate(line, month="11"), candidate(line, target="左肺下叶结节")])
     assert [f["kind"] for f in findings(ai, pid)] == ["DATA_GAP", "DATA_GAP"]
+    for f in findings(ai, pid):
+        detail = ai.get("/audit-findings/" + f["id"])
+        assert detail["assessment"]["match"] != "MATCH"
 
 
 def test_registration_uses_the_same_exam_comparison_as_the_evidence(ai):

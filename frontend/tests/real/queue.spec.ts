@@ -21,6 +21,11 @@ test('成功的空提取可直接查证，管理员无候选语义', async ({ pa
     ? '薄层重建见右肺上叶结节，左侧胸膜局部增厚。\n建议于2026年9月复查胸部 CT，重点对照右肺上叶结节。'
     : example('empty')
   await sign(doc, 'EMPTY', original)
+  await click(doc, '查看处理进度与待办')
+  const progress = doc.locator('.note-box').filter({ hasText: 'EMPTY' })
+  await expect(progress).toContainText('AI 未提取到明确候选，请核对原文中的随访要求', { timeout: 20000 })
+  await expect(progress).toContainText('人工制定计划')
+  await expect(progress).not.toContainText('自动分析失败')
   await nav(doc, 'AI 智能核查')
   const row = doc.locator('tbody tr').filter({ hasText: '未提取到候选' })
   await expect(row).toHaveCount(1, { timeout: 20000 })
@@ -36,7 +41,7 @@ test('成功的空提取可直接查证，管理员无候选语义', async ({ pa
     await doc.getByPlaceholder('请输入复查项目').fill('胸部 CT')
     await date(doc.getByPlaceholder('请选择复查月份'), '2026-09')
     await doc.getByPlaceholder('请填写正式复查要求').fill('携带前片复查')
-    await click(doc, '确认计划')
+    await click(doc, '仅确认计划')
     await click(doc, '登记任务')
     await confirm(doc)
     await expect(doc.locator('main')).toContainText('待分派')
@@ -60,13 +65,18 @@ test('同一漏登事项两窗同时登记，一次双击也只能发送一个�
   const issue = doc.locator('main a').filter({ hasText: '疑似漏登' }).filter({ hasText: '10 月' })
   await expect(issue).toHaveCount(1, { timeout: 20000 })
   await issue.click()
-  await click(doc, '确认随访计划')
+  await click(doc, '制定随访计划')
   const requirement = '两窗同一安排，携带实际原件。'
   await doc.getByPlaceholder('请填写正式复查要求').fill(requirement)
   await login(other, 'doc')
   await other.goto(doc.url())
   await other.getByPlaceholder('请填写正式复查要求').fill(requirement)
   const pages = [doc, other]
+  for (const p of pages) {
+    await expect(p.locator('main')).toContainText('立即发布前核对')
+    await expect(p.locator('main')).toContainText('先由科室值守')
+    await expect(p.locator('main')).toContainText('仅确认计划将建立院内轮次')
+  }
   const arrivals: { url: string; version: number; tab: number }[] = []
   let release!: () => void
   const gate = new Promise<void>((resolve) => {
@@ -82,7 +92,7 @@ test('同一漏登事项两窗同时登记，一次双击也只能发送一个�
     })
   }
   const replies = Promise.all(pages.map((p) => p.waitForResponse(match, { timeout: 25000 })))
-  const buttons = pages.map((p) => p.getByRole('button', { name: '确认并登记发布' }))
+  const buttons = pages.map((p) => p.getByRole('button', { name: '登记并发布给患者' }))
   try {
     await Promise.all([buttons[0].dblclick(), buttons[1].click()])
     await expect.poll(() => arrivals.length).toBe(2)
@@ -103,4 +113,33 @@ test('同一漏登事项两窗同时登记，一次双击也只能发送一个�
   await expect(buttons[conflict]).toBeDisabled()
   await expect(pages[1 - conflict].locator('main')).toContainText('已公开')
   expect(errors.flat()).toEqual([])
+})
+
+test('发布校验未通过，修订后按回车只确认院内计划', async ({ page: doc }) => {
+  test.skip(process.env.RADLOOP_TEST_MODE !== 'fixture')
+  const errors = track(doc)
+  await login(doc, 'doc')
+  await openRecord(doc, { name: '虚构魏女士', number: 'F-EDIT-21', phone: '13900000941' })
+  await verifyLedger(doc)
+  await sign(doc, 'EDIT-21', example('schedule'))
+  await click(doc, '查看处理进度与待办')
+  const progress = doc.locator('.note-box').filter({ hasText: 'EDIT-21' })
+  await expect(progress).toContainText('1 项待核实', { timeout: 20000 })
+  await click(progress, '核实依据')
+  await click(doc, '制定随访计划')
+  const writes: string[] = []
+  doc.on('request', (req) => {
+    if (req.method() === 'POST') writes.push(new URL(req.url()).pathname)
+  })
+  await click(doc, '登记并发布给患者')
+  await expect(doc.locator('main')).toContainText('请填写此项')
+  expect(writes).toEqual([])
+  await doc.getByPlaceholder('请填写正式复查要求').fill('请带原件。')
+  await date(doc.getByPlaceholder('请选择复查月份'), '2026-11')
+  await doc.getByPlaceholder('可填写与原建议不同的原因或核实经过').fill('院内复核调整复查时间')
+  await doc.getByPlaceholder('请输入复查项目').press('Enter')
+  await expect(doc.locator('main')).toContainText('先登记任务，再发布给患者')
+  await expect(doc.locator('main')).toContainText('11 月')
+  expect(writes).toEqual(['/api/v1/followup-plans'])
+  expect(errors).toEqual([])
 })

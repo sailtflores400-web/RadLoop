@@ -30,7 +30,7 @@ test('T1 关闭推理 · 真实数据库四端从零建档到完成', async ({ p
   await doc.getByPlaceholder('请输入复查项目').fill('胸部 CT')
   await date(doc.getByPlaceholder('请选择复查月份'), '2026-09')
   await doc.getByPlaceholder('请填写正式复查要求').fill('虚构复查要求')
-  await click(doc, '确认计划')
+  await click(doc, '仅确认计划')
   await click(doc, '登记任务')
   await confirm(doc)
   await click(doc, '分派护士')

@@ -25,7 +25,7 @@ import {
 } from '@/components/business/NurseActions'
 import { Async } from '@/pages/exception/Exception'
 import { fmt, periodText } from '@/utils/period'
-import { label } from '@/utils/labels'
+import { eventTitle, label } from '@/utils/labels'
 
 export function RoundPage() {
   const { id = '' } = useParams(),
@@ -204,7 +204,7 @@ export function RoundPage() {
                     {r.reviews.map((rev) => (
                       <div key={rev.id} className="note-box">
                         <div className="between">
-                          <b>{label(rev.decision)}</b>
+                          <b>{eventTitle(rev.decision)}</b>
                           <span className="small soft">{fmt(rev.createdAt)}</span>
                         </div>
                         <p>{rev.comment}</p>
@@ -217,9 +217,22 @@ export function RoundPage() {
                 <Card title="任务责任" extra={t ? <Status value={t.status} /> : <Tag>未登记</Tag>}>
                   <Info
                     items={[
-                      ['已分派给', t?.assignedName],
                       ['当前责任', t?.ownerName ?? (t ? '科室值守队列' : '未登记执行任务')],
-                      ['签收时间', fmt(t?.acceptedAt)],
+                      ...(t?.assignedName && t.assignedName !== t.ownerName
+                        ? [['已分派给', t.assignedName] as [string, string]]
+                        : []),
+                      ...(t
+                        ? [
+                            [
+                              '护士签收',
+                              t.acceptedAt
+                                ? '已签收 · ' + fmt(t.acceptedAt)
+                                : t.assignedName
+                                  ? '待签收'
+                                  : '待分派护士',
+                            ] as [string, string],
+                          ]
+                        : []),
                       [
                         '交接状态',
                         !me.permissions.includes('handover.read')
@@ -228,16 +241,24 @@ export function RoundPage() {
                             ? '待 ' + t.pendingHandover.toName + ' 接收'
                             : '无待处理交接',
                       ],
-                      [
-                        '病例接收',
-                        !me.permissions.includes('caseSheet.read')
-                          ? '—'
-                          : r.receipt?.status === 'ACKNOWLEDGED'
-                            ? '已确认'
-                            : r.receipt
-                              ? '待确认'
-                              : '未关联发布记录',
-                      ],
+                      ...(r.published
+                        ? [
+                            [
+                              '本版安排',
+                              r.published.receivedAt
+                                ? '患者已确认收到 · ' + fmt(r.published.receivedAt)
+                                : '待患者确认收到',
+                            ] as [string, string],
+                          ]
+                        : []),
+                      ...(me.permissions.includes('caseSheet.read') && r.receipt
+                        ? [
+                            [
+                              '病例单回执',
+                              r.receipt.status === 'ACKNOWLEDGED' ? '患者已接收病例单' : '待患者接收病例单',
+                            ] as [string, string],
+                          ]
+                        : []),
                     ]}
                   />
                 </Card>
@@ -286,7 +307,7 @@ export function RoundPage() {
                   <Timeline>
                     {r.timeline.map((e, i) => (
                       <Timeline.Item key={i} dotColor={i ? '#c9d3d4' : '#0f766e'} label={fmt(e.at)}>
-                        <b>{e.title}</b> · {e.actor}
+                        <b>{eventTitle(e.title)}</b> · {e.actor}
                         <div className="muted pre">{e.description}</div>
                       </Timeline.Item>
                     ))}

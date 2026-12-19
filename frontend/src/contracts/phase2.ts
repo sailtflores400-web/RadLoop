@@ -11,6 +11,30 @@ const inbox = z.strictObject({
   assigned: z.boolean(),
 })
 const ticket = ref.extend({ code: name, expiresAt: time })
+export const reportCheck = z.strictObject({
+  reportId: id,
+  versionId: id,
+  version: ref.shape.version,
+  patientId: id,
+  patientName: name,
+  code: name,
+  jobId: id.nullable(),
+  state: z.enum([
+    'QUEUED',
+    'ANALYZING',
+    'CHECKING',
+    'CHECKED',
+    'EMPTY',
+    'FAILED',
+    'CHECK_FAILED',
+    'STALE',
+    'DISABLED',
+    'MANUAL',
+  ]),
+  pendingCount: z.number().int().nonnegative(),
+  findingId: id.nullable(),
+})
+export type ReportCheck = z.infer<typeof reportCheck>
 // Form input is trimmed by name. Direct clients must send the same canonical key.
 const externalCode = name.regex(
   /^(?!.*[\u0000-\u001f\u007f\ufeff])\S(?:.*\S)?$/,
@@ -268,9 +292,15 @@ export const httpApi = {
       registration: z.strictObject({ roundVersion: ref.shape.version }).optional(),
     }),
   },
-  todos: spec('GET', api.todos.path, 'todo.read', api.todos.input, api.todos.output, api.todos.summary, [
-    'DOCTOR',
-  ]),
+  todos: spec(
+    'GET',
+    api.todos.path,
+    'todo.read',
+    api.todos.input.extend({ includeReportChecks: z.literal('1').optional() }),
+    api.todos.output.extend({ reportChecks: z.array(reportCheck).max(5).optional() }),
+    api.todos.summary,
+    ['DOCTOR'],
+  ),
   task: spec('GET', api.task.path, 'followup.read', api.task.input, api.task.output, api.task.summary, [
     'DOCTOR',
     'NURSE',

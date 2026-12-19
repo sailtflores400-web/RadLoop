@@ -1,10 +1,9 @@
 import { useEffect, useRef } from 'react'
 import { Link } from 'react-router-dom'
-import { Alert, Progress, Popover } from '@arco-design/web-react'
-import { useQuery } from '@tanstack/react-query'
+import { Alert, Popover } from '@arco-design/web-react'
 import { mockEnabled } from '@/app/config'
 import { auditService, arrangementService } from '@/services'
-import { refresh, useList } from '@/hooks/data'
+import { refresh, useData, useList } from '@/hooks/data'
 import { useMe } from '@/stores/session'
 import { Command, reasonField } from '@/components/forms/Command'
 import { DataTable, Status, col, Ellipsis } from '@/components/common/Views'
@@ -38,12 +37,13 @@ function explanation(error: string) {
 export function JobProgress({ id }: { id: string }) {
   const me = useMe(),
     sent = useRef('')
-  const query = useQuery({
-    queryKey: [me.id, 'audit-job', id],
-    queryFn: () => auditService.getJob(id),
-    refetchInterval: (q) => (q.state.data && active(q.state.data.status) ? 750 : false),
-    staleTime: 0,
-  })
+  const query = useData(
+    'audit-job',
+    () => auditService.getJob(id),
+    id,
+    true,
+    (job) => (job && active(job.status) ? 2500 : false),
+  )
   useEffect(() => {
     if (!query.data || active(query.data.status) || sent.current === id) return
     sent.current = id
@@ -68,9 +68,7 @@ export function JobProgress({ id }: { id: string }) {
                   {job.diagnostics?.canTransfer
                     ? '原配置已更改，请在任务记录中核实并切换配置。'
                     : '正在核查 ' + job.versionIds.length + ' 份文档，离开后可在任务记录中查看结果。'}
-                  {mockEnabled ? (
-                    <Progress percent={job.status === 'QUEUED' ? 8 : 55} animation showText={false} />
-                  ) : (
+                  {!mockEnabled && (
                     <p>
                       {job.diagnostics?.stage === 'RECONCILE' ? '台账核对' : '候选提取'} · 已发起{' '}
                       {job.diagnostics?.attempts ?? 0} 次执行
@@ -102,14 +100,9 @@ export function JobProgress({ id }: { id: string }) {
 }
 export function JobQueue({ onJob, enabled = true }: { onJob?: (id: string) => void; enabled?: boolean }) {
   const me = useMe(),
-    list = useList('jobs', auditService.listJobs, { pageSize: 5 })
-  const running = list.items.some((j) => active(j.status))
-  const refetch = list.result.refetch
-  useEffect(() => {
-    if (!running) return
-    const timer = window.setInterval(() => void refetch(), 1000)
-    return () => clearInterval(timer)
-  }, [running, refetch])
+    list = useList('jobs', auditService.listJobs, { pageSize: 5 }, false, (data) =>
+      data?.items.some((j) => active(j.status)) ? 2500 : mockEnabled ? false : 10000,
+    )
   return (
     <DataTable<JobSummary>
       title="推理任务队列"

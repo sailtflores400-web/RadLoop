@@ -12,6 +12,8 @@ from .plans import check_source, current_plan, decision, public_version
 from .query import in_period
 from .responsibility import end_handover, interval
 
+PLAN_NOTICE = "新安排待确认"
+
 
 def publish(ctx, r):
     ctx.can("followup.plan")
@@ -43,7 +45,7 @@ def publish(ctx, r):
     ctx.change(r)
     ctx.to_patient(
         r.patient_id,
-        "新安排待确认",
+        PLAN_NOTICE,
         "/patient/followups/" + r.id,
         publication_id=pub.id,
     )

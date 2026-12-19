@@ -66,7 +66,7 @@ test('撤回及解绑后，同一患者的旧页面和延迟响应不能恢复�
   await doc.getByPlaceholder('请输入复查项目').fill('胸部 CT')
   await date(doc.getByPlaceholder('请选择复查月份'), '2026-09')
   await doc.getByPlaceholder('请填写正式复查要求').fill(v1)
-  await click(doc, '确认计划')
+  await click(doc, '仅确认计划')
   await click(doc, '登记任务')
   await confirm(doc)
   await click(doc, '发布安排')

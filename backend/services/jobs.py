@@ -259,6 +259,100 @@ def show_extraction(ctx, views):
                 done[job_id]["diagnostics"]["extraction"] = status
 
 
+def report_state(report, job, enabled):
+    if report.status == "STALE":
+        return "STALE"
+    if not enabled:
+        return "DISABLED"
+    if not job:
+        return "MANUAL"
+    if job.status == "CANCELLED":
+        return "STALE" if job.last_error == "STALE_INPUT" else "MANUAL"
+    if job.status == "FAILED":
+        return "CHECK_FAILED" if job.stage == "RECONCILE" else "FAILED"
+    if job.status == "SUCCEEDED":
+        if job.extraction == "not_mentioned":
+            return "EMPTY"
+        return "CHECKED" if job.extraction == "located" else "MANUAL"
+    if job.stage == "RECONCILE":
+        return "CHECKING"
+    return "QUEUED" if job.status == "QUEUED" else "ANALYZING"
+
+
+def recent_report_checks(scope, issues):
+    """Bounded worklist projection. No report bodies or candidate payloads."""
+    v = ReportVersion
+    latest_number = (
+        select(func.max(v.version))
+        .where(v.report_id == Report.id)
+        .correlate(Report)
+        .scalar_subquery()
+    )
+    reports = scope.db.execute(
+        select(
+            Report.id,
+            Report.code,
+            Report.status,
+            Report.patient_id,
+            v.id.label("vid"),
+            v.version,
+            v.parent_id,
+        )
+        .join(v, v.report_id == Report.id)
+        .where(
+            Report.patient_id.in_(scope.ids),
+            Report.kind.in_(("ORIGINAL", "CONSULT")),
+            v.version == latest_number,
+        )
+        .order_by(v.created_at.desc(), v.id)
+        .limit(5)
+    ).all()
+    if not reports:
+        return []
+    # Match the complete schedule input. A consultation also cites its
+    # parent, but its result is not the parent's extraction.
+    inputs = [
+        {"d1": r.parent_id, "d2": r.vid} if r.parent_id else {"d1": r.vid}
+        for r in reports
+    ]
+    jobs = {}
+    for job in scope.db.execute(
+        select(
+            Job.id,
+            Job.mapping,
+            Job.status,
+            Job.stage,
+            Job.last_error,
+            Result.validated["status"].as_string().label("extraction"),
+        )
+        .outerjoin(Result, Result.job_id == Job.id)
+        .where(
+            Job.patient_id.in_({r.patient_id for r in reports}), Job.mapping.in_(inputs)
+        )
+        .order_by(Job.created_at.desc(), Job.id)
+    ):
+        jobs.setdefault(job.mapping.get("d2") or job.mapping["d1"], job)
+    checks = []
+    for r in reports:
+        j = jobs.get(r.vid)
+        pending = [f.id for f in issues if r.vid in f.basis.get("versionIds", ())]
+        checks.append(
+            {
+                "reportId": r.id,
+                "versionId": r.vid,
+                "version": r.version,
+                "code": r.code,
+                "patientId": r.patient_id,
+                "patientName": scope.patients[r.patient_id].name,
+                "jobId": j.id if j else None,
+                "state": report_state(r, j, scope.ctx.ai),
+                "pendingCount": len(pending),
+                "findingId": pending[0] if len(pending) == 1 else None,
+            }
+        )
+    return checks
+
+
 def jobs(ctx, q, key):
     admin = ctx.role == "ADMIN"
     config_key = ctx.config.fingerprint()

@@ -426,12 +426,7 @@ class Chart:
                 resolved = self.confirmed.get(c.identity)
                 # Only consider links on this signed version. Other labels in
                 # the patient's history cannot establish the identity of a lesion.
-                links = [
-                    tid
-                    for tid in c.version.target_ids
-                    if tid in self.targets
-                    and self.targets[tid].label == c.fact["target"]
-                ]
+                links = c.linked_targets()
                 target = (
                     resolved.target_id
                     if resolved

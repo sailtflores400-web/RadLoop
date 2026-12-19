@@ -59,7 +59,7 @@ export const labels: Record<string, string> = {
   PLAN_CHANGE: '计划变更',
   INSUFFICIENT: '完成依据不足',
   NEXT_ROUND: '下一轮建议',
-  DATA_GAP: '数据缺失或失败',
+  DATA_GAP: '资料待核实',
   ORIGINAL: '原始报告',
   CONSULT: '会诊意见',
   RECHECK: '复查报告',
@@ -105,10 +105,13 @@ export const labels: Record<string, string> = {
   UNKNOWN: '尚未核实',
   CONFIRM_COMPLETE: '审核完成',
   LINK_EVIDENCE: '关联共用报告',
-  CONFIRM_TARGET: '人工核实',
-  CONFIRM_PLAN: '确认计划',
+  CONFIRM_TARGET: '核实目标评价依据',
+  CONFIRM_PLAN: '确认随访计划',
+  CONFIRM: '记录核实意见',
+  DISMISS: '驳回核查事项',
+  CORRECTRECOMMENDATION: '修订下一轮建议',
   REQUEST_SUPPLEMENT: '要求补证',
-  REGISTER: '登记任务',
+  REGISTER: '医生登记随访任务',
   CANCEL_PLAN: '取消安排',
   SET_COMPARISON: '审核对照原件',
   REVIEW_BOOKING: '外部预约回执核实',
@@ -119,6 +122,10 @@ export const labels: Record<string, string> = {
   DISMISS_NEXT: '驳回下一轮',
 }
 export const label = (key: string) => labels[key] ?? key
+export function eventTitle(title: string) {
+  if (Object.hasOwn(labels, title)) return labels[title]
+  return /[\u3400-\u9fff]/.test(title) ? title : '业务记录'
+}
 export function tone(key: string) {
   if (
     [

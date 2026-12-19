@@ -31,7 +31,7 @@ test('T1/T4 病例单更正后重新核对计划依据，保留草稿前版', as
   await expect(editor.getByPlaceholder('请填写正式复查要求')).toBeVisible()
   await correct('第二版意见。')
   await expect(editor.locator('main')).toContainText('计划依据已更新', { timeout: 15000 })
-  await expect(editor.getByRole('button', { name: '确认计划', exact: true })).toBeDisabled()
+  await expect(editor.getByRole('button', { name: '仅确认计划', exact: true })).toBeDisabled()
   await editor.reload()
   await expect(editor.locator('main')).toContainText('第二版意见。')
   await date(editor.getByPlaceholder('请选择复查月份'), '2026-09')
