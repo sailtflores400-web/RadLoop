@@ -2,6 +2,8 @@
 
 import json
 import time
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
@@ -15,7 +17,7 @@ from inference.provider import Config, infer
 from inference.tests.replacement import gateway
 from inference.validation import request
 
-from .conftest import Client
+from .conftest import Client, get_record, person
 from .test_inference import (
     CONFIG,
     add_report,
@@ -277,14 +279,22 @@ def test_operator_telemetry_omits_patient_and_raw_data(ai, database):
 def test_job_date_range_and_active_rerun(ai):
     pid, t = record(ai)
     add_report(ai, pid, t)
-    dates = {"from": "2026-01-01", "to": "2027-03-31"}
-    (job,) = ai.get("/audit-jobs", body=dates)["items"]
-    assert not ai.get("/audit-jobs", body={"to": "2020-01-01"})["total"]
-    ai.post(
+    (job,) = ai.get("/audit-jobs")["items"]
+    created = datetime.fromisoformat(job["createdAt"]).astimezone(
+        ZoneInfo("Asia/Shanghai")
+    )
+    day = created.date()
+    dates = {"from": day.isoformat(), "to": day.isoformat()}
+    assert ai.get("/audit-jobs", body=dates)["items"] == [job]
+    for key, delta in [("to", -1), ("from", 1)]:
+        excluded = {key: (day + timedelta(days=delta)).isoformat()}
+        assert not ai.get("/audit-jobs", body=excluded)["total"]
+    error = ai.post(
         "/audit-jobs/" + job["id"] + "/rerun",
         version(job, reason="正在处理"),
         status=409,
     )
+    assert error["code"] == "STATE_CONFLICT" and "排队中" in error["message"]
     drain()
     assert calls(pid) == 1
 
@@ -307,6 +317,31 @@ def test_unrelated_identifiers_never_queued_or_disclosed(ai):
         assert all("documents" not in j.payload for j in blocked)
     assert not step(CONFIG, "blocked") and calls(pid) == 0
     assert ai.get("/documents")["total"] == 3
+
+
+def test_known_identifiers_use_the_same_normalization_as_signed_text(ai):
+    from .test_records import sign, target
+
+    data = person()
+    data.update(name="虚构Ａ女士", number="Ｆ－１２３４５６")
+    pid = get_record(ai, data)["id"]
+    t = target(ai, pid)
+    for token in [data["name"], "虚构A女士", data["number"], "F-123456"]:
+        text = f"{token}，建议复查。"
+        report = sign(ai, pid, t["id"], text)
+        assert ai.get("/reports/" + report["id"])["current"]["content"] == text
+    with Session(engine()) as db:
+        jobs = list(db.scalars(select(Job)))
+        assert len(jobs) == 4
+        assert all(
+            j.status == "FAILED" and j.last_error == "IDENTIFIER_IN_TEXT" for j in jobs
+        )
+        assert all(j.payload == {} for j in jobs)
+    assert not step(CONFIG, "blocked") and calls(pid) == 0
+
+    add_report(ai, pid, t)
+    drain()
+    assert calls(pid) == 1
 
 
 def test_correction_before_claim_skips_model(ai):

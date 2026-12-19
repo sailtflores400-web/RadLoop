@@ -8,7 +8,7 @@ from backend.models.identity import Patient
 
 from .core import ACTIVE, LIVE, get, one
 from .jobs import recheck
-from .plans import bookings, change_plan, current_plan
+from .plans import bookings, can_choose_booking, change_plan, current_plan
 from .query import in_period
 
 
@@ -36,12 +36,7 @@ def choose(ctx, b, key):
     plan = current_plan(ctx, r)
     t = one(ctx.db, Task, Task.round_id == r.id, Task.status.in_(LIVE))
     require(
-        not t
-        or (
-            not t.appointment_id
-            and not t.examination_id
-            and t.status != "PENDING_REVIEW"
-        ),
+        can_choose_booking(t),
         "本轮已有预约或检查，请先核对当前进度",
     )
     choices = bookings(ctx.db, r, plan)

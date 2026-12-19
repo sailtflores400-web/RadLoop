@@ -9,6 +9,7 @@ export type Field = {
   label: string
   type?: 'date' | 'text' | 'area' | 'password'
   options?: Option[]
+  multiple?: boolean
   initial?: string
   optional?: boolean
   placeholder?: string
@@ -22,6 +23,7 @@ export const commentField = (label = '处理意见', key = 'comment', initial = 
 })
 export const reasonField = (label = '原因') => commentField(label, 'reason')
 export type Values = Record<string, string>
+type Selections = Record<string, string[]>
 export function Command<T>({
   label,
   title,
@@ -35,7 +37,7 @@ export function Command<T>({
 }: {
   label: ReactNode
   title?: ReactNode
-  submit: (values: Values) => Promise<T>
+  submit: (values: Values, selections: Selections) => Promise<T>
   fields?: Field[]
   success?: string
   done?: (data: T) => void
@@ -46,7 +48,7 @@ export function Command<T>({
   // Keep the exact record version that the user opened, including during cross-tab refetches.
   const snapshot = useRef(submit)
   const action = useAction()
-  const [form] = Form.useForm<Values>()
+  const [form] = Form.useForm<Record<string, string | string[]>>()
   function close() {
     setVisible(false)
     action.clear()
@@ -55,7 +57,13 @@ export function Command<T>({
   async function send() {
     const values = await form.validate().catch(() => null)
     if (!values) return
-    if (await action.run(() => snapshot.current(values), success, done)) close()
+    const single: Values = {}
+    const selections: Selections = {}
+    for (const [key, value] of Object.entries(values)) {
+      if (Array.isArray(value)) selections[key] = value
+      else single[key] = value
+    }
+    if (await action.run(() => snapshot.current(single, selections), success, done)) close()
   }
   return (
     <>
@@ -99,7 +107,11 @@ export function Command<T>({
                         required: true,
                         message: '请填写' + f.label,
                         validator: (v: unknown, cb: (message?: string) => void) =>
-                          cb(typeof v === 'string' && v.trim() ? undefined : '请填写' + f.label),
+                          cb(
+                            (f.multiple ? Array.isArray(v) && v.length : typeof v === 'string' && v.trim())
+                              ? undefined
+                              : '请填写' + f.label,
+                          ),
                       },
                     ]),
                 ...(!f.options && (!f.type || f.type === 'text' || f.type === 'area')
@@ -109,6 +121,7 @@ export function Command<T>({
             >
               {f.options ? (
                 <Select
+                  mode={f.multiple ? 'multiple' : undefined}
                   showSearch
                   allowClear
                   options={f.options}

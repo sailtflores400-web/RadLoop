@@ -10,7 +10,7 @@ from backend.models.execution import Activity, Appointment, Task
 from backend.models.work import Finding
 
 from .core import get, one, rows
-from .evidence import review_facts, target_review
+from .evidence import recheck_assessments, review_facts, target_review
 from .jobs import recheck
 from .materials import clear_for_review, materials
 from .plans import (
@@ -74,6 +74,7 @@ def review(ctx, b, key):
             (span["versionId"] for span in verified.snapshot["quotes"]),
             verified=True,
         )
+        recheck_assessments(ctx, r, plan, active, verified.snapshot["quotes"])
         require(
             not one(
                 ctx.db,
@@ -104,13 +105,17 @@ def review(ctx, b, key):
         ctx.change(t, status="COMPLETED")
         interval(ctx, r.patient_id, "NURSE", None, "本轮完成", t.id)
         ctx.change(r, status="COMPLETED", result=b["comment"], completed_at=now())
-        issues = rows(
-            ctx.db,
-            Finding,
-            Finding.round_id == r.id,
-            Finding.status == "PENDING_REVIEW",
-            Finding.kind != "NEXT_ROUND",
-        )
+        issues = [
+            f
+            for f in rows(
+                ctx.db,
+                Finding,
+                Finding.round_id == r.id,
+                Finding.status == "PENDING_REVIEW",
+                Finding.kind != "NEXT_ROUND",
+            )
+            if not f.basis.get("nextReview")
+        ]
         decision(
             ctx,
             r,

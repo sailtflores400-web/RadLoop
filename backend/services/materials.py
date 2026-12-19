@@ -3,11 +3,11 @@
 from backend.errors import allow, current, require, valid
 from backend.models.clinical import Report, Round
 from backend.models.execution import Activity, Handover, Task
-from backend.models.work import Finding
+from backend.models.work import Finding, Job
 
 from .coordination import pending
 from .core import get, one, rows
-from .documents import has_supplement, in_round
+from .documents import has_supplement, in_round, refresh_pending_suggestions
 from .inference_input import latest
 from .jobs import recheck
 from .plans import current_plan, decision
@@ -107,6 +107,7 @@ def check(ctx, b, key):
         ctx.change(d, status="VERIFIED", check_note=b["comment"])
         ctx.change(t)
         ctx.change(get(ctx.db, Round, d.round_id))
+        refresh_pending_suggestions(ctx, d.round_id)
         ctx.to_round(get(ctx.db, Round, d.round_id), "材料已核对")
     recheck(ctx, d.patient_id)
     return d.ref()
@@ -124,6 +125,11 @@ def supplement(ctx, b, key):
             f.round_id == r.id
             and f.kind == "INSUFFICIENT"
             and f.status == "PENDING_REVIEW"
+            and f.job_id
+        )
+        valid(
+            b["reportVersionId"] == get(ctx.db, Job, f.job_id).version_ids[-1],
+            "请针对该事项所核查的报告版本要求补证",
         )
         ctx.change(f, status="CONFIRMED", note="已要求补证")
     return request(ctx, t, b["reportVersionId"], b["reason"])

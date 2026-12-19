@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { appointment } from '../../src/contracts/clinical'
+import { appointment, roundDetail } from '../../src/contracts/clinical'
 import { codepointSlice } from '../../src/utils/evidence'
 
 it('B1 无轮次仍为有效预约，不能据此推导计划或任务', () => {
@@ -15,6 +15,20 @@ it('按 Unicode 码点标记多行中文、重复句与非 BMP 字符', () => {
 
 import { reportVersion, reportInput } from '../../src/contracts/clinical'
 import { httpApi } from '../../src/contracts/phase2'
+
+it('轮次预约候选由主管显式请求，旧请求兼容，摘要不包含档案或内部原因', () => {
+  const input = httpApi.round.input
+  expect(input.parse({})).toEqual({})
+  expect(input.safeParse({ includeBookingChoices: '1' }).success).toBe(true)
+  expect(input.safeParse({ includeBookingChoices: '0' }).success).toBe(false)
+  const choices = roundDetail.shape.bookingChoices
+  const item = { id: 'B1', hospital: '虚构院区', date: '2026-09-11', slot: '08:30' }
+  expect(choices.parse(undefined)).toBeUndefined()
+  expect(choices.parse([item])).toEqual([item])
+  expect(choices.safeParse([{ ...item, patientId: 'P1' }]).success).toBe(false)
+  expect(choices.safeParse([{ ...item, reason: '内部记录' }]).success).toBe(false)
+})
+
 it('全文和引文保留首尾空白以及换行，用同一段逐字原件校验偏移', () => {
   const source = ' \n🫁结节稳定。\n  '
   for (const parser of [

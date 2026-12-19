@@ -143,3 +143,92 @@ def test_formal_change_only_supersedes_referenced_report(ai):
     assert (
         f["kind"] == "DATA_GAP" and "冲突" in f["summary"] and len(f["versionIds"]) == 3
     )
+
+
+def test_plan_confirmation_keeps_review_note_separate_from_public_instructions(ai):
+    pid, t = record(ai)
+    ledger(ai, t)
+    source = add_report(ai, pid, t)
+    drain()
+    (issue,) = findings(ai, pid)
+    submitted = plan(pid, t["id"], source)
+    submitted["requirements"] = "请携带既往片。"
+    reason = "院内核实记录，按主管复核调整。"
+    r = ai.post(
+        "/followup-plans",
+        version(issue, findingId=issue["id"], plan=submitted, comment=reason),
+    )
+    view = ai.get("/rounds/" + r["id"])
+    assert view["plan"]["requirements"] == submitted["requirements"]
+    assert not view["published"] and not view["task"]
+    with Session(engine()) as db:
+        choice = db.scalars(select(Decision).filter_by(round_id=r["id"])).one()
+        assert choice.comment == reason
+        assert choice.snapshot["corrected"]["requirements"] == submitted["requirements"]
+
+
+def test_concurrent_acceptance_and_retry_do_not_duplicate_publication(ai, database):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    from backend.models.clinical import Plan, Publication, Round
+    from backend.models.execution import Task
+    from backend.models.identity import Audit
+
+    pid, t = record(ai)
+    ledger(ai, t)
+    source = add_report(ai, pid, t)
+    drain()
+    (issue,) = findings(ai, pid)
+    route = "/audit-findings/" + issue["id"] + "/registration"
+    payload = version(
+        issue,
+        plan=plan(pid, t["id"], source),
+        comment="主管复核九月安排",
+        publish=True,
+        nurseId=None,
+    )
+    start = Barrier(2)
+    other = ai.login("doc", database)
+
+    def accept(pair):
+        client, key = pair
+        start.wait(timeout=10)
+        return client.api.post(
+            "/api/v1" + route,
+            json=payload,
+            headers={"Authorization": "Bearer " + client.token, "Idempotency-Key": key},
+        )
+
+    requests = [(ai, "acceptance-first"), (other, "acceptance-second")]
+    with ThreadPoolExecutor(2) as pool:
+        replies = list(pool.map(accept, requests))
+    assert sorted(r.status_code for r in replies) == [200, 409]
+    success = next(i for i, r in enumerate(replies) if r.status_code == 200)
+    conflict = replies[1 - success].json()
+    assert (
+        conflict["code"] == "STATE_CONFLICT" and "核查事项已变化" in conflict["message"]
+    )
+    winner, key = requests[success]
+    # The winning caller didn't receive its reply and retries with its original key.
+    replay = winner.post(route, payload, key=key)
+    assert replay == replies[success].json()["data"]
+    different = winner.post(
+        route, dict(payload, comment="另一意见"), key=key, status=409
+    )
+    assert different["code"] == "IDEMPOTENCY_CONFLICT"
+    drain()
+    assert not findings(ai, pid)
+    with Session(engine()) as db:
+        for model in (Round, Plan, Task, Publication):
+            assert len(db.scalars(select(model)).all()) == 1
+        assert sorted(db.scalars(select(Decision.decision))) == [
+            "CONFIRM_PLAN",
+            "REGISTER",
+        ]
+        audits = db.scalars(select(Audit).filter_by(action="confirmAndRegister")).all()
+        assert len([a for a in audits if a.category != "ERROR"]) == 1
+        assert {a.request_id for a in audits if a.category == "ERROR"} == {
+            conflict["requestId"],
+            different["requestId"],
+        }

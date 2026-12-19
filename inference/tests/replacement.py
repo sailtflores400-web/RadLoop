@@ -16,10 +16,16 @@ class Silent(WSGIRequestHandler):
 
 
 @contextmanager
-def gateway(reply):
+def gateway(reply, path="/v1/candidates", *, models=None):
     def application(environ, start_response):
+        if environ["REQUEST_METHOD"] == "GET" and environ["PATH_INFO"] == "/v1/models":
+            start_response(
+                "200 OK" if models else "404 Not Found",
+                [("Content-Type", "application/json")],
+            )
+            return [models or b"{}"]
         assert environ["REQUEST_METHOD"] == "POST"
-        assert environ["PATH_INFO"] == "/v1/candidates"
+        assert environ["PATH_INFO"] == path
         assert environ["CONTENT_TYPE"] == "application/json"
         request = environ["wsgi.input"].read(int(environ["CONTENT_LENGTH"]))
         status, body, delay = reply(request)
@@ -36,7 +42,7 @@ def gateway(reply):
         )
         worker.start()
         try:
-            yield f"http://127.0.0.1:{server.server_port}/v1/candidates"
+            yield f"http://127.0.0.1:{server.server_port}{path}"
         finally:
             server.shutdown()
             worker.join()

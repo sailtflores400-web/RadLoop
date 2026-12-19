@@ -55,6 +55,8 @@ erDiagram
 
 ## 事务和并发检查路径
 
+- 取当前版时区分业务版号和单行乐观锁。病例单及报告在各自父对象内按不可变的 `version` 取最新版，`created_at` 只记录时间。计划用 `previous_id` 连接前版，已被替代的行不能再成为当前计划，行上的 `version` 仅表示该行修改次数。单条和批量查询共用 [core](../backend/services/core.py) 的排序。患者、护士读取病例及附件时还须有与当前版一致的有效发布。历史错版发布不自动改写，由主管核实后更正或撤回。见 [scope](../backend/services/scope.py)、[病例单服务](../backend/services/cases.py) 和[模拟时钟回拨测试](../backend/tests/test_version_order.py)。
+
 - [分派](../backend/services/dispatch.py)对授权变化和资源命令使用 PostgreSQL 事务级 advisory lock，按需锁定档案及命令范围。读写按当前主体和角色授权，不能用提交人自报的部门或责任替代。旧记录和原文校验分别见 [plans](../backend/services/plans.py)、[reviews](../backend/services/reviews.py)。抢签、重复登记、重复完成要核对事务回滚和数据库唯一约束。
 - [责任变更](../backend/services/responsibility.py)在同一事务关闭旧责任、安排接管和撤销失效凭据。执行任务按轮次加目的去重，推理按语义、输入版本及配置去重，待办按档案、对象和问题签名去重，不能用一个通用 ID 覆盖这三层。
 - [Worker](../backend/worker.py)领取使用 `FOR UPDATE SKIP LOCKED` 与租约令牌。推理外调不持有数据库事务，结果落库前重验租约、版本和映射。`candidate_set` 和转入核对在同一事务，核对失败不重复提取。看 `job_attempt.stage`、等待时间、耗时及错误。索引 `claim_ready` 对应状态、可领取时间和租约。业务变化复用候选，改原文或对照则保留旧快照并重新提取。
@@ -83,5 +85,6 @@ erDiagram
 ## 迁移与接管限制
 
 - [alembic.ini](../alembic.ini)、[迁移环境](../backend/migrations/env.py) 使用 psycopg 的 PostgreSQL 连接。隔离演练由 scripts/isolate.py 创建随机端口与临时内存数据目录，不使用日常库连接。scripts/demo.py 调用 Alembic upgrade head。backend/db.py 校验脚本唯一 head 与库当前版本完全一致。变更模型须添加迁移，并通过 command.check 和读写回归。不要对未知数据库执行迁移或降级。
-- 0001 提供身份、档案、版本和执行，0002 增加核查及租约，0003 对来源不明的早期未签收任务保守要求协调重派，0004 保存明确公开的办理结果，0005 给消息增加授权关联，不能证明归属的旧详情提醒不展示。0006 调整未失效建议唯一键，0007 限定每轮一条外部回执。0008 记录所据病例单的确切版次，已有关联的未知版本保持空。历史重复建议使旧唯一键无法恢复时，数据库将拒绝降级。删除新增列会丢失事实，正式升级前应在备份副本校验并演练恢复。
+- 0001 提供身份、档案、版本和执行，0002 增加核查及租约，0003 对来源不明的早期未签收任务保守要求协调重派，0004 保存明确公开的办理结果，0005 给消息增加授权关联，不能证明归属的旧详情提醒不展示。0006 调整未失效建议唯一键，0007 限定每轮一条外部回执。0008 记录所据病例单的确切版次，已有关联的未知版本保持空。0009 为 job_attempt 加入 transport，为 worker_heartbeat 加入 model_status。前者只记是否已发送、响应状态码及是否有可核实的生成返回，后者反映最近清单探测。旧行留空表示未知，均不包含原文。历史重复建议使旧唯一键无法恢复时，数据库将拒绝降级。删除新增列会丢失事实，正式升级前应在备份副本校验并演练恢复。
 - 第一阶段只有 IndexedDB，无旧 PostgreSQL 生产库，也不自动导入模拟账号、附件和医疗事实。空库到 head 由演练脚本覆盖。测试另从 0001 带科室增量升级，并用已办理业务的临时 0002 快照验证升级前拒绝启动、升级后决定、责任、发布与患者回执保留。此范围不证明院内存量数据兼容。
+- [迁移回归](../backend/tests/test_migrations.py) 还验证 0008 带业务历史到 0009 的升级和恢复，以及旧尝试的观测字段保持未知。单独复测可运行 `python -B -m pytest -q backend/tests/test_migrations.py`，仅在测试创建的临时库中演练降级。

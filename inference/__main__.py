@@ -4,23 +4,22 @@ import sys
 import time
 from pathlib import Path
 
-from .contract import CONTRACT_VERSION, Validated, request_type, response_type
+from .contract import FORMATS
 from .provider import Config, infer
 from .validation import Failure, request
 
 
 def schemas():
-    for name, t in [
-        ("input", request_type),
-        ("output", response_type),
-        ("validated", Validated),
-    ]:
-        schema = t.json_schema() if hasattr(t, "json_schema") else t.model_json_schema()
-        schema["$schema"] = "https://json-schema.org/draft/2020-12/schema"
-        yield (
-            f"{name}-{CONTRACT_VERSION}.json",
-            json.dumps(schema, ensure_ascii=False, indent=2) + "\n",
-        )
+    for version, types in FORMATS.items():
+        for name, t in zip(("input", "output", "validated"), types, strict=True):
+            schema = (
+                t.json_schema() if hasattr(t, "json_schema") else t.model_json_schema()
+            )
+            schema["$schema"] = "https://json-schema.org/draft/2020-12/schema"
+            yield (
+                f"{name}-{version}.json",
+                json.dumps(schema, ensure_ascii=False, indent=2) + "\n",
+            )
 
 
 def run(data, config):

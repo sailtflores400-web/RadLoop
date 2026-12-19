@@ -137,9 +137,11 @@ def test_manual_closed_loop(doctor, bound, nurse):
     negative = "右肺上叶结节本次未评价。"
     doc = submit(p, url, negative)
     vid = deliver(nurse, url, task, doc)
-    doctor.post(
+    rejected = doctor.post(
         url + "/completion-reviews", completion(doctor.get(url), vid), status=409
     )
+    assert rejected["code"] == "REVIEW_REQUIRED"
+    assert doctor.get(url)["task"]["status"] == "PENDING_REVIEW"
     verify(doctor, url, vid, negative, status=409)
     doctor.post(
         url + "/supplement-requests",
@@ -147,7 +149,25 @@ def test_manual_closed_loop(doctor, bound, nurse):
     )
     assert p.get(url)["task"]["needsSupplement"]
     positive = "右肺上叶结节与原片对照稳定。"
-    doc2 = submit(p, url, positive, vid, "2026-09-13")
+    task_before = p.get(url)["task"]
+    for hospital, day in [("虚构院外", "2026-09-13"), ("虚构乙院", "2026-09-12")]:
+        p.post(
+            "/reports",
+            version(
+                task_before,
+                taskId=task_before["id"],
+                hospital=hospital,
+                examDate=day,
+                signedAt=None,
+                fileIds=[file(p)],
+                content=positive,
+                supplementsVersionId=vid,
+            ),
+            status=422,
+        )
+        assert p.get(url)["task"] == task_before
+    doc2 = submit(p, url, positive, vid, signed_at="2026-09-13T11:30:00+08:00")
+    assert nurse.get(doc2)["examDate"] == "2026-09-12"
     sid = deliver(nurse, url, task, doc2)
     verify(doctor, url, sid, positive)
     r = doctor.get(url)

@@ -19,11 +19,20 @@ from .test_records import sign, target
     [
         "右肺上叶结节，建议下次复查。",
         "右肺上叶结节拟于明年复查。",
+        "右肺上叶结节请于2027年3月复查胸部 CT。",
+        "右肺上叶结节未与前片比较。",
+        "右肺上叶结节尚未完成对照。",
         "右肺上叶结节需补证。",
         "右肺上叶结节仅记录，左肺下叶结节稳定。",
         "右肺上叶结节不在本次评价范围。",
         "右肺上叶结节未进行评估。",
         "右肺上叶结节待补证。",
+        "右肺上叶结节原比较结论撤回，现存记录无法确定是否完成对照。",
+        "右肺上叶结节是否已完成对照尚不明确。",
+        "撤销右肺上叶结节稳定的结论。",
+        "右肺上叶结节本次没有评价。",
+        "右肺上叶结节本次不具备对照条件。",
+        "右肺上叶结节上次已见，本次资料不足。",
     ],
 )
 def test_mention_or_other_target_is_insufficient(doctor, nurse, bound, line):
@@ -113,6 +122,129 @@ def test_cross_target_replacement_cannot_prove_completion(doctor, nurse, bound):
         version(doctor.get(url), reportVersionId=vid, reason="缺右侧评价"),
     )
     different = "更正左肺下叶结节已评价一句，右肺上叶结节稳定。"
-    sid = deliver(nurse, url, task, submit(p, url, different, vid, "2026-09-13"))
+    sid = deliver(
+        nurse,
+        url,
+        task,
+        submit(p, url, different, vid, signed_at="2026-09-13T11:30:00+08:00"),
+    )
     verify(doctor, url, sid, different, status=409)
     assert not p.get(url)["result"]
+
+
+@pytest.mark.parametrize(
+    "mode",
+    [
+        "unchanged",
+        "unrelated",
+        "target_first",
+        "cancel_advice",
+        "other_denial",
+        "revoked",
+        "other_version",
+        "wrong_quote",
+    ],
+)
+def test_preserve_explicit_parent_assessment_only_with_a_verified_link(
+    doctor, nurse, bound, mode
+):
+    pid, p = bound
+    url, task = setup(doctor, pid, nurse)
+    reviewed = "右肺上叶结节对照原片未增大。"
+    parent = deliver(nurse, url, task, submit(p, url, reviewed))
+    doctor.post(
+        url + "/supplement-requests",
+        version(doctor.get(url), reportVersionId=parent, reason="核实补充意见"),
+    )
+    supplement = {
+        "cancel_advice": "撤销右肺上叶结节于2027年3月复查胸部 CT 的建议。",
+        "other_denial": "更正左肺下叶结节较前稳定一句，左肺下叶结节本次未评价。",
+        "target_first": "右肺上叶结节，建议2027年3月复查胸部 CT。",
+        "unrelated": "左侧胸膜增厚原句有误，更正为左侧胸膜未见增厚。",
+        "revoked": "右肺上叶结节对照结论撤回，本次未评价。",
+    }.get(mode, "建议2027年3月复查胸部 CT，对照右肺上叶结节。")
+    vid = deliver(
+        nurse,
+        url,
+        task,
+        submit(p, url, supplement, parent, signed_at="2026-09-13T11:30:00+08:00"),
+    )
+    r = doctor.get(url)
+    assert r["status"] == "OPEN"
+
+    def span(vid, quote):
+        return {"versionId": vid, "quote": quote, "start": 0, "end": len(quote)}
+
+    old = span(
+        vid if mode == "other_version" else parent,
+        reviewed if mode != "wrong_quote" else reviewed[1:],
+    )
+    body = version(
+        r,
+        comment="已逐句核对补充范围，原评价未变",
+        targetId=r["targetId"],
+        evidenceIds=[vid],
+        attribution=[dict(**span(vid, supplement), preserved=old)],
+        anchorVersionId=r["plan"]["sourceVersionId"],
+        anchorQuote="虚构原文，建议对照复查。",
+    )
+    success = mode in (
+        "unchanged",
+        "unrelated",
+        "target_first",
+        "cancel_advice",
+        "other_denial",
+    )
+    doctor.post(
+        url + "/target-reviews",
+        body,
+        status=200 if success else 409 if mode == "revoked" else 422,
+    )
+    doctor.post(
+        url + "/completion-reviews",
+        completion(doctor.get(url), vid),
+        status=200 if success else 409,
+    )
+    if success:
+        with Session(engine()) as db:
+            d = db.scalar(
+                select(Decision).where(Decision.decision == "CONFIRM_COMPLETE")
+            )
+            quotes = d.snapshot["quotes"]
+            assert {parent, vid} <= {q["versionId"] for q in quotes}
+            assert any(
+                q["quote"] == reviewed and q["versionId"] == parent for q in quotes
+            )
+        assert p.get(url)["result"]
+    else:
+        assert not p.get(url)["result"]
+
+
+@pytest.mark.parametrize(
+    "statement,matching",
+    [
+        ("右肺上叶结节与四月影像对照，体积稳定。", False),
+        ("右肺上叶结节与2026年1月11日原片比较无变化。", False),
+        ("右肺上叶结节较2026-04-12影像大小稳定。", False),
+        ("右肺上叶结节较2026-01-10影像大小稳定。", True),
+        ("右肺上叶结节与一月影像对照稳定。", True),
+        ("右肺上叶结节与二〇二六年一月十日原片比较无变化。", True),
+        ("左肺下叶结节与4月前片对照稳定，右肺上叶结节与1月原片比较无变化。", True),
+        ("右肺上叶结节与1月原片比较无变化，建议复查时与4月影像继续对照。", True),
+    ],
+)
+def test_explicit_comparison_precision_and_subject(
+    doctor, nurse, bound, statement, matching
+):
+    pid, patient = bound
+    url, task = setup(doctor, pid, nurse)
+    vid = deliver(nurse, url, task, submit(patient, url, statement))
+    answer = verify(doctor, url, vid, statement, status=200 if matching else 409)
+    if not matching:
+        assert "对照时间不同" in answer["message"]
+    doctor.post(
+        url + "/completion-reviews",
+        completion(doctor.get(url), vid),
+        status=200 if matching else 409,
+    )
+    assert bool(patient.get(url)["result"]) is matching

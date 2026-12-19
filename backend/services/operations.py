@@ -1,16 +1,17 @@
 from collections import Counter, defaultdict
-from datetime import timedelta
+from datetime import date, timedelta
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import func, select
+from sqlalchemy import Date, func, select
+from sqlalchemy.orm import defer
 
 from backend.contracts import routes
 from backend.errors import allow, current
 from backend.models.base import now
-from backend.models.clinical import Plan, Round
+from backend.models.clinical import Decision, Plan, Round
 from backend.models.execution import Task
 from backend.models.identity import Account, Audit, Department, Notice, Patient
-from backend.models.work import Attempt, Heartbeat, Job
+from backend.models.work import Attempt, Finding, Heartbeat, Job
 
 from .core import rows
 from .query import match, overdue, page
@@ -67,38 +68,66 @@ def stats(db):
     return data
 
 
+def log_view(a: Audit, changes: int):
+    op = routes().get(a.action)
+    alias = a.role + "-" + a.actor_id[:6]
+    return dict(
+        **a.view("role category request_id"),
+        actorId=alias,
+        actor=alias,
+        action=op[2]["summary"] if op else a.action,
+        resource=(a.resource[:6] + "…") if a.resource else "",
+        details="操作被拒绝" if a.category == "ERROR" else f"事务变更 {changes} 项",
+    )
+
+
 def logs(ctx, q, key):
-    admin = ctx.role == "ADMIN"
-    clauses = [] if admin else [Audit.actor_id == ctx.actor, Audit.role == ctx.role]
-    entries = rows(ctx.db, Audit, *clauses)
-    data = []
-    for a in entries:
-        op = routes().get(a.action)
-        action = op[2]["summary"] if op else a.action
-        alias = a.role + "-" + a.actor_id[:6]
-        if not match(
-            q, action, alias, a.request_id, when=a.created_at, kind=a.category
-        ):
-            continue
-        # No request bodies, raw reasons, patient numbers, full resource IDs or original text.
-        category = a.category
-        detail = (
-            "操作被拒绝"
-            if category == "ERROR"
-            else "事务变更 " + str(len(a.changes)) + " 项"
+    clauses = (
+        []
+        if ctx.role == "ADMIN"
+        else [Audit.actor_id == ctx.actor, Audit.role == ctx.role]
+    )
+    if q.get("kind"):
+        clauses.append(Audit.category == q["kind"])
+    day = func.timezone("Asia/Shanghai", Audit.created_at).cast(Date)
+    if q.get("from"):
+        clauses.append(day >= date.fromisoformat(q["from"]))
+    if q.get("to"):
+        clauses.append(day <= date.fromisoformat(q["to"]))
+    # Keep reasons and change snapshots in PostgreSQL, including for admins.
+    stmt = (
+        select(Audit, func.jsonb_array_length(Audit.changes))
+        .options(
+            defer(Audit.reason, raiseload=True), defer(Audit.changes, raiseload=True)
         )
-        resource = (a.resource[:6] + "…") if a.resource else ""
-        data.append(
-            dict(
-                **a.view("role category request_id"),
-                actorId=alias,
-                actor=alias,
-                action=action,
-                resource=resource,
-                details=detail,
-            )
+        .where(*clauses)
+        .order_by(Audit.created_at.desc(), Audit.id)
+    )
+    if q.get("keyword"):
+        # Search the translated action and masked actor, never the underlying IDs.
+        visible = (log_view(a, n) for a, n in ctx.db.execute(stmt))
+        return page(
+            q,
+            [
+                i
+                for i in visible
+                if match(q, i["action"], i["actor"], i["requestId"], kind=i["category"])
+            ],
         )
-    return page(q, data)
+    number, size = q.get("page", 1), q.get("pageSize", 20)
+    offset = (number - 1) * size
+    result = ctx.db.execute(
+        stmt.add_columns(func.count().over()).limit(size).offset(offset)
+    ).all()
+    total = result[0][2] if result else 0
+    if not result and offset:
+        total = ctx.db.scalar(select(func.count()).select_from(Audit).where(*clauses))
+    return {
+        "page": number,
+        "pageSize": size,
+        "total": total,
+        "items": [log_view(a, n) for a, n, _ in result],
+    }
 
 
 def visible_notices(ctx, *terms):
@@ -173,11 +202,11 @@ def recent_inference(db, config_key):
     zone = ZoneInfo("Asia/Shanghai")
     end = now()
     start = end.replace(second=0, microsecond=0) - timedelta(minutes=14)
-    where = (
-        Attempt.stage == "INFER",
+    window = (
         Attempt.finished_at.between(start, end),
         Job.config_key == config_key,
     )
+    where = (Attempt.stage == "INFER", *window)
     minute = func.date_trunc("minute", Attempt.finished_at)
     counts = dict(
         db.execute(
@@ -187,9 +216,7 @@ def recent_inference(db, config_key):
             .group_by(minute)
         ).all()
     )
-    if not counts:
-        return [], [], []
-    bins = [start + timedelta(minutes=i) for i in range(15)]
+    bins = [start + timedelta(minutes=i) for i in range(15)] if counts else []
     throughput = series(
         {at.astimezone(zone).strftime("%H:%M"): counts.get(at, 0) for at in bins}
     )
@@ -204,14 +231,79 @@ def recent_inference(db, config_key):
         {"label": at.astimezone(zone).strftime("%H:%M:%S"), "value": ms}
         for at, ms in reversed(db.execute(recent).all())
     ]
-    incidents = db.scalars(
-        select(Attempt.error)
+    incidents = db.execute(
+        select(Attempt.stage, Attempt.error)
         .join(Job)
-        .where(*where, Attempt.error.is_not(None))
+        .where(*window, Attempt.error.is_not(None))
         .order_by(Attempt.finished_at.desc(), Attempt.id)
         .limit(8)
     ).all()
-    return throughput, latency, incidents
+    return (
+        throughput,
+        latency,
+        [
+            ("业务核对" if stage == "RECONCILE" else "候选提取") + " · " + error
+            for stage, error in incidents
+        ],
+    )
+
+
+def inference_activity(db, config_key):
+    """Count attempts separately from the jobs, issues and decisions they support."""
+    configured = Job.config_key == config_key
+    infer = Attempt.stage == "INFER"
+    reconcile = Attempt.stage == "RECONCILE"
+    trace = Attempt.transport
+    counts = (
+        db.execute(
+            select(
+                func.count().filter(infer).label("attempts"),
+                func.count(func.distinct(Attempt.job_id))
+                .filter(infer)
+                .label("attempted"),
+                func.count().filter(infer, trace["sent"].as_boolean()).label("sent"),
+                func.count()
+                .filter(infer, trace["status"].as_integer().is_not(None))
+                .label("responses"),
+                func.count()
+                .filter(infer, trace["model_reply"].as_boolean())
+                .label("modelReplies"),
+                func.count()
+                .filter(
+                    infer,
+                    Job.metadata_snapshot["provider"].as_string() == "http",
+                    trace.is_(None),
+                )
+                .label("unknown"),
+                func.count()
+                .filter(
+                    infer, Attempt.finished_at.is_not(None), Attempt.error.is_(None)
+                )
+                .label("succeeded"),
+                func.count().filter(infer, Attempt.error.is_not(None)).label("failed"),
+                func.count().filter(reconcile).label("reconciliations"),
+                func.count()
+                .filter(reconcile, Attempt.error.is_not(None))
+                .label("reconcileFailed"),
+            )
+            .select_from(Attempt)
+            .join(Job)
+            .where(configured)
+        )
+        .mappings()
+        .one()
+    )
+    totals = dict(counts)
+    totals["retries"] = totals["attempts"] - totals.pop("attempted")
+    totals["jobs"] = db.scalar(select(func.count()).select_from(Job).where(configured))
+    issues = select(Finding.id).join(Job).where(configured)
+    totals["issues"] = db.scalar(select(func.count()).select_from(issues.subquery()))
+    totals["decisions"] = db.scalar(
+        select(func.count())
+        .select_from(Decision)
+        .where(Decision.snapshot["finding"].as_string().in_(issues))
+    )
+    return totals
 
 
 def monitor(ctx, q, key):
@@ -235,6 +327,7 @@ def monitor(ctx, q, key):
         .limit(1)
     )
     alive = heartbeat and heartbeat.updated_at > now() - timedelta(seconds=30)
+    model_status = heartbeat.model_status if alive and ctx.ai else None
     last = db.scalar(
         select(Attempt)
         .join(Job)
@@ -246,21 +339,44 @@ def monitor(ctx, q, key):
         .order_by(Attempt.finished_at.desc())
         .limit(1)
     )
+    inference_mode = {
+        "sglang": "SGLang",
+        "fixture": "测试提供方",
+        "contract": "HTTP 契约提供方",
+    }.get(ctx.config.protocol if ctx.config.provider == "http" else ctx.config.provider)
     service = "DEGRADED"
     if ctx.config.provider == "off":
         state = "未配置 · 可继续人工随访"
     elif not ctx.ai:
-        state = "已由管理员关闭"
+        state = f"{inference_mode} · 已由管理员关闭"
     elif not alive:
-        state = "不可用 · 无匹配配置的在线 Worker"
+        state = f"{inference_mode} · 无匹配配置的在线 Worker"
         service = "OFFLINE"
+    elif model_status in ("UNAVAILABLE", "MODEL_MISMATCH"):
+        state = "SGLang · " + (
+            "模型清单不可达" if model_status == "UNAVAILABLE" else "未提供配置的模型"
+        )
+        service = "OFFLINE"
+    elif ctx.config.protocol == "sglang" and model_status != "READY":
+        state = "SGLang 协议 · 服务标识未核实"
     elif not last or last.finished_at < now() - timedelta(minutes=5):
-        state = "已配置 · 暂无近期成功探测"
+        state = f"{inference_mode} · 暂无近期推理记录"
+        if model_status == "READY":
+            state = "SGLang · 模型清单已核实，暂无近期推理记录"
+    elif model_status == "READY" and last.error == "TIMEOUT":
+        state = "SGLang · 模型清单可达，最近生成请求超时"
+    elif last.error == "STALE_INPUT" and (last.transport or {}).get("model_reply"):
+        state = f"{inference_mode} · 已收到模型返回，业务依据已变化，旧结果未采用"
     elif last.error:
-        state = "不可用 · " + last.error
-        service = "OFFLINE"
+        state = f"{inference_mode} · 最近推理失败（{last.error}）"
+        if last.error in ("TIMEOUT", "UNAVAILABLE"):
+            service = "OFFLINE"
+    elif ctx.config.protocol == "sglang" and not (last.transport or {}).get(
+        "model_reply"
+    ):
+        state = "SGLang 协议 · 缺少可核实的模型返回记录"
     else:
-        state = "健康 · 最近推理成功（测试提供方）"
+        state = f"{inference_mode} · 健康 · 最近推理成功"
         service = "ONLINE"
     services = [
         {"name": "API", "description": "当前请求已通过服务端认证", "status": "ONLINE"},
@@ -279,6 +395,8 @@ def monitor(ctx, q, key):
     throughput, latency, incidents = recent_inference(db, ctx.config.fingerprint())
     configuration = {
         "provider": ctx.config.provider,
+        "protocol": ctx.config.protocol if ctx.config.provider == "http" else None,
+        "modelStatus": model_status,
         "enabled": ctx.ai,
         "workerOnline": bool(alive),
         "timeout": ctx.config.timeout,
@@ -290,6 +408,7 @@ def monitor(ctx, q, key):
     }
     return {
         "configuration": configuration,
+        "activity": inference_activity(db, ctx.config.fingerprint()),
         "services": services,
         "resources": [],
         "throughput": throughput,

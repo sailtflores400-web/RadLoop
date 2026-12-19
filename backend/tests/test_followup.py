@@ -48,7 +48,9 @@ def scenario(doc, api, nurse, bridge=True, duplicate=False):
         url + "/supplement-requests",
         version(doc.get(url), reportVersionId=vid, reason="补右侧评价"),
     )
-    doc2 = submit(patient, url, texts[1]["text"], vid, day="2026-09-13")
+    doc2 = submit(
+        patient, url, texts[1]["text"], vid, signed_at="2026-09-13T11:30:00+08:00"
+    )
     sid = deliver(nurse, url, turl, doc2)
     drain()
     return pid, patient, url, doc2, sid, link
@@ -78,7 +80,12 @@ def test_next_independent(ai, api, dismiss, database):
             ),
         )
         assert ai.get(url)["status"] == "OPEN"
-    verify(ai, url, sid, quote, status=409, anchor=original)
+    declined = verify(ai, url, sid, quote, status=409, anchor=original)
+    assert "对照时间不同" in declined["message"]
+    before = ai.get(url)
+    blocked = ai.post(url + "/completion-reviews", completion(before, sid), status=409)
+    assert blocked["code"] == "REVIEW_REQUIRED"
+    assert ai.get(url)["task"] == before["task"] and not p.get(url)["result"]
     verify(ai, url, sid, quote, bridge=(bridge, bridge_text), anchor=original)
     ai.post(url + "/completion-reviews", completion(ai.get(url), sid))
     assert p.get(url)["result"]

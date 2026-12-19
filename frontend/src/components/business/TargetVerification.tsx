@@ -1,6 +1,6 @@
 import { Command, reasonField } from '@/components/forms/Command'
 import { useState } from 'react'
-import { Alert, Button, Input, Modal, Select } from '@arco-design/web-react'
+import { Alert, Button, Checkbox, Input, Modal, Select } from '@arco-design/web-react'
 import type { RoundDetail, ReportView } from '@/contracts/clinical'
 import { useAction, useData } from '@/hooks/data'
 import { documentService, reviewService, arrangementService } from '@/services'
@@ -32,6 +32,7 @@ export function TargetVerification({
 }) {
   const [snapshot, setSnapshot] = useState<RoundDetail>()
   const [refs, setRefs] = useState<Record<string, string>>({})
+  const [preserved, setPreserved] = useState<Record<string, boolean>>({})
   const [comparison, setComparison] = useState('')
   const [comment, setComment] = useState('')
   const action = useAction()
@@ -51,6 +52,17 @@ export function TargetVerification({
     const quote = sentences(d.current.content).find((item) => item.value === refs[versionId])?.label ?? ''
     return { versionId, quote, start, end: start + Array.from(quote).length }
   }
+  function parentOf(d: ReportView) {
+    return d.kind === 'SUPPLEMENT'
+      ? snapshot?.reports.find(
+          (parent) => parent.current.id === d.supplementsVersionId && parent.status === 'VERIFIED',
+        )
+      : undefined
+  }
+  function attribution(d: ReportView) {
+    const parent = preserved[d.current.id] && parentOf(d)
+    return { ...citation(d), preserved: parent ? citation(parent) : undefined }
+  }
   const quoteField = (d: ReportView, title: string) => (
     <div key={d.current.id} className="stack">
       <b>
@@ -67,7 +79,7 @@ export function TargetVerification({
   )
   const valid =
     comment.trim() &&
-    docs.every((d) => citation(d).quote) &&
+    docs.every((d) => citation(d).quote && (!preserved[d.current.id] || attribution(d).preserved?.quote)) &&
     (!snapshot?.plan.sourceVersionId || (source && citation(source).quote)) &&
     (!comparison || (bridge && citation(bridge).quote))
   return (
@@ -77,6 +89,7 @@ export function TargetVerification({
         onClick={() => {
           setSnapshot(r)
           setRefs({})
+          setPreserved({})
           setComment('')
           setComparison('')
         }}
@@ -97,7 +110,7 @@ export function TargetVerification({
                 targetId: r.targetId,
                 comment,
                 evidenceIds: docs.map((d) => d.current.id),
-                attribution: docs.map(citation),
+                attribution: docs.map(attribution),
                 anchorVersionId: source?.current.id,
                 anchorQuote: source && citation(source).quote,
                 comparisonVersionId: bridge?.current.id,
@@ -139,7 +152,29 @@ export function TargetVerification({
                 />
               )}
               {bridge && quoteField(bridge, '补充对照关联')}
-              {docs.map((d) => quoteField(d, '本轮评价'))}
+              {docs.map((d) => {
+                const parent = parentOf(d)
+                const keep = !!preserved[d.current.id]
+                return (
+                  <div className="stack" key={d.current.id}>
+                    {quoteField(d, keep ? '补充范围' : '本轮评价')}
+                    {parent && (
+                      <Checkbox
+                        checked={keep}
+                        onChange={(value) => setPreserved({ ...preserved, [d.current.id]: value })}
+                      >
+                        已核实补充件未改变原目标评价，引用父版原句
+                      </Checkbox>
+                    )}
+                    {parent && keep && (
+                      <>
+                        <Alert content="请同时核对补充范围和父版评价，在下方说明保留依据。评价被撤销或不明确时请补证。" />
+                        {quoteField(parent, '保留的父版评价')}
+                      </>
+                    )}
+                  </div>
+                )
+              })}
               <Input.TextArea placeholder="填写同一目标关联依据" value={comment} onChange={setComment} />
             </>
           )}

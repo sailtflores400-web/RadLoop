@@ -45,6 +45,18 @@ def grouped(items, field):
     return result
 
 
+def current_case_publication():
+    """A published case must explicitly release its current revision."""
+    newest = (
+        select(CaseVersion.id)
+        .where(CaseVersion.case_id == Publication.case_id)
+        .order_by(CaseVersion.version.desc())
+        .limit(1)
+        .scalar_subquery()
+    )
+    return (Publication.status == "PUBLISHED") & (Publication.case_version_id == newest)
+
+
 def patient_filter(ctx):
     if ctx.role == "DOCTOR":
         return (Patient.doctor_id == ctx.actor) & (Patient.department_id == ctx.dept)
@@ -255,14 +267,20 @@ class Scope:
     def cases(self):
         if "caseSheet.read" not in self.grants:
             return {}
+        visible = Case.status != "VOIDED"
+        if self.role != "DOCTOR":
+            # The older draft can have a publication even when the newest has none.
+            visible = (Case.status == "PUBLISHED") & select(Publication.id).where(
+                Publication.case_id == Case.id,
+                Publication.patient_id == Case.patient_id,
+                current_case_publication(),
+            ).exists()
         return by_id(
             rows(
                 self.db,
                 Case,
                 Case.patient_id.in_(self.ids),
-                Case.status == "PUBLISHED"
-                if self.role != "DOCTOR"
-                else Case.status != "VOIDED",
+                visible,
                 Case.id.in_({r.case_id for r in self.rounds.values()})
                 if self.role == "NURSE"
                 else True,
@@ -293,8 +311,11 @@ class Scope:
 
     @cached_property
     def versions(self):
+        return self.versions_for(self.documents)
+
+    def versions_for(self, documents):
         return grouped(
-            rows(self.db, ReportVersion, ReportVersion.report_id.in_(self.documents)),
+            rows(self.db, ReportVersion, ReportVersion.report_id.in_(documents)),
             "report_id",
         )
 

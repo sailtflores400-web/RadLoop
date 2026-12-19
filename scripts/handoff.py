@@ -26,9 +26,29 @@ def manifest():
         Path("frontend/.env.example"),
     }
     new_sources = {
+        ".github/workflows/radloop.yml",
         "alembic.ini",
         "backend/requirements.txt",
         "backend/migrations/script.py.mako",
+        "docs/engineering-audit.md",
+        "docs/team/03-preflight.md",
+        "docs/phase3.md",
+        "docs/phase3-final-acceptance.md",
+        "docs/phase3-final-results.json",
+        "docs/phase3-final/defects.md",
+        "docs/phase3-final/model.md",
+        "docs/phase3-final/demo.md",
+        "docs/phase3-final/cases.md",
+        "docs/phase3-final/evidence.json",
+        "docs/phase3-final/changes.md",
+        "docs/phase3-evaluation/index.html",
+        "docs/phase3-evaluation/cases.csv",
+        "docs/phase3-evaluation/performance.csv",
+        "docs/phase3-evaluation/worker.csv",
+        "docs/phase3-evaluation/inputs.json",
+        "docs/phase3-evaluation/expected.json",
+        "docs/phase3-evaluation/criteria.json",
+        "docs/phase3-evaluation/responses.jsonl",
         "inference/check.sh",
         "inference/README.md",
         "inference/requirements.txt",
@@ -39,6 +59,7 @@ def manifest():
         "inference/examples/invalid/mixed.jsonl",
         "inference/examples/invalid/bad-quote.json",
         "frontend/playwright.real.config.ts",
+        "scripts/check.sh",
     }
 
     def deliverable(path):
@@ -62,12 +83,34 @@ def manifest():
         return False
 
     for path in sorted(tracked | extra):
-        if path not in tracked and not deliverable(path):
-            continue
         if any(
             part.lower() in {"secrets", "private", "local", "__pycache__"}
             for part in path.parts
         ):
+            continue
+        if path not in tracked and not deliverable(path):
+            # Never expand an allow-list silently. New fixtures and CI files
+            # need an explicit review before they can travel with the source.
+            if path.as_posix().startswith(
+                (
+                    ".github/workflows/",
+                    "docs/",
+                    "scripts/",
+                    "backend/tests/",
+                    "inference/tests/",
+                    "frontend/tests/",
+                )
+            ) and path.suffix in {
+                ".md",
+                ".sh",
+                ".csv",
+                ".json",
+                ".jsonl",
+                ".yaml",
+                ".yml",
+                ".toml",
+            }:
+                print("unlisted source excluded ·", path, file=sys.stderr)
             continue
         if path.name.startswith(".env"):
             if path not in public_envs:
@@ -136,7 +179,11 @@ assert not ({"sqlalchemy","fastapi","backend"} & set(sys.modules))
 assert not any(k.startswith(("PG","RADLOOP_","DATABASE")) for k in os.environ)
 print("standalone · loaded from copy · no database configuration")""",
     )
-    run("inference/check.sh")
+    # ZIP extractors can drop the executable bit even on POSIX.
+    run("sh", "inference/check.sh")
+    replay = run(python, "-m", "scripts.phase3_eval", output=True)
+    print("synthetic holdout replay", json.loads(replay.splitlines()[-1]), flush=True)
+    run(python, "-m", "scripts.phase3_perf")
     tests = [
         ("one", "inputs/schedule.json", 0, ["located"]),
         (
@@ -200,12 +247,23 @@ def main():
         action="store_true",
         help="exercise inference only, no business services",
     )
-    parser.add_argument(
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument(
+        "--verify-copy",
+        action="store_true",
+        help="verify this already extracted source package without using Git",
+    )
+    mode.add_argument(
         "--destination",
         type=Path,
         help="optionally retain the tested files in a NEW directory outside the worktree",
     )
     args = parser.parse_args()
+    if args.verify_copy:
+        if (ROOT / ".git").exists():
+            parser.error("in a Git worktree run scripts.handoff without --verify-copy")
+        verify(ROOT, args.standalone)
+        return
     with TemporaryDirectory(prefix="radloop-handoff-") as scratch:
         path = Path(scratch)
         if args.destination:

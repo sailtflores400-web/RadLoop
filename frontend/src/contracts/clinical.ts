@@ -332,6 +332,9 @@ export const roundView = round.extend({
 })
 export const roundDetail = roundView.extend({
   matchedBooking: appointment.nullable().optional(),
+  bookingChoices: z
+    .array(appointment.pick({ id: true, hospital: true, date: true, slot: true }))
+    .optional(),
   plans: z.array(plan),
   requests: z.array(request),
   reports: z.array(reportView),

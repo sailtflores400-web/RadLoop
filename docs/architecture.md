@@ -26,9 +26,9 @@ React / TypeScript / Arco → 业务 Service → 统一 HTTP → FastAPI
                                                      ↑
                                   后台 Worker（复用业务服务）
                                          ↓ 统一 infer 接口
-                         off | fixture | 本地 HTTP 契约测试
-                                         ↓ 第三阶段拟接
-                                   SGLang + 本地模型
+                      off | fixture | HTTP 契约 | SGLang 回环适配器
+                                                      ↓
+                                             本地模型结构化提取
 ```
 
 正式构建仅经 HTTP。前端禁止直连推理服务。API、Worker 属于同一模块化单体的不同进程。推理模块只有当前任务所需的文档引用、版本、日期、文本和必要目标上下文，不连接业务库，不含台账结论、未来报告或最终判断。业务 ID 映射由后端持有。候选与医生签署的事实分开保存。
@@ -42,6 +42,22 @@ React / TypeScript / Arco → 业务 Service → 统一 HTTP → FastAPI
 |任务入队和恢复|[输入](../backend/services/inference_input.py)、[jobs](../backend/services/jobs.py)、[worker](../backend/worker.py)、[统一提供方](../inference/provider.py)|
 |核查、原文及正式判断|[reconciliation](../backend/services/reconciliation.py)、[assessment](../backend/services/assessment.py)、[原文定位](../inference/validation.py)、[evidence](../backend/services/evidence.py)、[审核事项](../backend/services/audit.py)|
 |管理与统计|[admin](../backend/services/admin.py)、[dashboard](../backend/services/dashboard.py)、[operations](../backend/services/operations.py)、[imports](../backend/services/imports.py)|
+
+## 修改业务规则时
+
+先在[权限矩阵](business.md)和[数据关系](database.md)确认角色、触发事件、版本及要保留的历史。以下路径相对 `backend/services/`，回归文件名相对 [backend/tests](../backend/tests) 和 [frontend/tests/real](../frontend/tests/real)。修改一条规则时，用相同前置条件各做一个允许和拒绝案例，核对拒绝原因、数据库增量、不可变事实、审计及其他角色可见范围。
+
+|变更入口|权威判断与下游|优先复测|
+|---|---|---|
+|签发、建议与台账|documents → inference_input、jobs → [Worker](../backend/worker.py) → [提取与引文定位](../inference/validation.py) → facts、reconciliation → audit、dashboard。台账与责任变化只重核已有候选|test_schedule_boundaries、test_reconciliation、test_worker_recovery、inference.spec|
+|计划、登记和发布|plans 决定版本、匹配预约与登记，coordination 核实选择，tasks 承办，publications 公开并分版收回执。轮次详情按需返回匹配摘要，提交重新校验|test_plans、test_commands、test_booking_outcome、booking.spec|
+|原件与发布版次|core 统一病例和报告的版号顺序、计划替代关系。scope、cases 和 files 依据患者归属和确切公开版控制内容、附件、回执及作为计划依据的资格|test_version_order、test_records、test_case_basis、case-basis.spec|
+|材料、评价和完成|materials 与 material_lineage 区分上传、核验及原件谱系。assessment_text 约束引文作用范围，assessment、evidence 与 reviews 分别核对候选、依据和当前决定|test_evaluation_evidence、test_target_integrity、test_shared_materials、manual.spec|
+|补充、更正和下一轮|corrections 与 issue_history 保留直接父版和受影响的证据，comparison 核实对照，proposals 单独办理建议审批和登记|test_independent_recommendations、test_proposals、test_lifecycle、outage.spec|
+|授权、交接和迟到响应|dispatch → core、scope → responsibility、tasks → views。同步复核 HTTP 会话、查询键和撤权时的在途请求|test_access、test_guards、test_rosters、responsibility.spec、revocation.spec|
+|管理监控与统计|operations 分开统计作业、实际发送、返回、采信与核对。dashboard 按角色汇总，原件和理由不进入监控|test_model_monitor、test_statistics、test_read_projections、admin.spec|
+
+公共 HTTP 变更从 [contracts](../frontend/src/contracts) 的输入、输出、角色及条件开始，同步生成 YAML，再核对后端校验和处理器、Service、表单及浏览器。推理结构从 [contract.py](../inference/contract.py) 和对应版本的 Schema 开始。变更数据库前先确认现有关系无法表达事实，新增增量迁移并用 [test_migrations](../backend/tests/test_migrations.py) 核对新库与已有历史。命令统一见[运行手册](development.md#持续集成)。
 
 ### 按提交生成接口索引
 

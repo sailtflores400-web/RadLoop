@@ -60,10 +60,30 @@ export const dashboard = z.strictObject({
   logs: z.array(auditLog),
   aiEnabled: z.boolean(),
 })
+const count = z.number().int().nonnegative()
 export const monitor = z.strictObject({
+  activity: z
+    .strictObject({
+      jobs: count,
+      attempts: count,
+      sent: count,
+      responses: count,
+      modelReplies: count,
+      unknown: count,
+      succeeded: count,
+      failed: count,
+      retries: count,
+      reconciliations: count,
+      reconcileFailed: count,
+      issues: count,
+      decisions: count,
+    })
+    .optional(),
   configuration: z
     .strictObject({
       provider: name,
+      protocol: z.enum(['contract', 'sglang']).nullable().optional(),
+      modelStatus: z.enum(['READY', 'UNAVAILABLE', 'MODEL_MISMATCH', 'UNVERIFIED']).nullable().optional(),
       enabled: z.boolean(),
       workerOnline: z.boolean(),
       timeout: z.number(),

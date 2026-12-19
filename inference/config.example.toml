@@ -3,8 +3,15 @@ provider = "off" # off | fixture | http
 endpoint = "http://127.0.0.1:19281/infer"
 model = ""
 prompt = ""
-timeout = 5.0
+# Omit timeout to use 10 seconds for contract or 60 for sglang.
+# timeout = 60.0  # Explicit values override the protocol default.
 max_input = 64000
 max_output = 64000
 concurrency = 1
 retries = 2
+
+# Keep "contract" for the original RadLoop endpoint.
+# For a verified local SGLang service, set provider to "http", protocol to
+# "sglang", endpoint to http://127.0.0.1:<port>/v1/chat/completions,
+# model to the served name, and prompt to "radloop-extract-v7".
+protocol = "contract"

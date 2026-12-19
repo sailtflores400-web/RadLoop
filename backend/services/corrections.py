@@ -9,10 +9,12 @@ from backend.models.clinical import (
     Report,
     ReportVersion,
     Round,
+    Target,
 )
 from backend.models.execution import Task
 from backend.models.work import Finding
 
+from .assessment_text import new_contradiction
 from .core import digest, get, one, rows
 from .inference_input import latest
 from .issue_history import retire
@@ -20,18 +22,20 @@ from .jobs import enqueue, recheck
 from .material_lineage import expire_requests, retire_addenda
 
 
-def affects(decision, versions, corrected, targets):
+def affects(db, decision, versions, old, corrected, targets):
     snapshot = decision.snapshot
     target = snapshot["target"]
     quotes = [q for q in snapshot.get("quotes", []) if q["versionId"] in versions]
     recorded = versions.intersection(snapshot["versions"])
     if not quotes and not recorded:
         return False
-    if target in targets:
+    # An appended reversal can leave the original quote byte-for-byte intact.
+    # Only an explicit scope can exclude a target whose quote still matches.
+    if not targets or target in targets:
         return True
-    if quotes:
-        return any(corrected.content.count(q["quote"]) != 1 for q in quotes)
-    return not targets
+    return any(
+        corrected.content.count(q["quote"]) != 1 for q in quotes
+    ) or new_contradiction(get(db, Target, target), old.content, corrected.content)
 
 
 def correct(ctx, b, key):
@@ -104,13 +108,14 @@ def correct(ctx, b, key):
     completed = {
         item.round_id: item for item in decisions if item.decision == "CONFIRM_COMPLETE"
     }
-    for item in decisions:
-        if affects(item, versions, v, affected):
-            linked.add(item.round_id)
+    impacted = [
+        item for item in decisions if affects(ctx.db, item, versions, old, v, affected)
+    ]
+    linked.update(item.round_id for item in impacted)
     for r in rows(ctx.db, Round, Round.id.in_(linked | superseded)):
         decision = completed.get(r.id)
         if decision:
-            if r.id not in superseded and not affects(decision, versions, v, affected):
+            if r.id not in superseded and decision not in impacted:
                 continue
             ctx.change(r, result_under_review=True)
             signature = digest([r.patient_id, r.id, "CORRECTION", d.id])

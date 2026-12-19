@@ -1,6 +1,6 @@
 # 影迹协作规则
 
-先读 [README](README.md)、[业务与授权](docs/business.md)、[标准案例](docs/phase2-acceptance.md) 和涉及的业务契约。无需聊天记录。四人独立克隆，按[团队基线](docs/team/README.md)开分支。保留本人的未提交工作和其他成员成果，默认通过 PR 审查，禁止强推、改写共享历史、自动合并 main。2 号看[任务书](docs/team/02-review.md)和[执行指令](docs/team/02-codex.md)，3 号先看[推理入口](inference/README.md)。
+先读 [README](README.md)、[业务与授权](docs/business.md)、[标准案例](docs/phase2-acceptance.md) 和涉及的业务契约。无需聊天记录。四人独立克隆，按[团队基线](docs/team/README.md)开分支。保留本人的未提交工作和其他成员成果，默认通过 PR 审查，禁止强推、改写共享历史、自动合并 main。2 号看[任务书](docs/team/02-review.md)和[执行指令](docs/team/02-codex.md)，3 号先按[阶段 0 功能设计自检](docs/team/03-preflight.md)核对现有实现、应做项和禁止项，输出判断后再实施。推理技术说明见[推理入口](inference/README.md)。
 
 ## 先明确业务，再设计实现
 

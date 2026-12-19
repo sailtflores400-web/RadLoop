@@ -61,4 +61,6 @@ git diff --cached
 
 2 号将[报告模板](02-review.md)填成 `docs/team/02-report.md`，包括失败和未测项，随修复提交。本人决定后执行 `git commit -m "fix(phase2): 修复已复现的具体问题"`（按实际内容改标题），确认当前分支，再执行 `git push -u origin fix/phase2-review`。3 号在自己分支授权提交后用 `git push -u origin feature/phase3-sglang`。非快进拒绝时停止推送并保留工作。
 
-2 号后续 PR 目标为 `feature/phase2-backend`。用[PR 模板](../../.github/pull_request_template.md)附报告路径、基线、提交和证据。3 号先独立准备，正式集成目标由负责人在第二阶段进入 main 后确认。建议顺序为 2 号修复 → 第二阶段开发分支 → 负责人审查与阶段验收 → main → 第三阶段正式集成。全部合并须另获负责人授权。现有 [Actions](../../.github/workflows/radloop.yml) 只对 main 推送和以 main 为目标的 PR 做前端检查，开发分支需主动提交本地验证记录。
+2 号后续 PR 目标为 `feature/phase2-backend`。用[PR 模板](../../.github/pull_request_template.md)附报告路径、基线、提交和证据。3 号先独立准备，正式集成目标由负责人在第二阶段进入 main 后确认。建议顺序为 2 号修复 → 第二阶段开发分支 → 负责人审查与阶段验收 → main → 第三阶段正式集成。全部合并须另获负责人授权。
+
+包含本轮[工作流](../../.github/workflows/radloop.yml)的版本对 PR 和指定分支推送执行全栈检查。触发条件、浏览器手动入口和首次推送核验见[运行手册](../development.md#持续集成)。PR 仍须记录实际基线、本地结果、失败和未验证范围。干净检出只包含已提交内容，核对新增脚本、测试、迁移、生成契约和冻结材料，勿带入凭据及测试产物。

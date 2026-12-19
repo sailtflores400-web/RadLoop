@@ -260,6 +260,9 @@ function Disposition({ f }: { f: FindingDetail }) {
   }
   return (
     <div className="actions">
+      {f.kind === 'DATA_GAP' && !r && me.permissions.includes('patient.read') && (
+        <Link to={'/doctor/patients/' + f.patientId}>核对档案与台账</Link>
+      )}
       {allowed && (
         <Command
           label="驳回"

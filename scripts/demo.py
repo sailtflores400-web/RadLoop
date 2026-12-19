@@ -21,6 +21,7 @@ from alembic.config import Config
 from backend.bootstrap import initialize
 from backend.db import ROOT, engine
 from inference.provider import Config as InferenceConfig
+from inference.sglang import REVIEW_PROMPT_ID
 from inference.validation import Failure
 
 from .isolate import postgres
@@ -122,7 +123,7 @@ def laboratory(password, config=None):
                     os.environ[k] = v
 
 
-def browser(base, password, mode):
+def browser(base, password, mode, *, chrome=None):
     env = {
         k: v
         for k, v in os.environ.items()
@@ -131,6 +132,8 @@ def browser(base, password, mode):
     env.update(
         RADLOOP_TEST_BASE=base, RADLOOP_TEST_PASS=password, RADLOOP_TEST_MODE=mode
     )
+    if chrome:
+        env["RADLOOP_TEST_CHROME"] = str(Path(chrome).resolve())
     # Playwright can record an ARIA snapshot on failure, even with traces disabled.
     with TemporaryDirectory(prefix="radloop-browser-") as output:
         subprocess.run(
@@ -148,19 +151,47 @@ def browser(base, password, mode):
         )
 
 
+@contextmanager
+def unavailable():
+    """Reserve a loopback port without listening. No existing service is touched."""
+    with socket.socket() as port, TemporaryDirectory(prefix="radloop-offline-") as tmp:
+        port.bind(("127.0.0.1", 0))
+        path = Path(tmp) / "unavailable.toml"
+        path.write_text(
+            'provider = "http"\nprotocol = "sglang"\n'
+            f'endpoint = "http://127.0.0.1:{port.getsockname()[1]}/v1/chat/completions"\n'
+            f'model = "isolated-unavailable"\nprompt = "{REVIEW_PROMPT_ID}"\n'
+            "timeout = 3.0\nretries = 1\n"
+        )
+        yield path
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--port", type=int, default=18182)
     parser.add_argument("--config")
     parser.add_argument("--browser", action="store_true")
+    parser.add_argument(
+        "--chrome", help="run --browser with this visible Chrome executable"
+    )
     parser.add_argument("--no-worker", action="store_true")
+    parser.add_argument(
+        "--unavailable",
+        action="store_true",
+        help="exercise manual fallback against a reserved, closed loopback endpoint",
+    )
     args = parser.parse_args()
     try:
-        mode = InferenceConfig.read(args.config).provider
+        config = InferenceConfig.read(args.config)
+        mode = config.protocol if config.provider == "http" else config.provider
     except Failure:
         parser.error("invalid inference configuration")
     if args.browser and mode != "off" and args.no_worker:
         parser.error("the inference browser scenario requires a worker")
+    if args.unavailable and (args.config or args.no_worker or not args.browser):
+        parser.error("--unavailable requires --browser, a worker and no --config")
+    if args.chrome and (not args.browser or not os.access(args.chrome, os.X_OK)):
+        parser.error("--chrome needs --browser and an executable path")
     if not 1 <= args.port <= 65535:
         parser.error("invalid port")
     port = 0 if args.browser else args.port
@@ -177,12 +208,22 @@ def main():
                 parser.error("无法隐藏输入，请在支持安全输入的终端运行")
     if not 12 <= len(password) <= 64:
         parser.error("invalid temporary password length")
+    if args.unavailable:
+        with (
+            unavailable() as path,
+            laboratory(password, path),
+            running(0, True) as (base, _),
+        ):
+            browser(base, password, "unavailable", chrome=args.chrome)
+        return
     with (
         laboratory(password, args.config),
         running(port, not args.no_worker) as (base, w),
     ):
         if args.browser:
-            browser(base, password, "fixture" if mode != "off" else "manual")
+            browser(
+                base, password, "manual" if mode == "off" else mode, chrome=args.chrome
+            )
         else:
             print("影迹隔离演练", base, "按 Ctrl+C 停止并释放临时库。", flush=True)
             while True:

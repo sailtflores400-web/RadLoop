@@ -19,6 +19,7 @@ from backend.models.work import Finding
 from .archive import new_target
 from .cases import check_basis
 from .core import LIVE, coverage, get, one, rows
+from .facts import exam_key
 from .inference_input import latest
 from .jobs import recheck
 from .query import bounds, in_period
@@ -174,7 +175,7 @@ def make_plan(ctx, b, draft=False, *, issue=None, comment=None):
                 ctx,
                 r,
                 "CONFIRM_PLAN",
-                b["requirements"],
+                comment or b["requirements"],
                 [b["sourceVersionId"]] if b["sourceVersionId"] else [],
             )
         recheck(ctx, p.id)
@@ -351,23 +352,34 @@ def amend(ctx, b, key):
     return r.ref()
 
 
-def bookings(db, r, plan):
+def can_choose_booking(task: Task | None) -> bool:
+    return task is None or (
+        not task.appointment_id
+        and not task.examination_id
+        and task.status != "PENDING_REVIEW"
+    )
+
+
+def bookings(db, r: Round, plan: Plan) -> list[Appointment]:
     linked = one(
         db, Appointment, Appointment.round_id == r.id, Appointment.status == "BOOKED"
     )
     if linked:
         return [linked]
     start, end = bounds(plan.period)
-    return rows(
+    possible = rows(
         db,
         Appointment,
         Appointment.target_id == r.target_id,
         Appointment.patient_id == r.patient_id,
         Appointment.round_id.is_(None),
-        Appointment.exam == plan.exam,
         Appointment.status == "BOOKED",
         Appointment.date.between(start, end),
     )
+    # Use the same whitespace-only comparison as the evidence snapshot. Keep
+    # the appointment and signed plan text intact, including any modifiers.
+    exam = exam_key(plan.exam)
+    return [a for a in possible if exam_key(a.exam) == exam]
 
 
 def register_task(ctx, r, comment):

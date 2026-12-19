@@ -11,7 +11,7 @@ from backend.models.base import now
 from backend.models.clinical import Report, ReportVersion, Round
 from backend.models.identity import Patient
 from backend.models.work import Attempt, Job, Result
-from inference.contract import CONTRACT_VERSION
+from inference.contract import FORMATS
 
 from .core import digest, get, modify
 from .inference_input import fresh, latest, model_input
@@ -36,6 +36,7 @@ def request_values(
 ):
     payload, mapping, target, unsafe = model_input(ctx.db, d, v, round_row, cache=cache)
     config = ctx.config
+    payload["schemaVersion"] = config.version_for(payload["kind"])
     rid = round_row.id if round_row else d.round_id
     fingerprint = digest([payload, mapping, target, rid, config.fingerprint(), None])
     return {
@@ -56,7 +57,8 @@ def request_values(
             provider=config.provider,
             model=config.model or None,
             prompt=config.prompt or None,
-            contract=CONTRACT_VERSION,
+            contract=payload["schemaVersion"],
+            **({"protocol": config.protocol} if config.provider == "http" else {}),
             **(window or {}),
         ),
     }
@@ -134,7 +136,7 @@ def recheck(ctx, pid):
         .join(Result)
         .where(
             Job.patient_id == pid,
-            Job.metadata_snapshot["contract"].as_string() == CONTRACT_VERSION,
+            Job.metadata_snapshot["contract"].as_string().in_(tuple(FORMATS)),
             Job.status.in_(["QUEUED", "RUNNING", "SUCCEEDED"]),
         )
         .order_by(Job.created_at.desc(), Job.id)
@@ -242,13 +244,30 @@ def job_totals(db, items):
     return {k: (n, w, e) for k, n, w, e in db.execute(stmt)}
 
 
+def show_extraction(ctx, views):
+    # Only after patient scoping. A successful extraction can be empty.
+    # Read the status in one batch, without loading clinical text or candidates.
+    if ctx.role != "DOCTOR" or "report.read" not in ctx.grants:
+        return
+    done = {v["id"]: v for v in views if v["status"] == "SUCCEEDED"}
+    if done:
+        statuses = select(Result.job_id, Result.validated["status"].as_string()).where(
+            Result.job_id.in_(done)
+        )
+        for job_id, status in ctx.db.execute(statuses):
+            if status:
+                done[job_id]["diagnostics"]["extraction"] = status
+
+
 def jobs(ctx, q, key):
     admin = ctx.role == "ADMIN"
     config_key = ctx.config.fingerprint()
     if key:
         j = get(ctx.db, Job, key)
         ctx.patient(j.patient_id)
-        return job_view(j, job_totals(ctx.db, [j]), config_key)
+        detail = job_view(j, job_totals(ctx.db, [j]), config_key)
+        show_extraction(ctx, [detail])
+        return detail
     terms = [] if admin else [Job.patient_id.in_(Scope(ctx, q.get("patientId")).ids)]
     if admin:
         allow(not q.get("patientId"))
@@ -271,11 +290,13 @@ def jobs(ctx, q, key):
     )
     items = list(ctx.db.scalars(stmt.offset((page_number - 1) * size).limit(size)))
     totals = job_totals(ctx.db, items)
+    views = [job_view(j, totals, config_key, True, admin) for j in items]
+    show_extraction(ctx, views)
     return {
         "total": total,
         "page": page_number,
         "pageSize": size,
-        "items": [job_view(j, totals, config_key, True, admin) for j in items],
+        "items": views,
     }
 
 

@@ -118,6 +118,12 @@ const post = <const P extends string, I extends z.ZodType>(
 const staffRoles: Role[] = ['DOCTOR', 'NURSE']
 const employeeCreate = employeeInput.extend({ account: name, password })
 const changeInput = expected.extend({ comment: text })
+const citedStatement = z.strictObject({
+  versionId: id,
+  quote: verbatim,
+  start: z.number().int().nonnegative(),
+  end: z.number().int().positive(),
+})
 const departmentInput = z.strictObject({
   name,
   code: name,
@@ -582,16 +588,7 @@ const auditRoutes = {
       evidenceIds: z.array(id).min(1),
       comment: text,
       targetId: id.optional(),
-      attribution: z
-        .array(
-          z.strictObject({
-            versionId: id,
-            quote: verbatim,
-            start: z.number().int().nonnegative(),
-            end: z.number().int().positive(),
-          }),
-        )
-        .optional(),
+      attribution: z.array(citedStatement.extend({ preserved: citedStatement.optional() })).optional(),
       anchorVersionId: id.optional(),
       anchorQuote: verbatim.optional(),
       comparisonVersionId: id.optional(),

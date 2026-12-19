@@ -5,14 +5,19 @@ import json
 from pydantic import ValidationError
 
 from .contract import (
-    CONTRACT_VERSION,
+    FORMATS,
+    REVIEW_VERSION,
     Addendum,
+    Correction,
     Fact,
     Quote,
     Request,
+    ReviewRequest,
+    ReviewResult,
+    SupplementResult,
     Validated,
-    request_type,
-    response_type,
+    ValidatedReview,
+    Withdrawal,
 )
 
 
@@ -30,11 +35,15 @@ def unique(pairs):
     return obj
 
 
-def parse(data: bytes, adapter):
+def parse(data: bytes, *, response_to=None):
     try:
         raw = json.loads(data.decode("utf-8"), object_pairs_hook=unique)
-        if not isinstance(raw, dict) or raw.get("schemaVersion") != CONTRACT_VERSION:
+        version = raw.get("schemaVersion") if isinstance(raw, dict) else None
+        if not isinstance(version, str) or version not in FORMATS:
             raise Failure("UNSUPPORTED_VERSION")
+        if response_to is not None and response_to != version:
+            raise Failure("VERSION_MISMATCH")
+        adapter = FORMATS[version][0 if response_to is None else 1]
         return adapter.validate_json(data)
     except (ValueError, RecursionError, UnicodeError) as exc:
         if isinstance(exc, ValidationError):
@@ -42,12 +51,12 @@ def parse(data: bytes, adapter):
         raise Failure("INVALID_JSON") from None
 
 
-def request(data: bytes) -> Request:
-    return parse(data, request_type)
+def request(data: bytes) -> Request | ReviewRequest:
+    return parse(data)
 
 
-def validate(req: Request, data: bytes) -> Validated:
-    out = parse(data, response_type)
+def validate(req: Request | ReviewRequest, data: bytes) -> Validated | ValidatedReview:
+    out = parse(data, response_to=req.schemaVersion)
     if out.kind != req.kind:
         raise Failure("KIND_MISMATCH")
     docs = {d.ref: d for d in req.documents}
@@ -70,20 +79,26 @@ def validate(req: Request, data: bytes) -> Validated:
             raise Failure("INVALID_SPAN")
         return q.model_copy(update={"start": a, "end": b})
 
-    def check(f: Fact):
+    def check(f: Fact | Withdrawal):
+        if req.schemaVersion == REVIEW_VERSION and f.target != req.target:
+            raise Failure("TARGET_MISMATCH")
         if not any(q.ref == current for q in f.evidence):
             raise Failure("MISSING_CURRENT_EVIDENCE")
         changes = {"evidence": [locate(q) for q in f.evidence]}
-        if isinstance(f, Addendum):
+        if isinstance(f, (Correction, Withdrawal)):
             if f.replaces.ref != req.documents[-2].ref:
                 raise Failure("INVALID_REPLACEMENT")
-            changes.update(
-                replaces=locate(f.replaces), next=check(f.next) if f.next else None
-            )
+            changes["replaces"] = locate(f.replaces)
+        if isinstance(f, Addendum):
+            changes["next"] = check(f.next) if f.next else None
         return f.model_copy(update=changes)
 
-    facts = [check(f) for f in out.candidates]
-    return Validated(
-        result=out.model_copy(update={"candidates": facts}),
-        status="located" if facts else "not_mentioned",
+    collections = {"candidates": [check(f) for f in out.candidates]}
+    if isinstance(out, (ReviewResult, SupplementResult)):
+        collections["recommendations"] = [check(s) for s in out.recommendations]
+    if isinstance(out, SupplementResult):
+        collections["withdrawals"] = [check(w) for w in out.withdrawals]
+    return FORMATS[req.schemaVersion][2](
+        result=out.model_copy(update=collections),
+        status="located" if any(collections.values()) else "not_mentioned",
     )

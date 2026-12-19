@@ -27,10 +27,21 @@ export const changes =
   typeof window !== 'undefined' && 'BroadcastChannel' in window
     ? new BroadcastChannel('radloop-events')
     : null
-if (changes) changes.onmessage = () => void client.invalidateQueries()
+async function revalidate() {
+  // Invalidation alone reuses an unfinished first fetch with no cached data.
+  // A pre-withdrawal response must not populate a newly opened detail page.
+  if (!mockEnabled) {
+    await client.cancelQueries({
+      fetchStatus: 'fetching',
+      predicate: (query) => query.state.data === undefined,
+    })
+  }
+  return client.invalidateQueries()
+}
+if (changes) changes.onmessage = () => void revalidate()
 export function refresh() {
   changes?.postMessage('refresh')
-  return client.invalidateQueries()
+  return revalidate()
 }
 export function useData<T>(
   key: string,
@@ -50,7 +61,11 @@ export function useData<T>(
     queryFn: load,
     enabled,
     gcTime: mockEnabled ? undefined : 0,
-    refetchInterval: poll ?? (live ? 10000 : false),
+    // A just-submitted report often finishes during the first few visits
+    // to the worklist. Limit faster polling to this visible query's first 30 s.
+    refetchInterval:
+      poll ??
+      (live ? (query) => (key === 'todos' && query.state.dataUpdateCount <= 12 ? 2500 : 10000) : false),
   })
 }
 // Pin the first choice only once. An update must not move a draft to another task.
@@ -118,7 +133,7 @@ export function useAction() {
     } catch (e) {
       const err = normalizeError(e)
       if (err.code === 'SESSION_CHANGED') return false
-      if (err.status === 403) await client.invalidateQueries()
+      if (err.status === 403) await revalidate()
       setError(err.message)
       Message.error({ content: err.message, duration: 4500 })
       if (err.status === 409) await refresh()

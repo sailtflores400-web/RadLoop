@@ -13,7 +13,7 @@ import {
   documentService,
 } from '@/services'
 import type { RoundView, RoundDetail, Recommendation, ReportView } from '@/contracts/clinical'
-import type { Finding } from '@/contracts/audit'
+import type { Finding, FindingDetail } from '@/contracts/audit'
 import { Command, commentField, reasonField } from '@/components/forms/Command'
 import { PeriodInput } from '@/components/forms/PeriodInput'
 import { Info, Status } from '@/components/common/Views'
@@ -59,7 +59,7 @@ export function Register({
           ['患者', r.patient.name],
           ['复查对象', r.target.label + ' · ' + r.target.identifier],
           ['有效计划', periodText(r.plan.period) + ' · ' + r.plan.exam],
-          ['既有预约', a ? '自动关联 ' + a.date + ' ' + a.slot : '未找到匹配预约'],
+          ['既有预约', a ? '已选定 ' + a.date + ' ' + a.slot : '尚未关联，登记时核对匹配预约'],
         ]}
       />
     </Command>
@@ -183,7 +183,7 @@ export function Amend({ r }: { r: RoundView }) {
     </>
   )
 }
-export function Supplement({ r, reports, f }: { r: RoundView; reports: ReportView[]; f?: Finding }) {
+export function Supplement({ r, reports, f }: { r: RoundView; reports: ReportView[]; f?: FindingDetail }) {
   const allowed = useCan('report.medicalReview')
   if (
     !allowed ||
@@ -192,10 +192,13 @@ export function Supplement({ r, reports, f }: { r: RoundView; reports: ReportVie
     r.task.needsSupplement
   )
     return null
-  const options = currentMaterials(reports).map((d) => ({
-    value: d.current.id,
-    label: d.code + ' · V' + d.current.version + ' · ' + d.examDate,
-  }))
+  const options = currentMaterials(reports)
+    .filter((d) => !f || f.extractions.some((item) => item.versionId === d.current.id))
+    .map((d) => ({
+      value: d.current.id,
+      label: d.code + ' · V' + d.current.version + ' · ' + d.examDate,
+    }))
+  if (f && !options.length && !mockEnabled) return null
   return (
     <Command
       label="要求补证"
@@ -228,7 +231,13 @@ export function EvidenceReview({ r }: { r: RoundDetail }) {
     versions.length === materials.length &&
     versions.every((id) => selected.includes(id))
   const human = r.reviews.some(
-    (x) => x.decision === 'CONFIRM_TARGET' && versions.every((id) => x.evidenceIds.includes(id)),
+    (x) =>
+      x.decision === 'CONFIRM_TARGET' &&
+      x.doctorId === me.id &&
+      versions.length > 0 &&
+      versions.length === materials.length &&
+      versions.length === x.evidenceIds.length &&
+      versions.every((id) => x.evidenceIds.includes(id)),
   )
   if (r.task?.status !== 'PENDING_REVIEW' || me.role !== 'DOCTOR') return null
   return (
@@ -251,6 +260,9 @@ export function EvidenceReview({ r }: { r: RoundDetail }) {
           </Checkbox>
         ))}
         {human && <Tag color="green">医生已人工核实目标关联</Tag>}
+        {!mockEnabled && checked && !human && (
+          <p className="muted">请先人工核实目标和评价原句。若报告未评价原目标，请要求补证。</p>
+        )}
         <div className="actions">
           <Supplement r={r} reports={r.reports} />
           {me.permissions.includes('report.medicalReview') &&
@@ -276,7 +288,7 @@ export function EvidenceReview({ r }: { r: RoundDetail }) {
             <Command
               label="确认本轮完成"
               type="primary"
-              disabled={!checked}
+              disabled={!checked || (!mockEnabled && !human)}
               title="完成审核并发布结果"
               fields={[commentField('审核结论（患者可见）')]}
               okText="确认完成并发布"
@@ -426,7 +438,15 @@ export function NextReview({
           ) : (
             <PeriodInput value={period} onChange={setPeriod} />
           )}
-          <Input.TextArea placeholder="填写审核依据及复查要求" value={comment} onChange={setComment} />
+          <Input.TextArea
+            placeholder={
+              completed && mode === 'approve'
+                ? '填写下一轮复查要求（发布后患者可见）'
+                : '填写审核依据（仅院内记录）'
+            }
+            value={comment}
+            onChange={setComment}
+          />
         </div>
       </Modal>
     </div>

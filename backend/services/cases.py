@@ -15,7 +15,7 @@ from backend.models.clinical import (
 from .core import get, one, rows
 from .files import attach, file_view
 from .query import bounds, match, page
-from .scope import Scope
+from .scope import Scope, current_case_publication
 
 
 def case_version(s, v):
@@ -136,7 +136,8 @@ def check_basis(ctx, pid, tid, case_id, version_id):
         ctx.db,
         Publication,
         Publication.case_id == case_id,
-        Publication.status == "PUBLISHED",
+        Publication.patient_id == pid,
+        current_case_publication(),
     )
     require(
         release and release.case_version_id == version_id,
@@ -260,7 +261,10 @@ def action(ctx, b, key):
             ctx.db,
             Publication,
             Publication.case_id == key,
-            Publication.status == "PUBLISHED",
+            Publication.patient_id == c.patient_id,
+            Publication.status == "PUBLISHED"
+            if op == "withdraw"
+            else current_case_publication(),
         )
         if op == "withdraw":
             ctx.change(pub, status="WITHDRAWN", reason=b["reason"])

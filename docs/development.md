@@ -23,6 +23,10 @@ python -m scripts.demo --port 18182
 
 终端不回显地设置一次性隔离员工共用口令，12–64 字符，不要写入配置或命令行。访问 [四端入口](http://127.0.0.1:18182/)、[就绪检查](http://127.0.0.1:18182/ready) 或 [实际 OpenAPI](http://127.0.0.1:18182/openapi.json)。可另选空闲回环端口。脚本独占端口，启动临时库并迁移、初始化虚构科室与人员，随后启动 API 和 Worker。无患者或计划预置。按 Ctrl+C 结束并销毁**本次**临时库，数据不跨两次演练保留。不要把演练脚本当作部署或备份工具。服务重启保留同库记录见 T6。
 
+第三阶段的[真实模型配置与独立评测](../inference/README.md#本机-sglang-适配与验收)和[四端演练](phase3.md)复用本脚本。可在 `--browser` 后加 `--chrome /path/to/chrome` 打开可见窗口，`--unavailable` 使用独占未监听端口验证故障回退。
+
+可见 Chrome 需要图形会话和完整的浏览器运行库。本轮在 Ubuntu WSLg 使用 Chrome 159、`libasound2t64`、`libnspr4` 和 `libnss3` 等依赖。优先使用已就绪的系统环境。若在用户目录准备依赖，保留配套的 NSS 动态组件及校验文件，包括 `libsoftokn3` 和 `libfreeblpriv3`，按需为当前进程设置 `LD_LIBRARY_PATH`。只复制 `ldd` 显示缺少的直接依赖可能导致首次导航因 NSS 初始化失败而退出。先实际打开本机登录页。源码包不含 Chrome、运行库或权重。
+
 换模式前先停止当前演练。完全停 Worker 可用 `python -m scripts.demo --no-worker`。显式测试推理用 `python -m scripts.demo --config inference/examples/fixture.toml`。只有服务端能选提供方。默认启动 Worker 记录心跳而推理未配置，可在管理员「系统监控」查看。
 
 |登录页|本机虚构身份|获取方式|
@@ -156,18 +160,18 @@ unset RL_WORKER RL_DB RL_PORT PGPASSWORD RADLOOP_DATABASE_URL RADLOOP_ISOLATED R
 
 ## D · 自动化隔离测试
 
-从根目录激活 Python 虚拟环境。后端测试由 [conftest](../backend/tests/conftest.py) 启动专用临时 PostgreSQL，创建已迁移的模板库和逐用例隔离副本，生成随机虚构员工口令并在完成后释放。无需运行模式 B 或 C。先跑独立与后端检查。最后一条必须在含变更的 Git 工作区执行，接收副本的人按[推理说明](../inference/README.md)直接运行。
+沿用模式 B 的依赖准备，激活 Python 环境，从根目录运行[检查入口](../scripts/check.sh)。[conftest](../backend/tests/conftest.py) 通过 Docker 启动临时 PostgreSQL 16，创建已迁移的模板库和逐用例隔离副本，使用随机虚构口令。无需另起数据库、API 或模型。正式回归先确认 Docker 可用，浏览器步骤还需以下 Chromium 依赖。
 
-```bash
-. .venv/bin/activate
-inference/check.sh
-ruff check backend scripts inference
-ruff format --check backend scripts inference
-python -m pytest -q backend/tests inference/tests --api-coverage
-python -m scripts.handoff
-```
+|在根目录执行|实际覆盖|
+|---|---|
+|`sh scripts/check.sh quick`|Ruff 检查和格式、推理离线单测、前端架构与 OpenAPI、类型和普通单测。无需 Docker|
+|`sh scripts/check.sh backend`|Ruff、冻结证据、`python -B -m pytest -q --tb=short backend/tests inference/tests --api-coverage`，含迁移、真实 API 与 Worker|
+|`sh scripts/check.sh frontend`|架构和 OpenAPI、普通及契约单测、含类型检查的正式构建、生产冒烟|
+|`sh scripts/check.sh full`|按序运行 backend 和 frontend，出错即停|
+|`sh scripts/check.sh browser`|在生产构建后执行 Mock、关闭推理、受控提供方、模型不可达四组浏览器回归|
+|`python -B -m scripts.handoff --standalone`|在 Git 工作区检查交接清单、独立推理、离线重放及错误退出码。去掉 `--standalone` 补测真实 API 和 Worker 与本地协议替身的联调|
 
-以下 npm 命令均在 frontend 目录执行。
+以下 npm 命令均在 frontend 目录执行，可单独定位失败。
 
 首次运行浏览器测试需安装与锁定 Playwright 匹配的 Chromium。在受支持的 Linux 主机上可运行 `npx playwright install --with-deps chromium` 安装系统库和浏览器，安装系统库可能需要管理员权限。已有系统库或其他平台可用 `npx playwright install chromium`。仅运行无头测试可用 `npx playwright install --only-shell chromium`。浏览器缓存与本机 `.local/` 运行库不入库。
 
@@ -181,18 +185,60 @@ npm run test:production
 npm run e2e
 ```
 
-- `check` 校验分层依赖、Service 覆盖和契约同步。修改接口或 Schema 后运行 `npm run contract`，审查生成的 YAML 差异。
+- `check` 校验分层依赖、Service 覆盖、当前契约生成值与 YAML 的字节一致性，以及 OpenAPI 有效性。修改接口或 Schema 后运行 `npm run contract`，审查生成差异并一并交付。检查本身不改文件，也不依赖旧 HEAD。
 - `npm test` 运行 Vitest。`test:contract` 要求第一阶段 119 项操作覆盖通过校验的模拟 HTTP 交互。真实服务 145 项由后端的 --api-coverage 分开核验。
 - `build` 包含类型检查。`test:production` 用临时端口验证构建后的 HTTP 登录、无演示入口、无模拟注册和接口不可用提示。
 - `e2e` 自行启动独立的 15176（Mock）和 15175（HTTP）服务，19741 应保持空闲以测试连接失败。无需启动 15174。五种尺寸的登录及四端截图保存在 `frontend/test-results/`，仅供本地验收。
 
-构建完成后回到仓库根运行两种真实浏览器场景。各自独占随机端口、从空库开始、只运行本模式用例，另一模式用例显示跳过。无需手动启动其它服务。
+构建完成后回到仓库根运行以下真实后端浏览器场景。各自独占随机端口、从空库开始、只运行本模式用例，其余模式用例显示跳过。可见窗口、真实模型与固定文本命令见[本轮演示手册](phase3-final/demo.md)。`python -B -m scripts.verify_acceptance` 可在装好后端依赖后离线核对冻结引文、请求摘要、决定记录和清单。
 
 ```bash
 python -m scripts.demo --browser --no-worker
 python -m scripts.demo --browser --config inference/examples/fixture.toml
+python -m scripts.demo --browser --unavailable
+```
+
+### 持续集成
+
+[RadLoop 工作流](../.github/workflows/radloop.yml) 面向所有 PR、推送到 `main`、`feature/phase2-backend`、`feature/phase3-sglang` 和手动触发。按事件和 PR 号或分支取消旧任务。不配置路径过滤。两个只读作业在 Ubuntu 24.04 并行运行，缓存按依赖声明和锁文件失效。
+
+- `backend` 使用 Python 3.11，安装后端依赖（已包含推理）后执行 `python -m pip check`、backend 检查与独立交接，限时 30 分钟。Docker 自行分配回环端口，无需 Actions 另配数据库服务。
+- `frontend` 使用 Node 24、`npm ci` 及 `npx playwright install --with-deps --only-shell chromium`，执行 frontend 检查，限时 25 分钟。手动选择 `browsers` 时复用该构建并增加 Python 依赖和 browser 检查。普通推送和 PR 只跑生产冒烟浏览器。可见 Chrome、GPU 和 v7 实测保留在本机。
+- 首次获准推送后核实仓库的 Actions 策略、固定的 action 版本、实际分支与 PR 触发、Docker 镜像、依赖缓存、Chromium 系统库、两项检查名称与耗时。在默认分支包含工作流后另试手动入口。先读失败步骤和首个断言，保留失败原因、发现数和选择性跳过，勿上传含会话或页面内容的产物。参阅 [GitHub 工作流语法](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax) 和 [Playwright CI](https://playwright.dev/docs/ci)。
+
+### 交接和独立复现
+
+在 Git 工作区先审阅 `git status --short -uall` 和忽略项。交接会带上工作树中的已跟踪内容及允许的新增源码。新增脚本、配置示例、测试资料与文档需核对 [manifest](../scripts/handoff.py) 和 [交接测试](../backend/tests/test_delivery.py)。核实排除提示和敏感信息后，仅压缩交接生成的全新目录。下面用 Linux 的 `mktemp`、`sha256sum` 和 Python 标准库生成一份独立交付。
+
+```bash
+out=$(mktemp -d) &&
+python -B -m scripts.handoff --destination "$out/RadLoop-Phase3" &&
+(
+  cd "$out" &&
+  (cd RadLoop-Phase3 && find . -type f -print0 | sort -z | xargs -0 sha256sum) > source.files.sha256 &&
+  python -B -m zipfile -c source.zip RadLoop-Phase3 &&
+  sha256sum source.zip source.files.sha256 > source.sha256 &&
+  printf '%s\n' "$out"
+)
+```
+
+接收时先用可信来源给出的摘要核对 ZIP 和清单。在包所在目录执行以下命令，替换为随包实际文件名。无需 Git。先在源码外准备 Python 环境，交接验证完成后再安装前端依赖。脚本检查执行前后的文件内容一致性，源码完整性由随包清单核实。
+
+```bash
+sha256sum -c source.sha256 &&
+dest=$(mktemp -d) &&
+python -B -m zipfile -e source.zip "$dest" &&
+manifest="$PWD/source.files.sha256" &&
+cd "$dest/RadLoop-Phase3" &&
+sha256sum --quiet -c "$manifest" &&
+python -m venv "$dest/venv" &&
+. "$dest/venv/bin/activate" &&
+python -m pip install -r backend/requirements.txt &&
+python -B -m scripts.handoff --verify-copy &&
+(cd frontend && npm ci) &&
+sh scripts/check.sh full
 ```
 
 ## E · 独立推理
 
-从[3 号入口](../inference/README.md)运行 `inference/check.sh`，只需 Python 及 Pydantic 依赖。独立命令不启动业务库、API、前端、Worker 或真实模型。测试会自行开关回环 HTTP 服务。CLI 退出即结束，默认不保存输入。
+从[3 号入口](../inference/README.md)运行 `sh inference/check.sh`，只需 Python 及 Pydantic 依赖。独立命令不启动业务库、API、前端、Worker 或真实模型。测试会自行开关回环 HTTP 服务。CLI 退出即结束，默认不保存输入。

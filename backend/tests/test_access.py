@@ -108,6 +108,7 @@ def test_tenant_responses_and_handover_replay(
     material = submit(patient, url, "仅属甲的复查原文")
     d = nurse.get(material)
     attachment = "/files/" + d["current"]["fileIds"][0]
+    state = doctor.get(url)
     for client in (second, patient2, docb, admin):
         for path in (
             task,
@@ -130,6 +131,11 @@ def test_tenant_responses_and_handover_replay(
         client.post(
             material + "/checks", version(d, matches=True, comment="非本人"), status=403
         )
+    assert doctor.get(url)["version"] == state["version"]
+    assert (
+        nurse.get(material) == d
+        and nurse.get(attachment)["file"]["id"] == d["current"]["fileIds"][0]
+    )
     assert [r["id"] for r in docb.get("/dashboard")["rounds"]] == [url2.split("/")[-1]]
     assert [r["id"] for r in nurse.get("/dashboard")["rounds"]] == [url.split("/")[-1]]
     assert len(doctor.get("/patients")["items"]) == 1
@@ -143,24 +149,48 @@ def test_tenant_responses_and_handover_replay(
     a = nurse.post("/contacts", note, key=key)
     assert nurse.post("/contacts", note, key=key) == a
     nurse.post("/contacts", dict(note, content="不同"), key=key, status=409)
-    h = nurse.post(
-        "/handover-requests",
-        version(
-            nurse.get(task),
-            taskId=tid,
-            toId=second.get("/auth/me")["id"],
-            reason="虚构林女士",
-            done="右肺",
-            remaining="仅属甲",
-        ),
+
+    def request_handover():
+        h = nurse.post(
+            "/handover-requests",
+            version(
+                nurse.get(task),
+                taskId=tid,
+                toId=second.get("/auth/me")["id"],
+                reason="虚构林女士",
+                done="右肺",
+                remaining="仅属甲",
+            ),
+        )
+        assert not any(
+            s in str(second.get("/handover-requests"))
+            for s in ("虚构林女士", "右肺", "仅属甲")
+        )
+        second.get(attachment, status=403)
+        assert nurse.get(task)["ownerId"] == nurse.get("/auth/me")["id"]
+        assert nurse.get(attachment)["file"]["id"] == d["current"]["fileIds"][0]
+        return h
+
+    declined = request_handover()
+    second.post(
+        "/handover-requests/" + declined["id"] + "/reject",
+        version(declined, reason="排班未定"),
     )
-    assert not any(
-        s in str(second.get("/handover-requests"))
-        for s in ("虚构林女士", "右肺", "仅属甲")
-    )
+    assert nurse.get(task)["ownerId"] == nurse.get("/auth/me")["id"]
     second.get(attachment, status=403)
+    h = request_handover()
+    assert declined["id"] != h["id"]
     second.post("/handover-requests/" + h["id"] + "/accept", version(h))
     nurse.post("/contacts", note, key=key, status=403)
+    nurse.post("/contacts", note, status=403)
+    nurse.get(material, status=403)
+    before = second.get(task)
+    nurse.post(
+        material + "/checks", version(d, matches=True, comment="已交接"), status=403
+    )
+    assert second.get(task) == before
+    second.post(material + "/checks", version(d, matches=True, comment="新责任人核对"))
+    assert second.get(material)["status"] == "VERIFIED"
     nurse.get(attachment, status=403)
     assert second.get(attachment)["file"]["id"] == d["current"]["fileIds"][0]
     logs = json.dumps(

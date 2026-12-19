@@ -254,6 +254,14 @@ const extra = {
 export const httpApi = {
   ...api,
   ...extra,
+  round: {
+    ...api.round,
+    input: api.round.input.extend({ includeBookingChoices: z.literal('1').optional() }),
+  },
+  createPlan: {
+    ...api.createPlan,
+    input: api.createPlan.input.extend({ comment: text.optional() }),
+  },
   next: {
     ...api.next,
     input: api.next.input.extend({

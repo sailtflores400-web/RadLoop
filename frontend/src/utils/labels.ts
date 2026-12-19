@@ -5,6 +5,7 @@ export const labels: Record<string, string> = {
   uncertain: '不确定',
   conflict: '冲突',
   clarify: '澄清',
+  withdraw: '撤销建议',
   evaluated: '已评价',
   explicitly_not_evaluated: '明确未评价',
   other_only: '仅评价其他目标',

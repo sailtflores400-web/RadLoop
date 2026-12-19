@@ -5,6 +5,7 @@ import time
 from urllib.parse import urlsplit
 
 import httpx
+import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -32,23 +33,31 @@ def until(get_result, worker):
     raise AssertionError("timed out waiting for the independent Worker")
 
 
-def test_http_handoff(database, monkeypatch, tmp_path):
+@pytest.mark.parametrize("protocol", ["contract", "sglang"])
+def test_http_handoff(database, monkeypatch, tmp_path, protocol):
+    chat = protocol == "sglang"
+    path = "/v1/chat/completions" if chat else "/v1/candidates"
+    prompt = "radloop-extract-v1" if chat else "test-only"
     records = []
 
     def reply(data):
-        records.append(json.loads(data))
+        body = json.loads(data)
+        records.append(json.loads(body["messages"][1]["content"]) if chat else body)
         if records[-1] != sample("schedule"):
             return 422, b"", 0
-        return (
-            200,
-            (ROOT / "inference/examples/responses/schedule.json").read_bytes(),
-            0,
-        )
+        result = (ROOT / "inference/examples/responses/schedule.json").read_bytes()
+        if chat:
+            message = {"role": "assistant", "content": result.decode()}
+            result = json.dumps(
+                {"choices": [{"message": message, "finish_reason": "stop"}]}
+            ).encode()
+        return 200, result, 0
 
-    with gateway(reply) as endpoint:
+    with gateway(reply, path) as endpoint:
         config = tmp_path / "replacement.toml"
         config.write_text(
-            f'provider = "http"\nendpoint = "{endpoint}"\nmodel = "isolated-peer"\nprompt = "test-only"\n'
+            f'provider = "http"\nendpoint = "{endpoint}"\nmodel = "isolated-peer"\nprompt = "{prompt}"\n'
+            + ('protocol = "sglang"\n' if chat else "")
         )
         monkeypatch.setenv("RADLOOP_INFERENCE_CONFIG", str(config))
         with (
@@ -103,10 +112,23 @@ def test_http_handoff(database, monkeypatch, tmp_path):
             current = patient.get(url)
             pub = current["published"]["id"]
             patient.post(url + "/acknowledgements", version(current, publicationId=pub))
+            monitor = manager.get("/system/monitor")
+            services = monitor["services"]
             assert all(
                 row["status"] == "ONLINE"
-                for row in manager.get("/system/monitor")["services"]
+                for row in services
+                if row["name"] != "推理服务"
             )
+            service = next(row for row in services if row["name"] == "推理服务")
+            assert monitor["activity"]["sent"] == monitor["activity"]["responses"] == 1
+            assert monitor["activity"]["modelReplies"] == 0
+            if chat:
+                assert monitor["configuration"]["modelStatus"] == "UNVERIFIED"
+                assert service["status"] == "DEGRADED"
+                assert service["description"] == "SGLang 协议 · 服务标识未核实"
+            else:
+                assert service["status"] == "ONLINE"
+                assert service["description"] == "HTTP 契约提供方 · 健康 · 最近推理成功"
             session = patient.token
             previous_origin = base
             port = urlsplit(previous_origin).port
@@ -133,8 +155,9 @@ def test_http_handoff(database, monkeypatch, tmp_path):
             job = until(finished, w)
             assert job.metadata_snapshot == {
                 "provider": "http",
+                "protocol": protocol,
                 "model": "isolated-peer",
-                "prompt": "test-only",
+                "prompt": prompt,
                 "contract": "1.0",
             }
             assert job.mapping == {"d1": v}

@@ -13,6 +13,7 @@ from backend.models.identity import Patient
 from .coordination import external
 from .core import digest, get, one, rows
 from .documents import sign
+from .facts import exam_key
 from .jobs import recheck
 from .plans import bookings, current_plan, register_task
 from .query import in_period, match, page
@@ -124,7 +125,7 @@ def apply_row(ctx, source, row, people, targets, parents):
             )
             return
         plan = current_plan(ctx, r)
-        valid(not row.get("exam") or row["exam"] == plan.exam)
+        valid(not row.get("exam") or exam_key(row["exam"]) == exam_key(plan.exam))
         valid(in_period(day, plan.period))
         require(not bookings(ctx.db, r, plan), "已有可能匹配的预约")
         require(

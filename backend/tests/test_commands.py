@@ -221,6 +221,14 @@ def test_ambiguous_booking_stays_with_doctor(doctor, nurse, bound):
     b = book(doctor, pid, t, code="B")
     tid = nurse.get(task)["id"]
     assert a["id"] not in str(nurse.get(url)) and b["id"] not in str(nurse.get(url))
+    include = {"includeBookingChoices": "1"}
+    assert "bookingChoices" not in doctor.get(url)
+    assert {x["id"] for x in doctor.get(url, body=include)["bookingChoices"]} == {
+        a["id"],
+        b["id"],
+    }
+    for user in (nurse, p):
+        assert user.get(url, body=include, status=403)["code"] == "FORBIDDEN"
     nurse.post("/appointments/" + a["id"] + "/link", version(a, taskId=tid), status=422)
     assert not p.get(url)["appointments"]
     doctor.post(
@@ -228,6 +236,70 @@ def test_ambiguous_booking_stays_with_doctor(doctor, nurse, bound):
         version(doctor.get(url), appointmentId=b["id"], reason="与外院核实"),
     )
     assert nurse.get(task)["appointmentId"] == b["id"]
+    assert not doctor.get(url, body=include)["bookingChoices"]
+
+
+def test_booking_choices_are_matched_before_paging(doctor, api, database):
+    from .test_imports import batch
+    from .test_plans import plan, register
+
+    pid, t = record(doctor)
+    first = book(doctor, pid, t, code="first")
+    second = doctor.post(
+        "/appointments/external",
+        {
+            "patientId": pid,
+            "targetId": t["id"],
+            "code": "second",
+            "exam": "胸部　CT",
+            "date": "2026-09-11",
+            "slot": "上午",
+            "hospital": "虚构医院",
+        },
+    )
+    # Two true matches precede an entire page of other examination protocols.
+    number = doctor.get("/patients/" + pid)["number"]
+    identifier = doctor.get("/followup-targets")["items"][0]["identifier"]
+    newer = [
+        {
+            "number": number,
+            "targetIdentifier": identifier,
+            "code": f"other-{i}",
+            "exam": "低剂量胸部 CT",
+            "date": "2026-09-10",
+            "slot": "上午",
+            "hospital": "虚构医院",
+        }
+        for i in range(200)
+    ]
+    doctor.post("/imports", batch("APPOINTMENT", *newer))
+    recent = doctor.get("/appointments", body={"status": "BOOKED", "pageSize": 200})
+    assert recent["total"] == 202
+    assert all(x["exam"] == "低剂量胸部 CT" for x in recent["items"])
+    r = doctor.post("/followup-plans", {"plan": plan(pid, t["id"])})
+    url = "/rounds/" + r["id"]
+    assert register(doctor, doctor.get(url), status=409)["code"] == "AMBIGUOUS_BOOKING"
+    include = {"includeBookingChoices": "1"}
+    other = api.login("docb", database)
+    assert other.get(url, body=include, status=403)["code"] == "FORBIDDEN"
+    details = doctor.get(url, body=include)
+    choices = details["bookingChoices"]
+    assert [x["id"] for x in choices] == [second["id"], first["id"]]
+    assert all(set(x) == {"id", "hospital", "date", "slot"} for x in choices)
+    select_url = url + "/appointment-selection"
+    refused = doctor.post(
+        select_url,
+        version(details, appointmentId=recent["items"][0]["id"], reason="项目不符"),
+        status=422,
+    )
+    assert refused["code"] == "INVALID_INPUT"
+    assert not doctor.get(url)["task"] and not doctor.get(url)["appointments"]
+    doctor.post(
+        select_url, version(details, appointmentId=second["id"], reason="人工核实")
+    )
+    assert not doctor.get(url, body=include)["bookingChoices"]
+    register(doctor, doctor.get(url))
+    assert doctor.get(url)["task"]["appointmentId"] == second["id"]
 
 
 def test_no_booking_after_exam(doctor, nurse, bound):
@@ -239,6 +311,7 @@ def test_no_booking_after_exam(doctor, nurse, bound):
     )
     ap = book(doctor, pid, doctor.get(url)["target"])
     assert ap["id"] not in str(nurse.get(url))
+    assert not doctor.get(url, body={"includeBookingChoices": "1"})["bookingChoices"]
     nurse.post(
         "/appointments/" + ap["id"] + "/link",
         version(ap, taskId=nurse.get(task)["id"]),

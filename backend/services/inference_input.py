@@ -4,24 +4,17 @@ import re
 import unicodedata
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import select
-
 from backend.errors import valid
 from backend.models.clinical import Examination, Report, ReportVersion, Round, Target
 from backend.models.identity import Patient
 from inference.contract import CONTRACT_VERSION
 
 from .comparison import before, selected
-from .core import get
+from .core import get, one
 
 
 def latest(db, d):
-    return db.scalar(
-        select(ReportVersion)
-        .where(ReportVersion.report_id == d.id)
-        .order_by(ReportVersion.version.desc())
-        .limit(1)
-    )
+    return one(db, ReportVersion, ReportVersion.report_id == d.id)
 
 
 # Reject rather than redact in place. Quote offsets must stay relative to the exact original.
@@ -33,19 +26,22 @@ IDENTIFIERS = re.compile(
 
 
 def unsafe_text(patient, values):
+    # Normalize both sides for comparison only. The signed text keeps its offsets.
+    identifiers = tuple(
+        unicodedata.normalize("NFKC", token).strip()
+        for token in (patient.name, patient.phone, patient.number)
+        if token
+    )
     for value in values:
         plain = unicodedata.normalize("NFKC", value)
-        if any(
-            token and token in plain
-            for token in (patient.name, patient.phone, patient.number)
-        ):
+        if any(token and token in plain for token in identifiers):
             return True
         if IDENTIFIERS.search(plain) or IDENTIFIERS.search(re.sub(r"[\s-]", "", plain)):
             return True
     return False
 
 
-def model_input(db, d, v, r=None, *, cache=None):
+def model_input(db, d, v, r=None, *, cache=None, contract=CONTRACT_VERSION):
     p = get(db, Patient, d.patient_id)
     versions = [v]
     if v.parent_id:
@@ -90,7 +86,7 @@ def model_input(db, d, v, r=None, *, cache=None):
         )
         mapping[ref] = item.id
     kind = {"RECHECK": "evaluation", "SUPPLEMENT": "addendum"}.get(d.kind, "schedule")
-    payload = {"schemaVersion": CONTRACT_VERSION, "documents": docs, "kind": kind}
+    payload = {"schemaVersion": contract, "documents": docs, "kind": kind}
     target_id = v.target_ids[0] if len(v.target_ids) == 1 else None
     if kind != "schedule":
         r = r or get(db, Round, d.round_id)
@@ -113,7 +109,9 @@ def fresh(db, j):
         ):
             return False
     r = get(db, Round, j.round_id) if j.round_id else None
-    payload, mapping, target, unsafe = model_input(db, d, v, r)
+    payload, mapping, target, unsafe = model_input(
+        db, d, v, r, contract=j.metadata_snapshot["contract"]
+    )
     return not unsafe and (payload, mapping, target) == (
         j.payload,
         j.mapping,

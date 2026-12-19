@@ -4,7 +4,7 @@ import logging
 import os
 import signal
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import timedelta
 from threading import Event
 
@@ -12,8 +12,9 @@ from sqlalchemy import and_, or_, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
-from inference.contract import CONTRACT_VERSION
-from inference.provider import Config, infer
+from inference.contract import FORMATS
+from inference.provider import Config, infer, model_status
+from inference.sglang import Transport
 from inference.validation import Failure, request, validate
 
 from .db import engine, ready
@@ -36,14 +37,27 @@ class Lease:
 
 
 def heartbeat(config, worker_id):
+    status = None
+    if config.protocol == "sglang":
+        with Session(engine()) as db:
+            enabled = get(db, Settings, "site").data["aiEnabled"]
+        if enabled:
+            status = model_status(config)
     with Session(engine()) as db, db.begin():
         stmt = pg_insert(Heartbeat).values(
-            id=worker_id, config_key=config.fingerprint(), provider=config.provider
+            id=worker_id,
+            config_key=config.fingerprint(),
+            provider=config.provider,
+            model_status=status,
         )
         db.execute(
             stmt.on_conflict_do_update(
                 index_elements=["id"],
-                set_={"updated_at": now(), "version": Heartbeat.version + 1},
+                set_={
+                    "updated_at": now(),
+                    "version": Heartbeat.version + 1,
+                    "model_status": status,
+                },
             )
         )
 
@@ -73,7 +87,7 @@ def _claim(config, worker_id, lease_seconds):
             .where(
                 # Local reconciliation never sends the original to an adapter.
                 # A compatible worker can finish it after the provider changes.
-                Job.metadata_snapshot["contract"].as_string() == CONTRACT_VERSION,
+                Job.metadata_snapshot["contract"].as_string().in_(tuple(FORMATS)),
                 or_(Job.config_key == config.fingerprint(), Job.stage == "RECONCILE"),
                 or_(
                     and_(Job.status == "QUEUED", Job.available_at <= at),
@@ -131,7 +145,9 @@ def _claim(config, worker_id, lease_seconds):
         return Lease(j.id, attempt.id, j.stage, j.patient_id, j.payload, j.mapping)
 
 
-def commit(config, lease, *, result=None, error=None, reconciler=None):
+def commit(
+    config, lease, *, result=None, error=None, reconciler=None, observation=None
+):
     from .services.issue_history import supersede_candidates
     from .services.reconciliation import reconcile
 
@@ -139,6 +155,12 @@ def commit(config, lease, *, result=None, error=None, reconciler=None):
         lock(db, "authorization", shared=True)
         lock(db, "patient/" + lease.patient_id)
         j = db.get(Job, lease.job_id, with_for_update=True)
+        # If the lease changed while waiting for the HTTP peer, the old attempt
+        # can still report its own traffic. It cannot change the active result.
+        if observation is not None and lease.stage == "INFER":
+            attempt = db.get(Attempt, lease.token, with_for_update=True)
+            if attempt and attempt.job_id == lease.job_id and attempt.transport is None:
+                modify(attempt, transport=asdict(observation))
         if not (
             j
             and j.status == "RUNNING"
@@ -147,7 +169,8 @@ def commit(config, lease, *, result=None, error=None, reconciler=None):
             and j.mapping == lease.mapping
             and j.payload == lease.payload
             and j.stage == lease.stage
-            and j.metadata_snapshot["contract"] == CONTRACT_VERSION
+            and j.metadata_snapshot["contract"] in FORMATS
+            and j.metadata_snapshot["contract"] == lease.payload.get("schemaVersion")
             and (j.stage == "RECONCILE" or j.config_key == config.fingerprint())
         ):
             return False
@@ -214,20 +237,32 @@ def step(config, worker_id, *, provider=None, reconciler=None):
     lease = claim(config, worker_id)
     if not lease:
         return False
+    observation = (
+        Transport()
+        if lease.stage == "INFER" and config.provider == "http" and provider is None
+        else None
+    )
     try:
         result = None
         if lease.stage == "INFER":
             req = request(json.dumps(lease.payload).encode())
-            result = infer(req, config, provider=provider)
-        commit(config, lease, result=result, reconciler=reconciler)
+            result = infer(req, config, provider=provider, observation=observation)
+        commit(
+            config, lease, result=result, reconciler=reconciler, observation=observation
+        )
     except Failure as e:
-        commit(config, lease, error=e)
+        commit(config, lease, error=e, observation=observation)
     # The lease and retry budget must also cover unknown provider or reconciliation failures.
     except Exception as exc:  # noqa: BLE001
         logging.getLogger(__name__).error(
             "Worker %s failure %s", lease.stage, type(exc).__name__
         )
-        commit(config, lease, error=Failure(lease.stage + "_ERROR", True))
+        commit(
+            config,
+            lease,
+            error=Failure(lease.stage + "_ERROR", True),
+            observation=observation,
+        )
     return True
 
 

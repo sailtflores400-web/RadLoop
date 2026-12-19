@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react'
+import { Link } from 'react-router-dom'
 import { Alert, Progress, Popover } from '@arco-design/web-react'
 import { useQuery } from '@tanstack/react-query'
 import { mockEnabled } from '@/app/config'
@@ -13,6 +14,27 @@ import { label, options } from '@/utils/labels'
 import type { JobSummary } from '@/contracts/audit'
 
 const active = (status: string) => ['QUEUED', 'RUNNING'].includes(status)
+const emptyExtraction = (job: Pick<JobSummary, 'diagnostics'>) =>
+  job.diagnostics?.extraction === 'not_mentioned'
+function explanation(error: string) {
+  if (mockEnabled) return error
+  const [stage, code] = error.split(' · ')
+  if (code === 'STALE_INPUT') return '原件或对照已变化，旧结果未采用。'
+  if (code === 'DISABLED') return '智能核查已关闭。'
+  if (stage === 'RECONCILE') return '业务核对未完成，请核实台账和任务记录。'
+  if (code === 'UNAVAILABLE' || code === 'TIMEOUT' || code === 'HTTP_429')
+    return '模型服务暂不可用，未取得可用候选。'
+  if (code === 'INPUT_LIMIT' || code === 'HTTP_400') return '模型无法接收当前输入，请核对原件及长度。'
+  if (code === 'IDENTIFIER_IN_TEXT') return '原文疑似包含身份信息，未送交模型。'
+  if (
+    code?.includes('QUOTE') ||
+    code?.includes('REPLACEMENT') ||
+    code?.includes('TARGET') ||
+    code === 'INVALID_SPAN'
+  )
+    return '候选引文、目标或版本未通过核对。'
+  return '未取得可用的核查结果。'
+}
 export function JobProgress({ id }: { id: string }) {
   const me = useMe(),
     sent = useRef('')
@@ -31,7 +53,13 @@ export function JobProgress({ id }: { id: string }) {
     <Async query={query}>
       {(job) => (
         <Alert
-          type={job.status === 'SUCCEEDED' ? 'success' : active(job.status) ? 'info' : 'warning'}
+          type={
+            active(job.status)
+              ? 'info'
+              : job.status === 'SUCCEEDED' && !emptyExtraction(job)
+                ? 'success'
+                : 'warning'
+          }
           title={'核查任务 ' + job.id.slice(0, 8) + ' · ' + label(job.status)}
           content={
             <div>
@@ -50,9 +78,20 @@ export function JobProgress({ id }: { id: string }) {
                   )}
                 </div>
               ) : (
-                <span>
-                  已处理 {job.processed} 份文档。{job.errors.join('；')}
-                </span>
+                <>
+                  {(job.processed > 0 || !job.errors.length) && (
+                    <span>已处理 {job.processed} 份文档。</span>
+                  )}
+                  {job.errors.length > 0 && (
+                    <span>
+                      {[...new Set(job.errors.map(explanation))].join(' ')}请查看原文，可继续人工办理。
+                    </span>
+                  )}
+                  {emptyExtraction(job) && '未提取到相关候选，请核对原文。'}
+                  {job.patientId && me.permissions.includes('patient.read') && (
+                    <Link to={'/doctor/patients/' + job.patientId + '?tab=reports'}>查看档案与报告</Link>
+                  )}
+                </>
               )}
             </div>
           }
@@ -120,16 +159,27 @@ export function JobQueue({ onJob, enabled = true }: { onJob?: (id: string) => vo
           (j) => (
             <>
               <Status value={j.status} />
+              {me.role === 'DOCTOR' && emptyExtraction(j) && <div className="small">未提取到候选</div>}
               {j.diagnostics?.configurationChanged && <div className="small muted">原配置</div>}
             </>
           ),
           110,
         ),
-        col('异常摘要', (j) => <Ellipsis text={j.errors.join('；') || '—'} width={185} />),
+        col('异常摘要', (j) => (
+          <Ellipsis
+            text={(me.role === 'DOCTOR' ? j.errors.map(explanation) : j.errors).join('；') || '—'}
+            width={185}
+          />
+        )),
         col(
           '操作',
           (j) => (
             <div className="actions">
+              {onJob && j.errors.length > 0 && me.role === 'DOCTOR' && (
+                <button className="text-link" onClick={() => onJob(j.id)}>
+                  查看原因
+                </button>
+              )}
               {!j.diagnostics?.configurationChanged &&
               ['FAILED', 'PARTIAL_FAILED'].includes(j.status) &&
               (me.role === 'ADMIN' || me.permissions.includes('audit.create')) ? (
@@ -145,7 +195,7 @@ export function JobQueue({ onJob, enabled = true }: { onJob?: (id: string) => vo
                 </Command>
               ) : onJob ? (
                 <button className="text-link" onClick={() => onJob(j.id)}>
-                  查看进度
+                  {me.role === 'DOCTOR' && emptyExtraction(j) ? '核对原文' : '查看进度'}
                 </button>
               ) : (
                 '—'

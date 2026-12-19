@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from backend.contracts import routes, schema
 from backend.errors import allow, require
 from backend.models.base import now, uid, value
-from backend.models.clinical import Publication, Round
+from backend.models.clinical import CaseVersion, Plan, Publication, ReportVersion, Round
 from backend.models.execution import Task
 from backend.models.identity import (
     Account,
@@ -44,21 +44,25 @@ def get(db, model, key):
     return row
 
 
+def _ordered(model, clauses):
+    """Keep single-record and grouped reads on the same business revision."""
+    stmt = select(model).where(*clauses)
+    if model in (CaseVersion, ReportVersion):
+        # Immutable revisions have a per-document sequence, even if clocks drift.
+        return stmt.order_by(model.version.desc(), model.id)
+    if model is Plan:
+        # Plan.version is an optimistic lock on one row, not the plan sequence.
+        # Each revision supersedes its predecessor, including edits to drafts.
+        stmt = stmt.order_by(Plan.status == "SUPERSEDED")
+    return stmt.order_by(model.created_at.desc(), model.id)
+
+
 def rows(db, model, *clauses):
-    return list(
-        db.scalars(
-            select(model).where(*clauses).order_by(model.created_at.desc(), model.id)
-        )
-    )
+    return list(db.scalars(_ordered(model, clauses)))
 
 
 def one(db, model, *clauses):
-    return db.scalar(
-        select(model)
-        .where(*clauses)
-        .order_by(model.created_at.desc(), model.id)
-        .limit(1)
-    )
+    return db.scalar(_ordered(model, clauses).limit(1))
 
 
 def insert(db, model, **values):

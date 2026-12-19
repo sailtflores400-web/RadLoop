@@ -10,7 +10,7 @@ from .comparison import selected
 from .core import LIVE, get, rows
 from .documents import in_round, report_view
 from .external_receipt import pending as receipt_pending
-from .plans import bookings
+from .plans import bookings, can_choose_booking
 from .query import match, overdue, page
 from .scope import Scope
 from .tasks import handover_view
@@ -226,9 +226,22 @@ def recommendation(s, rec):
     )
 
 
-def round_detail(s, r):
+def round_detail(s, r, *, include_booking_choices=False):
+    if include_booking_choices:
+        allow(s.role == "DOCTOR")
+        s.ctx.can("followup.plan", "appointment.read")
     data = round_view(s, r)
     t = s.task_for.get(r.id)
+    if include_booking_choices:
+        # Reuse the registration match, independent of the appointments list page.
+        plan = s.plans[r.id][0]
+        data["bookingChoices"] = []
+        if r.status == "OPEN" and plan.status == "ACTIVE" and can_choose_booking(t):
+            data["bookingChoices"] = [
+                a.fields("id date hospital slot")
+                for a in bookings(s.db, r, plan)
+                if a.round_id is None
+            ]
     # Only the signed-in owner may see a uniquely compatible late arrival.
     # Multiple matches require a doctor's choice and expose no unrelated IDs.
     if (
@@ -434,7 +447,9 @@ def read(ctx, q, key):
         s = Scope(ctx, item.patient_id)
         if model == Round:
             allow(key in s.rounds)
-            return round_detail(s, item)
+            return round_detail(
+                s, item, include_booking_choices=q.get("includeBookingChoices") == "1"
+            )
         allow(key in s.tasks and ctx.role != "PATIENT")
         return task_view(s, item)
     s = Scope(ctx, q.get("patientId"))

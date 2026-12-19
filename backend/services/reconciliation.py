@@ -17,11 +17,11 @@ from backend.models.clinical import (
 from backend.models.execution import Appointment, Ledger, Task
 from backend.models.identity import Patient
 from backend.models.work import Finding, Job, Result, Support
-from inference.contract import CONTRACT_VERSION
+from inference.contract import FORMATS
 
 from .assessment import reconcile_evaluations
 from .core import LIVE, digest, insert, modify, rows
-from .facts import Candidate, period
+from .facts import Candidate, exam_key
 from .query import bounds
 
 
@@ -132,7 +132,7 @@ class Chart:
             .where(
                 Job.patient_id == self.pid,
                 Job.status != "CANCELLED",
-                Job.metadata_snapshot["contract"].as_string() == CONTRACT_VERSION,
+                Job.metadata_snapshot["contract"].as_string().in_(tuple(FORMATS)),
             )
             .order_by(Job.created_at.desc())
         )
@@ -160,10 +160,13 @@ class Chart:
             if d.status != "VERIFIED":
                 continue
             facts = result.validated["result"]["candidates"]
-            if not facts and d.kind in ("RECHECK", "SUPPLEMENT"):
+            if not facts and d.kind == "RECHECK":
                 facts = [{"assessment": "not_mentioned", "evidence": []}]
+            if not facts and d.kind == "SUPPLEMENT":
+                # The supplement may only add or withdraw a recommendation.
+                facts = [{}]
             for fact in facts:
-                yield Candidate(j, result, d, v, fact)
+                yield Candidate(j, result, d, v, fact, self.targets)
 
     def issue(
         self,
@@ -210,6 +213,10 @@ class Chart:
         if old and old.status == "PENDING_REVIEW":
             if all(getattr(old, k) == v for k, v in data.items()):
                 return
+            # Approvals carry the recommendation version. A second source can
+            # change the supporting quotes without changing the proposed date.
+            if rec and rec.id == old.recommendation_id:
+                modify(rec)
             modify(old, status="STALE", note="核对事实或证据已更新")
             self.db.flush()
         item = insert(
@@ -237,24 +244,20 @@ class Chart:
             for c in ordered
             if c.doc.kind == "ORIGINAL" and c.fact["action"] == "recommend"
         ]
-        formal = [
-            c
-            for c in ordered
-            if c.doc.kind == "CONSULT"
-            and c.version.conclusion == "CONFIRMED"
-            and c.version.parent_id
-            and c.fact["action"] == "replace"
-        ]
+        item = self.targets.get(group)
+        formal = [c for c in ordered if c.confirmed_change(item)]
         if (
             not original
             and not formal
-            and all(c.fact["action"] == "discussion" for c in cs)
+            and all(
+                c.fact["action"] == "discussion"
+                or (c.doc.kind == "CONSULT" and c.version.conclusion == "DISCUSSION")
+                for c in cs
+            )
         ):
             return
         candidate = (formal or original or ordered)[-1]
-        linked = self.confirmed.get(candidate.identity)
-        target = candidate.job.target_id or (linked.target_id if linked else None)
-        item = self.targets.get(target)
+        target = group if group in self.targets else None
         r = next(
             (
                 row
@@ -272,7 +275,7 @@ class Chart:
             None,
         )
         task = self.tasks.get(r.id) if r else None
-        proposed = period(candidate.fact["timing"])
+        proposed = candidate.proposed_period(candidate.fact, item)
         decided = bool(r and all(self.confirmed.get(c.identity) == r for c in cs))
         if decided and task:
             return
@@ -290,7 +293,7 @@ class Chart:
                 a
                 for a in self.appointments
                 if a.target_id == target
-                and a.exam == candidate.fact["exam"]
+                and exam_key(a.exam) == exam_key(candidate.fact["exam"])
                 and (not a.round_id or (r and a.round_id == r.id))
                 and start <= a.date <= end
             ]
@@ -351,8 +354,11 @@ class Chart:
             not item
             or not proposed
             or not (original or formal)
-            or any(len(c.fact["exam"]) > 80 for c in ordered)
-            or any(c.fact["action"] in ("conflict", "uncertain") for c in ordered)
+            or any(
+                c.fact["action"] in ("conflict", "uncertain")
+                for c in ordered
+                if c.version.conclusion != "DISCUSSION"
+            )
         ):
             create(
                 "DATA_GAP",
@@ -360,15 +366,26 @@ class Chart:
                 "核实原文、目标与时间，不能据此判定漏登",
             )
             return
-        if any(c.fact["target"] != item.label for c in cs):
-            create("DATA_GAP", "候选目标与已关联目标不一致", "请逐条核实目标")
-            return
         superseded = {c.version.parent_id for c in formal}
         effective = formal + [c for c in original if c.version.id not in superseded]
+        if any(not c.cites_target(item, c.fact) for c in effective):
+            create("DATA_GAP", "候选目标与引文待核实", "请核实当前原句与目标的对应关系")
+            return
+        if any(
+            c.fact["qualifiers"]
+            or len(c.fact["exam"]) > 80
+            or c.fact["exam"] == "未说明"
+            for c in effective
+        ):
+            create("DATA_GAP", "复查条件或项目待核实", "核实生效条件和检查项目后再办理")
+            return
         if (
-            any(not period(c.fact["timing"]) for c in effective)
+            any(not c.proposed_period(c.fact, item) for c in effective)
             or len(
-                {(digest(period(c.fact["timing"])), c.fact["exam"]) for c in effective}
+                {
+                    (digest(c.proposed_period(c.fact, item)), exam_key(c.fact["exam"]))
+                    for c in effective
+                }
             )
             > 1
         ):
@@ -377,7 +394,10 @@ class Chart:
         if (
             plan
             and not decided
-            and (plan.period != proposed or plan.exam != candidate.fact["exam"])
+            and (
+                plan.period != proposed
+                or exam_key(plan.exam) != exam_key(candidate.fact["exam"])
+            )
         ):
             create("PLAN_CHANGE", "正式依据与本轮计划需核实", "医疗计划须医生明确调整")
         if task:
@@ -404,15 +424,26 @@ class Chart:
         for c in self.candidates():
             if c.job.payload["kind"] == "schedule":
                 resolved = self.confirmed.get(c.identity)
-                if (c.job.target_id, c.version.id) in self.retired or (
+                # Only consider links on this signed version. Other labels in
+                # the patient's history cannot establish the identity of a lesion.
+                links = [
+                    tid
+                    for tid in c.version.target_ids
+                    if tid in self.targets
+                    and self.targets[tid].label == c.fact["target"]
+                ]
+                target = (
+                    resolved.target_id
+                    if resolved
+                    else links[0]
+                    if len(links) == 1
+                    else None
+                )
+                if (target, c.version.id) in self.retired or (
                     resolved and resolved.status != "OPEN"
                 ):
                     continue
-                group = c.job.target_id or (
-                    resolved.target_id
-                    if resolved
-                    else digest([c.doc.id, c.fact["target"], c.fact["exam"]])
-                )
+                group = target or digest([c.doc.id, c.fact["target"], c.fact["exam"]])
                 schedules[group].append(c)
             elif c.job.round_id in self.rounds:
                 evaluation[c.job.round_id].append(c)

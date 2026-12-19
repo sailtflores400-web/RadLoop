@@ -46,10 +46,16 @@ def test_shared_parent_supports_independent_supplements(doctor, nurse, bound):
             path + "/supplement-requests",
             version(doctor.get(path), reportVersionId=vid, reason="请补充对应目标评价"),
         )
-    right_doc = submit(p, right, "右肺上叶结节与原片对照稳定。", vid, day="2026-09-13")
+    right_doc = submit(
+        p,
+        right,
+        "右肺上叶结节与原片对照稳定。",
+        vid,
+        signed_at="2026-09-13T11:30:00+08:00",
+    )
     assert p.get(left)["task"]["needsSupplement"]
     positive = "左肺下叶结节与原片对照稳定。"
-    left_doc = submit(p, left, positive, vid, day="2026-09-13")
+    left_doc = submit(p, left, positive, vid, signed_at="2026-09-13T11:30:00+08:00")
     sid = deliver(nurse, left, other, left_doc)
     verify(doctor, left, sid, positive)
     doctor.post(left + "/completion-reviews", completion(doctor.get(left), sid))
@@ -131,7 +137,13 @@ def test_cannot_request_supplement_on_replaced_material(doctor, nurse, bound):
         nurse,
         url,
         task,
-        submit(p, url, "右肺上叶结节与原片对照稳定。", vid, day="2026-09-13"),
+        submit(
+            p,
+            url,
+            "右肺上叶结节与原片对照稳定。",
+            vid,
+            signed_at="2026-09-13T11:30:00+08:00",
+        ),
     )
     current = doctor.get(url)
     doctor.post(
@@ -157,7 +169,9 @@ def test_changed_parent_retires_descendants_and_manual_proposal(doctor, nurse, b
             url + "/supplement-requests",
             version(doctor.get(url), reportVersionId=parent, reason="请提供原目标评价"),
         )
-        suffix = submit(p, url, "右肺上叶结节对照稳定。", parent, day=day)
+        suffix = submit(
+            p, url, "右肺上叶结节对照稳定。", parent, signed_at=day + "T11:30:00+08:00"
+        )
         parent = deliver(nurse, url, task, suffix)
         descendants.append((suffix, parent))
     doctor.post(
@@ -206,7 +220,7 @@ def test_changed_parent_cannot_be_reused_via_unverified_supplement(
         url,
         "右肺上叶结节与原片对照稳定。",
         doctor.get(material)["currentVersionId"],
-        day="2026-09-13",
+        signed_at="2026-09-13T11:30:00+08:00",
     )
     original = nurse.get(parent)
     correct(doctor, doctor.get(material), "右肺上叶结节原文需重新核实。", [])

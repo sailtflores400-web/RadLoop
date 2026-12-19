@@ -228,7 +228,7 @@ export function RecordActions({ patient: p }: { patient: Patient }) {
                   { value: 'DISCUSSION', label: '讨论意见' },
                 ],
               },
-              { ...target, optional: true },
+              { ...target, label: '关联随访目标（可多选）', multiple: true, optional: true },
               {
                 key: 'parent',
                 label: '会诊对照原件',
@@ -244,7 +244,7 @@ export function RecordActions({ patient: p }: { patient: Patient }) {
               { key: 'signed', label: '签发时间（含时区）', placeholder: 'YYYY-MM-DDTHH:mm:ss+08:00' },
               { ...commentField('报告原文', 'content'), max: 5000 },
             ]}
-            submit={(v) =>
+            submit={(v, selections) =>
               archiveService.sign({
                 patientId: p.id,
                 code: v.code,
@@ -261,7 +261,7 @@ export function RecordActions({ patient: p }: { patient: Patient }) {
                     : v.kind === 'CONFIRMED'
                       ? 'CONFIRMED'
                       : 'DISCUSSION',
-                targetIds: v.target ? [v.target] : [],
+                targetIds: selections.target ?? [],
               })
             }
             success="已保存原文及签发版本"

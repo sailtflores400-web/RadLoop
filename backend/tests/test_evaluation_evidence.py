@@ -1,0 +1,314 @@
+"""Real review endpoints and Worker, with deliberately wrong synthetic candidates."""
+
+import pytest
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from backend.db import engine
+from backend.models.clinical import Decision, Publication
+from backend.models.identity import Audit
+from backend.services.assessment import supported
+from backend.services.reconciliation import Chart
+
+from .test_independent_recommendations import context, fact
+from .test_inference import findings
+from .test_manual import completion, deliver, submit, verify
+from .test_plans import setup, version
+
+
+@pytest.mark.parametrize(
+    "text,positive",
+    [
+        ("右肺上叶结节本次未评价。", False),
+        ("右肺上叶结节较前片大小稳定。", True),
+        ("右肺上叶结节此次没有纳入本次对照范围。", False),
+        ("右肺上叶结节本次暂不作评价。", False),
+        ("右肺上叶结节未作本次比较。", False),
+        ("右肺上叶结节与前片对照，未见明显变化。", True),
+        ("右肺上叶结节与前片相比未见增大。", True),
+        ("左肺下叶结节尚未评价，右肺上叶结节与前片对照稳定。", True),
+        ("右肺上叶结节本次不予对照，左肺下叶结节稳定。", False),
+        ("右肺上叶结节上次未评价，本次与前片对照大小稳定。", True),
+        ("上次右肺上叶结节较前片稳定。", False),
+        ("右肺上叶结节拟在下次进行比较。", False),
+        ("右肺上叶结节的评价本次未进行。", False),
+        ("右肺上叶结节检查已登记。", False),
+        ("此次未将右肺上叶结节列入比较范围。", False),
+        ("本次未对右肺上叶结节进行对照。", False),
+        ("此次右肺上叶结节未能作出评价。", False),
+        ("病史记载右肺上叶结节大小稳定。", False),
+        ("仅转录一月结论“右肺上叶结节大小稳定”。", False),
+        ("请患者于下月复查胸部 CT，对照右肺上叶结节。", False),
+        ("撤销右肺上叶结节于2027年3月复查胸部 CT 的建议。", False),
+        ("右肺上叶结节稳定，左肺下叶结节缩小，但右肺上叶结节本次未作评价。", False),
+        ("右肺上叶结节原记录稳定，建议复查，然而本次未作评价。", False),
+        ("本次未对左肺下叶结节作出评价，右肺上叶结节与前片对照无明显改变。", True),
+        ("右肺上叶结节对照片中未见新增异常。", True),
+        ("既往未对右肺上叶结节行比较，本轮对照原片未见明显变化。", True),
+        ("右肺上叶结节与既往影像比较未见进展。", True),
+        ("本次检查范围未覆盖右肺上叶结节。", False),
+        ("本次评估范围不包括右肺上叶结节。", False),
+        ("本次评估未包括右肺上叶结节。", False),
+        ("右肺上叶结节没有作出明确评价。", False),
+        ("右肺上叶结节未能与上次进行比较。", False),
+        ("右肺上叶结节待取得前片后再行评估。", False),
+        ("复查目的为右肺上叶结节，左肺下叶结节较前缩小。", False),
+        ("复查目的：右肺上叶结节;左肺下叶结节较前缩小。", False),
+        ("右肺上叶结节较前稳定;左肺下叶结节本次未评价。", True),
+        ("右肺上叶结节较前稳定;左肺下叶结节与4月片比较稳定。", True),
+        ("右肺上叶结节较前稳定;本次撤回比较结论。", False),
+        ("右肺上叶结节为前次报告结论。", False),
+        ("右肺上叶结节未见明确对照依据。", False),
+        ("右肺上叶结节拟复查。", False),
+        ("右肺上叶结节及左肺下叶结节均未进行对照。", False),
+        ("右肺上叶结节已对照，未见异常。", True),
+        ("右肺上叶结节较前缩小，待复查时继续对照。", True),
+        ("右肺上叶结节经对照，大小没有明显改变。", True),
+        ("复查对象：右肺上叶结节（见前次报告）。", False),
+        ("就诊原因：右肺上叶结节复查。", False),
+        ("右肺上叶结节本次评价待补，需调取前片。", False),
+        ("复查右肺上叶结节。", False),
+        ("右肺上叶结节（检查目的），左肺下叶结节与前片比较无变化。", False),
+        ("复查对象：右肺上叶结节，与上次对照未见增大。", True),
+        ("右肺上叶结节直径约 6 mm，边界较清。", True),
+        ("右肺上叶结节缩小，建议复查。", True),
+        ("本次未就右肺上叶结节单独作出评价。", False),
+        ("右肺上叶结节，本次暂未进行影像对比。", False),
+        ("右肺上叶结节此次未列入影像学评估范围。", False),
+        ("右肺上叶结节本次未作比较。", False),
+        ("右肺上叶结节同前片对照，未显示明显增大。", True),
+        ("右肺上叶结节未见增大，与既往片对照大小稳定。", True),
+        ("右肺上叶结节与前片比较，没有显示新的异常。", True),
+        ("右肺上叶结节本次经影像复核，未见明显大小变化。", True),
+        ("右肺上叶结节本次未显示，需补充资料。", False),
+        ("右肺上叶结节未显示于本次检查图像中。", False),
+    ],
+)
+def test_worker_and_medical_decision_use_signed_text(
+    doctor, nurse, bound, database, text, positive
+):
+    with context(doctor, nurse, bound, database) as (doc, pid, url, report, patient):
+        vid = report(text, [fact(text, assessment="evaluated")], [])
+        before = doc.get(url)
+        assert before["status"] == "OPEN"
+        assert before["task"]["status"] == "PENDING_REVIEW"
+        assert not patient.get(url)["result"]
+        issues = findings(doc, pid)
+        with Session(engine()) as db:
+            chart = Chart(db, pid)
+            (candidate,) = chart.candidates()
+            assert candidate.version.id == vid
+            assert candidate.fact["assessment"] == "evaluated"
+            (span,) = candidate.fact["evidence"]
+            assert (span["quote"], span["start"], span["end"]) == (text, 0, len(text))
+            assert supported(candidate, chart.targets[before["targetId"]]) is positive
+        if positive:
+            assert not issues
+            verify(doc, url, vid, text)
+            doc.post(url + "/completion-reviews", completion(doc.get(url), vid))
+            assert patient.get(url)["result"]
+            assert doc.get(url)["task"]["status"] == "COMPLETED"
+            return
+
+        (issue,) = issues
+        assert issue["kind"] == "INSUFFICIENT"
+        assert issue["versionIds"] == [vid]
+        refused = verify(doc, url, vid, text, status=409)
+        assert refused["code"] == "STATE_CONFLICT" and "评价" in refused["message"]
+        blocked = doc.post(
+            url + "/completion-reviews", completion(before, vid), status=409
+        )
+        assert blocked["code"] == "REVIEW_REQUIRED"
+        assert not patient.get(url)["result"]
+        after = doc.get(url)
+        assert after["task"] == before["task"] and after["version"] == before["version"]
+        with Session(engine()) as db:
+            assert not set(db.scalars(select(Decision.decision))) & {
+                "CONFIRM_TARGET",
+                "CONFIRM_COMPLETE",
+            }
+            assert list(db.scalars(select(Publication.id))) == [
+                before["published"]["id"]
+            ]
+            errors = db.scalars(select(Audit).filter_by(category="ERROR"))
+            assert {(x.action, x.request_id) for x in errors} == {
+                ("confirmTarget", refused["requestId"]),
+                ("complete", blocked["requestId"]),
+            }
+        doc.post(
+            url + "/supplement-requests",
+            version(
+                after,
+                reportVersionId=vid,
+                reason="请补交本次目标评价",
+                findingId=issue["id"],
+            ),
+        )
+        assert patient.get(url)["task"]["needsSupplement"]
+
+
+@pytest.mark.parametrize(
+    "text,quote,selected",
+    [
+        (
+            "本次临床资料仅提及右肺上叶结节，暂无评价资料。",
+            "临床资料仅提及右肺上叶结节",
+            "本次临床资料仅提及右肺上叶结节，暂无评价资料。",
+        ),
+        (
+            "撤回右肺上叶结节稳定的比较结论。",
+            "右肺上叶结节稳定",
+            "撤回右肺上叶结节稳定的比较结论。",
+        ),
+        (
+            "右肺上叶结节较前增大。右肺上叶结节本次未评价。",
+            "右肺上叶结节较前增大。",
+            "右肺上叶结节较前增大。",
+        ),
+    ],
+)
+def test_partial_or_contradicted_statement(
+    doctor, nurse, bound, database, text, quote, selected
+):
+    with context(doctor, nurse, bound, database) as (doc, pid, url, report, patient):
+        vid = report(text, [fact(quote, assessment="evaluated")], [])
+        assert [f["kind"] for f in findings(doc, pid)] == ["INSUFFICIENT"]
+        verify(doc, url, vid, selected, status=409)
+        assert not patient.get(url)["result"]
+
+
+@pytest.mark.parametrize(
+    "line",
+    ["右肺上叶结节本次暂不作评价。", "复查目的：右肺上叶结节;左肺下叶结节较前缩小。"],
+)
+def test_completion_rechecks_old_verification(doctor, nurse, bound, monkeypatch, line):
+    """Simulate a pre-upgrade review via the old acceptance behavior, never edit the DB."""
+    pid, patient = bound
+    url, task = setup(doctor, pid, nurse)
+    vid = deliver(nurse, url, task, submit(patient, url, line))
+
+    def legacy_review(ctx, r, plan, active, b):
+        return [
+            *b["attribution"],
+            {
+                "versionId": plan.source_version_id,
+                "quote": b["anchorQuote"],
+                "start": 0,
+                "end": len(b["anchorQuote"]),
+            },
+        ]
+
+    with monkeypatch.context() as previous:
+        previous.setattr("backend.services.reviews.target_review", legacy_review)
+        verify(doctor, url, vid, line)
+    result = doctor.post(
+        url + "/completion-reviews", completion(doctor.get(url), vid), status=409
+    )
+    assert "评价" in result["message"]
+    assert not patient.get(url)["result"]
+    assert doctor.get(url)["task"]["status"] == "PENDING_REVIEW"
+    with Session(engine()) as db:
+        decisions = list(db.scalars(select(Decision.decision)))
+        assert decisions.count("CONFIRM_TARGET") == 1
+        assert "CONFIRM_COMPLETE" not in decisions
+
+
+@pytest.mark.parametrize(
+    "note,should_flag",
+    [
+        ("右肺上叶结节原比较意见撤销，本次没有进行评价。", True),
+        ("撤回原评价结论，需重新核实。", True),
+        ("右肺上叶结节原比较结论维持。", False),
+        ("撤销左肺下叶结节对照结论。", False),
+        ("仅建议下次复查右肺上叶结节。", False),
+    ],
+)
+def test_omitted_addendum_reversal_requires_review(
+    doctor, nurse, bound, database, note, should_flag
+):
+    with context(doctor, nurse, bound, database) as (doc, pid, url, report, patient):
+        text = "右肺上叶结节对比后形态如前。"
+        parent = report(text, [fact(text, assessment="evaluated")], [])
+        supplement = report(note, [], [], parent)
+        issues = findings(doc, pid)
+        if should_flag:
+            (issue,) = issues
+            assert issue["kind"] == "DATA_GAP"
+            assert supplement in issue["versionIds"]
+            assert "更正" in issue["summary"]
+            verify(doc, url, supplement, note, status=409)
+            assert (
+                verify(doc, url, parent, text, status=409)["code"] == "EVIDENCE_CHANGED"
+            )
+        else:
+            assert not issues
+        assert not patient.get(url)["result"]
+        assert doc.get(url)["task"]["status"] == "PENDING_REVIEW"
+
+
+@pytest.mark.parametrize(
+    "site,valid",
+    [
+        ("右肺上叶后段结节", True),
+        ("右肺上叶前段结节", False),
+        ("左肺上叶后段结节", False),
+        ("右肺上叶结节", False),
+    ],
+)
+def test_specific_segment_in_anchor_and_current_material(
+    doctor, nurse, bound, site, valid
+):
+    from .test_plans import plan, register
+    from .test_records import sign, target
+
+    pid, patient = bound
+    label = "右肺上叶后段结节"
+    obj = target(doctor, pid, label)
+    anchor = label + "，建议复查。"
+    original = sign(doctor, pid, obj["id"], anchor)
+    source = doctor.get("/reports/" + original["id"])["current"]["id"]
+    proposed = dict(plan(pid, obj["id"], source), targetLabel=label)
+    row = doctor.post("/followup-plans", {"plan": proposed})
+    url = "/rounds/" + row["id"]
+    task = register(doctor, doctor.get(url))
+    path = "/followup-tasks/" + task["id"]
+    assigned = doctor.post(
+        path + "/assign", version(task, nurseId=nurse.get("/auth/me")["id"])
+    )
+    doctor.post(url + "/publications", version(doctor.get(url)))
+    nurse.post(path + "/accept", version(assigned))
+    prefix = "虚构资料𠮷。"
+    line = site + "与既往同层比较大小稳定。"
+    vid = deliver(nurse, url, path, submit(patient, url, prefix + line))
+    reply = verify(
+        doctor,
+        url,
+        vid,
+        line,
+        start=len(prefix),
+        anchor=anchor,
+        status=200 if valid else 409,
+    )
+    if not valid:
+        assert "评价" in reply["message"]
+    doctor.post(
+        url + "/completion-reviews",
+        completion(doctor.get(url), vid),
+        status=200 if valid else 409,
+    )
+    assert bool(patient.get(url)["result"]) is valid
+
+
+@pytest.mark.parametrize("flip", [True, False])
+def test_opposite_side_is_a_distinct_subject_in_one_sentence(flip):
+    from types import SimpleNamespace
+
+    from backend.services.assessment_text import assessment_supported
+
+    target = SimpleNamespace(label="左上区观察灶", identifier="FICTION1")
+    line = (
+        "左上区观察灶对比后变化不明显，右上区观察灶未行比较。"
+        if flip
+        else "左上区观察灶未行比较，右上区观察灶对比后变化不明显。"
+    )
+    assert assessment_supported(target, line, {"start": 0, "end": len(line)}) is flip

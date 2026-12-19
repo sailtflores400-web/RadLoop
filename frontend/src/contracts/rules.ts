@@ -16,6 +16,7 @@ export const permissionsByRole: Partial<Record<Operation, Partial<Record<Role, P
   },
   submitReport: { PATIENT: ['patient.self'], NURSE: ['report.verifyMaterials'] },
   approve: { DOCTOR: ['followup.plan'], NURSE: ['appointment.manage'] },
+  chooseBooking: { DOCTOR: ['appointment.read'] },
   reject: { DOCTOR: ['followup.plan'], NURSE: ['appointment.manage'] },
   feedback: { DOCTOR: ['feedback.manage'], NURSE: ['feedback.manage'], PATIENT: ['patient.self'] },
   logs: { ADMIN: ['admin.audit'], DOCTOR: ['log.read'], NURSE: ['log.read'] },
@@ -54,6 +55,8 @@ export const conditions: Partial<Record<Operation, string>> = {
   recordLedger:
     '按一个目标登记具体来源、起止、覆盖状态，核实人和时点由服务端固定。未明确覆盖时不判断漏登。',
   externalBooking: '同一档案与目标的外部预约可以先于轮次存在，不据此结案或自动创建任务。',
+  round:
+    '仅具备计划办理与预约读取权限的当前主管可传 includeBookingChoices=1。按本轮目标、有效期间和忽略空白的完整检查项目返回未关联预约摘要。提交选择时重新核对。',
   recordBookingReceipt: '仅隔离演示。主管核实已关闭轮次的外院或患者回执。不得代院方取消，不得恢复任务。',
   chooseBooking: '主管核对并指定当前轮次、检查项目、时间范围内的预约，保留选择理由。',
   draftPlan: '同目标仅一个未关闭轮次。草稿对患者不可见，不能登记。',
@@ -78,7 +81,7 @@ export const conditions: Partial<Record<Operation, string>> = {
   acknowledge: '限本人绑定档案且发布记录仍为当前版本。已接收的版本不可重复确认。',
   correctReport: '新增文档版本，旧证据失效。若相关语句已用于结案，标记复核并保留历史决定。',
   createPlan:
-    '同一目标限一个未结束的新轮次。关联病例单须提交同档案当前公开的 caseVersionId，明确目标时必须一致。处置独立文档的漏登事项时需同时提交 findingId 与其 expectedVersion。',
+    '同一目标限一个未结束的新轮次。关联病例单须提交同档案当前公开的 caseVersionId，明确目标时必须一致。处置独立文档的漏登事项时需同时提交 findingId 与其 expectedVersion。可用 comment 记录内部核实依据，发布后患者仅见计划中的复查要求。',
   amendPlan: '限未结束轮次。替代原有效计划并保留旧计划和任务，重新判定待审批改期的范围。',
   register:
     'expectedVersion 指轮次版本。计划须为当前有效版本，已有任务不可重复登记。自动关联同轮次的匹配预约。核查登记需同时提交 findingId 与 findingVersion。',
@@ -104,7 +107,7 @@ export const conditions: Partial<Record<Operation, string>> = {
   complete:
     'expectedVersion 指轮次版本，evidenceIds 为全部当前有效复查材料的报告版本 ID。待医生审核、计划有效且已核实原目标时方可发布结果。下一轮独立审核。',
   confirmTarget:
-    '待医生审核时逐份核实有效版本。按 Unicode 码点选择一条完整原句，校验同一目标、原件版本和对照依据。只有建议、明确未评价、跨目标更正均需核实或补证。',
+    '待医生审核时逐份核实有效版本。按 Unicode 码点选择完整原句，校验同一目标、版本和对照依据。补充件只改他处或仅新增建议时，可用 preserved 明确引用已核验的直接父版评价，同时引用补充范围。明确未评价、撤回或结论不明需补证。',
   next: '独立审核下一轮。重跑冲突、原件更正或对照变动的待审建议失效。只审核时即使迟至结案后收到也不登记。仅在显式提供 registration.roundVersion 并复核结案、依据、计划及登记权限后原子创建新轮次和任务。',
   createJob: '指定患者时须提供 patientId。只排队并固定文档版本，不改变正式计划、任务或结案结果。',
   retryJob: '限失败或部分失败任务。引用原版本重试并保留来源。对管理员只展示技术摘要。',

@@ -1,17 +1,22 @@
 """Point-in-time verification of the doctor's attribution and operational evidence."""
 
-import re
-
 from backend.errors import require, valid
 from backend.models.clinical import Examination, Report, ReportVersion, Round, Target
 from backend.models.execution import Appointment, Ledger
 from backend.models.work import Finding
 
+from .assessment_text import (
+    TERMINATORS,
+    affects_parent,
+    assessment_supported,
+    comparison_dates,
+    correction,
+    mentions,
+    unmatched,
+)
 from .comparison import selected
 from .core import get, one, rows
 from .plans import check_source
-
-TERMINATORS = "。！？；\n"
 
 
 def full_statement(content, start, end):
@@ -31,8 +36,30 @@ def unique_text(content, quote):
     )
 
 
-def mentions(target, text):
-    return target.label in text or target.identifier in text
+def checked_statement(v, q):
+    start, end = q["start"], q["end"]
+    valid(
+        0 <= start < end <= len(v.content) and v.content[start:end] == q["quote"],
+        "评价引文与当前原件不一致",
+    )
+    full_statement(v.content, start, end)
+    return q["quote"].strip()
+
+
+def preserve(ctx, r, target, supplement, parent):
+    valid(
+        supplement.parent_id == parent["versionId"]
+        and get(ctx.db, Report, supplement.report_id).kind == "SUPPLEMENT",
+        "只能引用该补充件直接关联的父版",
+    )
+    check_source(ctx, r.patient_id, parent["versionId"])
+    # Never bypass a current statement about this target by selecting another
+    # sentence in the supplement. A future instruction is not an assessment.
+    require(
+        not affects_parent(target, supplement.content),
+        "补充件涉及本轮评价或有撤回，请直接核实补充原句或补证",
+    )
+    return get(ctx.db, ReportVersion, parent["versionId"])
 
 
 def reference(ctx, r, vid, quote, *, anchor=False):
@@ -59,6 +86,56 @@ def reference(ctx, r, vid, quote, *, anchor=False):
     return {"versionId": vid, "quote": quote, "start": at, "end": at + len(quote)}
 
 
+def assessment_statement(ctx, target, v, q, statement):
+    change = correction(statement) if v.parent_id else None
+    if change:
+        prior = get(ctx.db, ReportVersion, v.parent_id)
+        require(
+            unique_text(prior.content, change[1]) and mentions(target, change[1]),
+            "待替换原句无法唯一定位到本轮目标",
+        )
+        statement = statement[change.end() :]
+    require(
+        assessment_supported(
+            target, v.content, q, replaced=change[1] if change else None
+        ),
+        "原句不能支持本轮目标评价，或同版存在否定、撤回或冲突，请核实或补证",
+    )
+    return statement
+
+
+def recheck_assessments(ctx, r, plan, active, quotes):
+    # Re-use the same review checks on the signed snapshot. Only the current
+    # target set and evidence are authoritative for an unfinished round.
+    stored = {q["versionId"]: q for q in quotes}
+    attribution = []
+    for vid in active:
+        span = stored.pop(vid, None)
+        require(span, "请重新核实本轮评价原句", "REVIEW_REQUIRED")
+        if parent := span.get("preservedVersionId"):
+            prior = stored.pop(parent, None)
+            require(prior, "请重新核实父版评价原句", "REVIEW_REQUIRED")
+            span = dict(span, preserved=prior)
+        attribution.append(span)
+    anchor = stored.pop(plan.source_version_id, {})
+    require(len(stored) <= 1, "请重新核实对照依据", "REVIEW_REQUIRED")
+    bridge = next(iter(stored.values()), {})
+    target_review(
+        ctx,
+        r,
+        plan,
+        active,
+        {
+            "targetId": r.target_id,
+            "attribution": attribution,
+            "anchorVersionId": anchor.get("versionId"),
+            "anchorQuote": anchor.get("quote"),
+            "comparisonVersionId": bridge.get("versionId"),
+            "comparisonQuote": bridge.get("quote"),
+        },
+    )
+
+
 def target_review(ctx, r, plan, active, b):
     target = get(ctx.db, Target, r.target_id)
     valid(b.get("targetId") == target.id, "请明确核实当前目标标识")
@@ -76,60 +153,20 @@ def target_review(ctx, r, plan, active, b):
     )
     for q in spans:
         v = active[q["versionId"]]
-        start, end = q["start"], q["end"]
-        valid(
-            0 <= start < end <= len(v.content) and v.content[start:end] == q["quote"],
-            "评价引文与当前原件不一致",
-        )
-        full_statement(v.content, start, end)
-        statement = q["quote"].strip()
-        # A correction can cite an earlier negative clause. Strip the old wording
-        # only after establishing its unique location and same target.
-        correction = re.match(r"(?:补充)?更正(.+?)(?:一句|一处|为)[，,:：]?", statement)
-        if v.parent_id and correction:
-            prior = get(ctx.db, ReportVersion, v.parent_id)
-            require(
-                unique_text(prior.content, correction[1])
-                and mentions(target, correction[1]),
-                "待替换原句无法唯一定位到本轮目标",
-            )
-            statement = statement[correction.end() :]
-        require(
-            not re.search(
-                r"(未|未能|未予|未作|未做|未进行|无法|不能)(评价|评估|显示|对照|比较)"
-                r"|不在(?:本次)?(?:评价|评估|检查)范围|未纳入(?:评价|评估)|仅记录",
-                statement,
-            ),
-            "明确未评价或只作记录，请先补证",
-        )
-        require(
-            not re.search(
-                r"(?:待|需)(评价|评估|核实|补证)|不确定|无法判定|尚未对照", statement
-            ),
-            "评价不明确，请核实或补证",
-        )
-        # Exclude prospective instructions. This is only a negative evidence
-        # guard. A valid structural match is never an automatic clinical outcome.
-        current = re.split(r"建议|拟于|拟行|计划于|下次|待复查", statement, maxsplit=1)[
-            0
-        ]
-        assertion = current.replace(target.label, "").replace(target.identifier, "")
-        require(
-            mentions(target, current)
-            and re.sub(r"本次|此次|[，。！？、；：,\s]", "", assertion),
-            "仅有目标名称或后续建议，不能作为本轮评价",
-        )
+        statement = checked_statement(v, q)
+        if "preserved" in q:
+            current = dict(q)
+            q = current.pop("preserved")
+            v = preserve(ctx, r, target, v, q)
+            statement = checked_statement(v, q)
+            quotes.append(dict(current, preservedVersionId=v.id))
+        statement = assessment_statement(ctx, target, v, q, statement)
         if len(duplicates) > 1:
             require(
                 target.identifier in q["quote"],
                 "同部位多个目标，需补充唯一病灶标识后复核",
             )
-        comparisons.update(
-            (int(y) if y else None, int(m))
-            for y, m in re.findall(
-                r"(?:与|对照)\s*(?:(\d{4})\s*年\s*)?(\d{1,2})\s*月", statement
-            )
-        )
+        comparisons.update(comparison_dates(target, statement))
         quotes.append(q)
     if plan.source_version_id:
         valid(
@@ -144,10 +181,7 @@ def target_review(ctx, r, plan, active, b):
             ctx.db, Report, get(ctx.db, ReportVersion, plan.source_version_id).report_id
         )
         anchor_date = get(ctx.db, Examination, d.examination_id).exam_date
-        comparisons -= {
-            (anchor_date.year, anchor_date.month),
-            (None, anchor_date.month),
-        }
+        comparisons = unmatched(comparisons, anchor_date)
     if comparisons or b.get("comparisonVersionId"):
         require(b.get("comparisonVersionId"), "对照时间不同，请提供同目标对照依据")
         bridge = reference(ctx, r, b["comparisonVersionId"], b.get("comparisonQuote"))
@@ -155,7 +189,7 @@ def target_review(ctx, r, plan, active, b):
         bd = get(ctx.db, Report, bv.report_id)
         day = get(ctx.db, Examination, bd.examination_id).exam_date
         require(
-            not (comparisons - {(day.year, day.month), (None, day.month)})
+            not unmatched(comparisons, day)
             and (not plan.source_version_id or bv.parent_id == plan.source_version_id),
             "对照原件缺少到本轮原始依据的关联",
         )
@@ -184,5 +218,9 @@ def review_facts(ctx, r, t):
         "ledger": ledger.view("source start end status verified_by")
         if ledger
         else None,
-        "reconciliation": [dict(**f.ref(), basis=f.basis) for f in relevant],
+        "reconciliation": [
+            dict(**f.ref(), basis=f.basis)
+            for f in relevant
+            if not f.basis.get("nextReview")
+        ],
     }

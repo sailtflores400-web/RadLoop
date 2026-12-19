@@ -32,7 +32,7 @@ function Services({ m }: { m: Monitor }) {
             )}
             <b>{s.name}</b>
           </div>
-          <span className="muted clip">{s.description}</span>
+          <span className="muted">{s.description}</span>
           <Status value={s.status} />
         </div>
       ))}
@@ -143,7 +143,7 @@ export function AdminHome() {
           {me.permissions.includes('admin.supervise') && <DepartmentsTable d={d} />}
           <div className="section-grid">
             {monitor.data && (
-              <Card title="AI 推理趋势" extra={mockEnabled ? '文档 / min' : '近 15 分钟 · 成功请求 / 分钟'}>
+              <Card title="AI 推理趋势" extra={mockEnabled ? '文档 / min' : '近 15 分钟 · 提取成功 / 分钟'}>
                 {monitor.data.throughput.length ? (
                   <Chart data={monitor.data.throughput} height={310} />
                 ) : (
@@ -194,6 +194,30 @@ export function MonitorPage() {
     </Async>
   )
 }
+function InferenceActivity({ m }: { m: Monitor }) {
+  const a = m.activity
+  if (!a) return null
+  return (
+    <Card title="调用与办理记录" extra="当前配置 · 累计">
+      <Info
+        items={[
+          ['核查作业', a.jobs + ' 项'],
+          ['提取尝试', a.attempts + ' 次，含 ' + a.retries + ' 次重试'],
+          ['提取结果', '成功 ' + a.succeeded + ' 次，失败或中止 ' + a.failed + ' 次'],
+          ['HTTP 请求', '已发出 ' + a.sent + ' 次，收到响应 ' + a.responses + ' 次'],
+          ['模型返回', a.modelReplies + ' 次'],
+          ['业务核对', a.reconciliations + ' 次，失败或中止 ' + a.reconcileFailed + ' 次'],
+          ['核查事项', a.issues + ' 项，含历史事项'],
+          ['医生办理', a.decisions + ' 条关联决定'],
+        ]}
+      />
+      <p className="small muted mt">
+        提取请求按适配器实际发送记录统计。模型返回须有匹配的模型名、响应标识和生成用量，内容仍须通过校验。
+        {a.unknown > 0 && '另有 ' + a.unknown + ' 次提取尚无传输记录。'}
+      </p>
+    </Card>
+  )
+}
 export function Inference() {
   const monitor = useData('monitor', () => systemService.getMonitor(), null, true, 5000)
   return (
@@ -227,7 +251,18 @@ export function Inference() {
                   ],
                   ['计算资源', m.device],
                   ['任务模式', '后台队列 · 异步核查'],
-                  ['提供方', m.configuration?.provider ?? '—'],
+                  [
+                    '提供方',
+                    m.configuration?.protocol === 'sglang'
+                      ? 'SGLang · 本机 HTTP'
+                      : m.configuration?.provider === 'fixture'
+                        ? '测试提供方'
+                        : m.configuration?.provider === 'off'
+                          ? '关闭'
+                          : m.configuration?.protocol === 'contract'
+                            ? 'HTTP 契约提供方'
+                            : (m.configuration?.provider ?? '—'),
+                  ],
                   ['提示词标识', m.configuration?.prompt ?? '未提供'],
                   [
                     '并发与重试',
@@ -250,12 +285,16 @@ export function Inference() {
                 ]}
               />
             </Card>
-            <Card title="GPU 资源">
-              {m.gpu.length ? <Resources items={m.gpu} /> : <Blank text="未采集 GPU 指标" />}
-            </Card>
+            {m.activity ? (
+              <InferenceActivity m={m} />
+            ) : (
+              <Card title="GPU 资源">
+                {m.gpu.length ? <Resources items={m.gpu} /> : <Blank text="未采集 GPU 指标" />}
+              </Card>
+            )}
           </div>
           <div className="section-grid">
-            <Card title="吞吐趋势" extra={mockEnabled ? '文档 / min' : '近 15 分钟 · 成功请求 / 分钟'}>
+            <Card title="吞吐趋势" extra={mockEnabled ? '文档 / min' : '近 15 分钟 · 提取成功 / 分钟'}>
               {m.throughput.length ? (
                 <Chart data={m.throughput} />
               ) : (
@@ -279,12 +318,11 @@ export function Inference() {
               )
             }
           />
-          <Card
-            title={mockEnabled ? '模拟性能对比' : '性能对比'}
-            extra={mockEnabled ? '文档 / min' : '尚未接入真实模型'}
-          >
-            {m.compare.length ? <Chart data={m.compare} type="bar" /> : <Blank text="无实测对比数据" />}
-          </Card>
+          {mockEnabled && (
+            <Card title="模拟性能对比" extra="文档 / min">
+              <Chart data={m.compare} type="bar" />
+            </Card>
+          )}
         </div>
       )}
     </Async>

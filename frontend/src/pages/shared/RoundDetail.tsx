@@ -31,7 +31,16 @@ export function RoundPage() {
   const { id = '' } = useParams(),
     me = useMe(),
     doctor = me.role === 'DOCTOR'
-  const query = useData('round', () => followupPlanService.getById(id), id)
+  const withChoices =
+    !mockEnabled &&
+    doctor &&
+    me.permissions.includes('followup.plan') &&
+    me.permissions.includes('appointment.read')
+  const query = useData(
+    'round',
+    () => followupPlanService.getById(id, withChoices ? { includeBookingChoices: '1' } : undefined),
+    withChoices ? [id, 'bookingChoices'] : id,
+  )
   const base = doctor ? '/doctor' : '/nurse'
   return (
     <Async query={query}>
@@ -172,7 +181,13 @@ export function RoundPage() {
                         </article>
                       ))
                     ) : (
-                      <Blank text="尚未关联报告" />
+                      <Blank
+                        text={
+                          doctor && r.plan.sourceVersionId
+                            ? '本轮暂无关联材料。计划已有报告依据，制定计划时引用的报告不会自动列为本轮复查材料。'
+                            : '本轮暂无关联材料'
+                        }
+                      />
                     )}
                   </Card>
                 )}

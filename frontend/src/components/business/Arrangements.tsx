@@ -3,7 +3,7 @@ import { Alert, Button, Card, Checkbox, Input, Modal, Tag } from '@arco-design/w
 import { useCan } from '@/stores/session'
 import { Command, commentField, reasonField } from '@/components/forms/Command'
 import { PeriodInput } from '@/components/forms/PeriodInput'
-import { arrangementService, appointmentService, caseSheetService, followupTaskService } from '@/services'
+import { arrangementService, caseSheetService, followupTaskService } from '@/services'
 import type { RoundDetail } from '@/contracts/clinical'
 import type { Period } from '@/contracts/base'
 import { useAction, useData } from '@/hooks/data'
@@ -187,16 +187,7 @@ function DraftEditor({ r }: { r: RoundDetail }) {
 }
 
 function ChooseBooking({ r }: { r: RoundDetail }) {
-  const q = useData(
-    'pending-bookings',
-    () => appointmentService.list({ patientId: r.patientId, status: 'BOOKED', pageSize: 200 }),
-    r.patientId,
-  )
-  const choices =
-    q.data?.items.filter(
-      (a) =>
-        !a.roundId && a.targetId === r.targetId && a.exam === r.plan.exam && within(r.plan.period, a.date),
-    ) ?? []
+  const choices = r.bookingChoices ?? []
   if (choices.length < (r.task ? 1 : 2)) return null
   return (
     <Command

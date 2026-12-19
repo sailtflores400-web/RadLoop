@@ -1,0 +1,133 @@
+{
+  "$defs": {
+    "Document": {
+      "additionalProperties": false,
+      "properties": {
+        "ref": {
+          "pattern": "^d[1-9][0-9]?$",
+          "title": "Ref",
+          "type": "string"
+        },
+        "version": {
+          "exclusiveMinimum": 0,
+          "title": "Version",
+          "type": "integer"
+        },
+        "date": {
+          "format": "date",
+          "title": "Date",
+          "type": "string"
+        },
+        "text": {
+          "maxLength": 32000,
+          "minLength": 1,
+          "pattern": "^[^\\u0000]*[^\\u0000\\s][^\\u0000]*$",
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "ref",
+        "version",
+        "date",
+        "text"
+      ],
+      "title": "Document",
+      "type": "object"
+    },
+    "ReviewInput": {
+      "additionalProperties": false,
+      "properties": {
+        "schemaVersion": {
+          "const": "1.1",
+          "title": "Schemaversion",
+          "type": "string"
+        },
+        "documents": {
+          "items": {
+            "$ref": "#/$defs/Document"
+          },
+          "maxItems": 8,
+          "minItems": 1,
+          "title": "Documents",
+          "type": "array"
+        },
+        "kind": {
+          "const": "evaluation",
+          "title": "Kind",
+          "type": "string"
+        },
+        "target": {
+          "maxLength": 800,
+          "minLength": 1,
+          "pattern": "^[^\\u0000]*[^\\u0000\\s][^\\u0000]*$",
+          "title": "Target",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "documents",
+        "kind",
+        "target"
+      ],
+      "title": "ReviewInput",
+      "type": "object"
+    },
+    "SupplementInput": {
+      "additionalProperties": false,
+      "properties": {
+        "schemaVersion": {
+          "const": "1.1",
+          "title": "Schemaversion",
+          "type": "string"
+        },
+        "documents": {
+          "items": {
+            "$ref": "#/$defs/Document"
+          },
+          "maxItems": 8,
+          "minItems": 2,
+          "title": "Documents",
+          "type": "array"
+        },
+        "kind": {
+          "const": "addendum",
+          "title": "Kind",
+          "type": "string"
+        },
+        "target": {
+          "maxLength": 800,
+          "minLength": 1,
+          "pattern": "^[^\\u0000]*[^\\u0000\\s][^\\u0000]*$",
+          "title": "Target",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "documents",
+        "kind",
+        "target"
+      ],
+      "title": "SupplementInput",
+      "type": "object"
+    }
+  },
+  "discriminator": {
+    "mapping": {
+      "addendum": "#/$defs/SupplementInput",
+      "evaluation": "#/$defs/ReviewInput"
+    },
+    "propertyName": "kind"
+  },
+  "oneOf": [
+    {
+      "$ref": "#/$defs/ReviewInput"
+    },
+    {
+      "$ref": "#/$defs/SupplementInput"
+    }
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}

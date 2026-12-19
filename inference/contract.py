@@ -104,12 +104,15 @@ class Evaluation(Fact):
     ]
 
 
-class Addendum(Fact):
+class Correction(Fact):
     action: Literal["replace", "clarify", "uncertain", "conflict"]
     replaces: Quote
     assessment: Literal[
         "evaluated", "explicitly_not_evaluated", "uncertain", "conflict"
     ]
+
+
+class Addendum(Correction):
     next: Schedule | None
 
 
@@ -145,3 +148,55 @@ response_type = TypeAdapter(Response)
 class Validated(Record):
     result: Response
     status: Literal["not_mentioned", "located"]
+
+
+# Opt-in follow-up format. A future recommendation need not amend an assessment.
+# Keep the 1.0 adapters and exported schemas intact for persisted jobs and peers.
+ReviewVersion = Literal["1.1"]
+(REVIEW_VERSION,) = get_args(ReviewVersion)
+
+
+class ReviewInput(EvaluationInput):
+    schemaVersion: ReviewVersion
+
+
+class SupplementInput(AddendumInput):
+    schemaVersion: ReviewVersion
+
+
+class Withdrawal(Record):
+    target: Text
+    replaces: Quote
+    evidence: list[Quote] = Field(min_length=1, max_length=16)
+
+
+class ReviewResult(EvaluationResult):
+    schemaVersion: ReviewVersion
+    recommendations: list[Schedule] = Field(max_length=32)
+
+
+class SupplementResult(Record):
+    schemaVersion: ReviewVersion
+    kind: Literal["addendum"]
+    candidates: list[Correction] = Field(max_length=32)
+    recommendations: list[Schedule] = Field(max_length=32)
+    withdrawals: list[Withdrawal] = Field(max_length=32)
+
+
+ReviewRequest = Annotated[ReviewInput | SupplementInput, Field(discriminator="kind")]
+ReviewResponse = Annotated[ReviewResult | SupplementResult, Field(discriminator="kind")]
+
+
+class ValidatedReview(Record):
+    result: ReviewResponse
+    status: Literal["not_mentioned", "located"]
+
+
+FORMATS = {
+    CONTRACT_VERSION: (request_type, response_type, Validated),
+    REVIEW_VERSION: (
+        TypeAdapter(ReviewRequest),
+        TypeAdapter(ReviewResponse),
+        ValidatedReview,
+    ),
+}

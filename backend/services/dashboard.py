@@ -182,18 +182,22 @@ def overview(ctx):
             }
         )
 
-    if "caseSheet.read" in grants:
-        out["cases"] = [case_view(s, c) for c in s.cases.values()]
-        out["caseStats"] = case_trend(s)
-    if "followup.read" in grants:
-        out["rounds"] = rounds(s, {})
-        out["taskStats"] = series(Counter(t.status for t in s.tasks.values()))
-        if ctx.role == "DOCTOR":
-            out["trend"] = activity_trend(ctx)
-    if "appointment.read" in grants:
-        out["appointments"] = sorted(
-            appointments(s, {"status": "BOOKED"}), key=lambda x: x["date"]
-        )
+    # The doctor's polling endpoint shares the dashboard's worklist rules,
+    # but needs none of its case text, task projections or trend charts.
+    only_todos = ctx.operation == "todos"
+    if not only_todos:
+        if "caseSheet.read" in grants:
+            out["cases"] = [case_view(s, c) for c in s.cases.values()]
+            out["caseStats"] = case_trend(s)
+        if "followup.read" in grants:
+            out["rounds"] = rounds(s, {})
+            out["taskStats"] = series(Counter(t.status for t in s.tasks.values()))
+            if ctx.role == "DOCTOR":
+                out["trend"] = activity_trend(ctx)
+        if "appointment.read" in grants:
+            out["appointments"] = sorted(
+                appointments(s, {"status": "BOOKED"}), key=lambda x: x["date"]
+            )
     if ctx.role == "PATIENT":
         for c in out["cases"]:
             if c["receipt"] and c["receipt"]["status"] == "PENDING":
@@ -219,7 +223,8 @@ def overview(ctx):
             t = s.tasks[tid]
             for a in acts:
                 if a.kind == "FEEDBACK":
-                    out["feedback"].append(feedback_view(s, t, a))
+                    if not only_todos:
+                        out["feedback"].append(feedback_view(s, t, a))
                     if ctx.role == "DOCTOR" and (
                         a.status == "ESCALATED"
                         or (a.status == "OPEN" and not nurse_handles_feedback(t))

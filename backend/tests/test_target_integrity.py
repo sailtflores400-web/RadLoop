@@ -62,6 +62,20 @@ def test_shared_exam_two_targets(doctor, bound, nurse):
     assert p.get(left)["resultUnderReview"] and not p.get(left)["result"]
 
 
+def test_unscoped_amendment_can_reverse_a_preserved_quote(doctor, bound, nurse):
+    pid, patient = bound
+    url, task = setup(doctor, pid, nurse)
+    original = "右肺上叶结节与原片比较无变化。"
+    path = submit(patient, url, original)
+    vid = deliver(nurse, url, task, path)
+    verify(doctor, url, vid, original)
+    doctor.post(url + "/completion-reviews", completion(doctor.get(url), vid))
+    correct(doctor, doctor.get(path), original + "附记：撤销前述右肺上叶结节评价。", [])
+    assert patient.get(url)["resultUnderReview"] and not patient.get(url)["result"]
+    (issue,) = findings(doctor, pid)
+    assert vid in issue["versionIds"] and doctor.get(url)["status"] == "COMPLETED"
+
+
 def test_recommendation_alone_is_not_evaluation(doctor, bound, nurse):
     pid, p = bound
     url, task = setup(doctor, pid, nurse)
@@ -174,3 +188,42 @@ def test_manual_attribution_of_unlinked_anchor(doctor, bound, nurse):
     verify(doctor, url, vid, line, anchor=anchor)
     doctor.post(url + "/completion-reviews", completion(doctor.get(url), vid))
     assert p.get(url)["result"]
+
+
+def test_scope_excludes_only_truly_unchanged_evidence(doctor, bound, nurse):
+    pid, patient = bound
+    url, task = setup(doctor, pid, nurse)
+    other = target(doctor, pid, "左肺下叶结节")
+    original = "右肺上叶结节与原片比较无变化。"
+    path = submit(patient, url, original + "左肺下叶结节较前增大。")
+    vid = deliver(nurse, url, task, path)
+    verify(doctor, url, vid, original)
+    doctor.post(url + "/completion-reviews", completion(doctor.get(url), vid))
+    correct(
+        doctor, doctor.get(path), original + "左肺下叶结节本次未评价。", [other["id"]]
+    )
+    assert patient.get(url)["result"]
+    correct(
+        doctor,
+        doctor.get(path),
+        original + "左肺下叶结节本次未评价。撤回右肺上叶结节的比较结论。",
+        [other["id"]],
+    )
+    current = patient.get(url)
+    assert current["resultUnderReview"] and not current["result"]
+    (issue,) = findings(doctor, pid)
+    assert "已结案" in issue["summary"] and vid in issue["versionIds"]
+
+
+def test_new_ambiguous_target_after_verification_requires_review(doctor, nurse, bound):
+    pid, patient = bound
+    url, task = setup(doctor, pid, nurse)
+    text = "右肺上叶结节较前稳定。"
+    vid = deliver(nurse, url, task, submit(patient, url, text))
+    verify(doctor, url, vid, text)
+    target(doctor, pid, "右肺上叶结节", "另一个定位")
+    blocked = doctor.post(
+        url + "/completion-reviews", completion(doctor.get(url), vid), status=409
+    )
+    assert "同部位" in blocked["message"]
+    assert not patient.get(url)["result"]

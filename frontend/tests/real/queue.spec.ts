@@ -1,0 +1,106 @@
+import { readFileSync } from 'node:fs'
+import { expect, test } from '@playwright/test'
+import { click, confirm, date, nav, select, track } from '../e2e/actions'
+import { login, openRecord, sign, verifyLedger } from './actions'
+
+function example(name: 'empty' | 'schedule') {
+  return JSON.parse(readFileSync('../inference/examples/inputs/' + name + '.json', 'utf8')).documents[0]
+    .text
+}
+
+// In replay mode an isolated test gateway serves the previously observed empty
+// response. No Playwright request supplies a result, approval or business state.
+test('成功的空提取可直接查证，管理员无候选语义', async ({ page: doc, context }) => {
+  const replay = process.env.RADLOOP_TEST_MODE === 'empty-replay'
+  test.skip(!replay && process.env.RADLOOP_TEST_MODE !== 'fixture')
+  const admin = await context.newPage()
+  const errors = [track(doc), track(admin)]
+  await login(doc, 'doc')
+  await openRecord(doc, { name: '虚构温女士', number: 'F-MISSING-32', phone: '13900000345' })
+  const original = replay
+    ? '薄层重建见右肺上叶结节，左侧胸膜局部增厚。\n建议于2026年9月复查胸部 CT，重点对照右肺上叶结节。'
+    : example('empty')
+  await sign(doc, 'EMPTY', original)
+  await nav(doc, 'AI 智能核查')
+  const row = doc.locator('tbody tr').filter({ hasText: '未提取到候选' })
+  await expect(row).toHaveCount(1, { timeout: 20000 })
+  await click(row, '核对原文')
+  await expect(doc.locator('main')).toContainText('未提取到相关候选，请核对原文。')
+  await expect(doc.locator('main')).not.toContainText('模型服务暂不可用')
+  await click(doc, '查看档案与报告')
+  await expect(doc.locator('main')).toContainText('EMPTY')
+  if (replay) {
+    await click(doc, '新建随访计划')
+    await select(doc, doc.locator('.arco-select').nth(1), 'EMPTY')
+    await select(doc, doc.locator('.arco-select').nth(2), '右肺上叶结节')
+    await doc.getByPlaceholder('请输入复查项目').fill('胸部 CT')
+    await date(doc.getByPlaceholder('请选择复查月份'), '2026-09')
+    await doc.getByPlaceholder('请填写正式复查要求').fill('携带前片复查')
+    await click(doc, '确认计划')
+    await click(doc, '登记任务')
+    await confirm(doc)
+    await expect(doc.locator('main')).toContainText('待分派')
+  }
+  await login(admin, 'manager')
+  await nav(admin, 'AI 推理中心')
+  await expect(admin.locator('main')).toContainText('推理任务队列')
+  await expect(admin.locator('main')).not.toContainText(/未提取到候选|核对原文|右肺上叶|虚构温女士/)
+  expect(errors.flat()).toEqual([])
+})
+
+test('同一漏登事项两窗同时登记，一次双击也只能发送一个命令', async ({ page: doc, context }) => {
+  test.skip(process.env.RADLOOP_TEST_MODE !== 'fixture')
+  const other = await context.newPage()
+  const errors = [track(doc), track(other)]
+  await login(doc, 'doc')
+  await openRecord(doc, { name: '虚构柏女士', number: 'F-CONCURRENT-07', phone: '13900000346' })
+  await verifyLedger(doc)
+  await sign(doc, 'R1', example('schedule'))
+  await nav(doc, '待办事项')
+  const issue = doc.locator('main a').filter({ hasText: '疑似漏登' }).filter({ hasText: '10 月' })
+  await expect(issue).toHaveCount(1, { timeout: 20000 })
+  await issue.click()
+  await click(doc, '确认随访计划')
+  const requirement = '两窗同一安排，携带实际原件。'
+  await doc.getByPlaceholder('请填写正式复查要求').fill(requirement)
+  await login(other, 'doc')
+  await other.goto(doc.url())
+  await other.getByPlaceholder('请填写正式复查要求').fill(requirement)
+  const pages = [doc, other]
+  const arrivals: { url: string; version: number; tab: number }[] = []
+  let release!: () => void
+  const gate = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  const match = '**/api/v1/audit-findings/*/registration'
+  for (const [tab, page] of pages.entries()) {
+    await page.route(match, async (route) => {
+      const r = route.request()
+      arrivals.push({ url: r.url(), version: r.postDataJSON().expectedVersion, tab })
+      await gate
+      await route.continue()
+    })
+  }
+  const replies = Promise.all(pages.map((p) => p.waitForResponse(match, { timeout: 25000 })))
+  const buttons = pages.map((p) => p.getByRole('button', { name: '确认并登记发布' }))
+  try {
+    await Promise.all([buttons[0].dblclick(), buttons[1].click()])
+    await expect.poll(() => arrivals.length).toBe(2)
+    for (const button of buttons) await expect(button).toBeDisabled()
+  } finally {
+    release()
+  }
+  const responses = await replies
+  expect(responses.map((r) => r.status()).sort()).toEqual([200, 409])
+  expect(new Set(arrivals.map((r) => r.url)).size).toBe(1)
+  expect(new Set(arrivals.map((r) => r.version)).size).toBe(1)
+  expect(arrivals.map((r) => r.tab).sort()).toEqual([0, 1])
+  const conflict = responses.findIndex((r) => r.status() === 409)
+  const refusal = await responses[conflict].json()
+  expect(refusal.code).toBe('STATE_CONFLICT')
+  expect(refusal.message).toContain('核查事项已变化')
+  await expect(pages[conflict].locator('main')).toContainText('计划依据已更新')
+  await expect(buttons[conflict]).toBeDisabled()
+  await expect(pages[1 - conflict].locator('main')).toContainText('已公开')
+  expect(errors.flat()).toEqual([])
+})

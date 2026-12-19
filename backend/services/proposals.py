@@ -1,7 +1,14 @@
 """Independent next-round proposal, clinical decision and subsequent registration."""
 
 from backend.errors import current, require, valid
-from backend.models.clinical import Plan, Recommendation, Report, ReportVersion, Target
+from backend.models.clinical import (
+    Plan,
+    Recommendation,
+    Report,
+    ReportVersion,
+    Round,
+    Target,
+)
 from backend.models.work import Finding
 
 from .core import get, one
@@ -16,6 +23,19 @@ from .plans import (
 from .query import bounds
 
 
+def check_successor(ctx, r):
+    require(
+        not one(
+            ctx.db,
+            Round,
+            Round.target_id == r.target_id,
+            Round.sequence > r.sequence,
+            Round.status != "CANCELLED",
+        ),
+        "已有后续轮次，请核对该目标的最新安排",
+    )
+
+
 def suggest(ctx, b, key):
     r = ctx.round(key)
     current(r, b)
@@ -24,6 +44,16 @@ def suggest(ctx, b, key):
     v = get(ctx.db, ReportVersion, b["sourceVersionId"])
     d = get(ctx.db, Report, v.report_id)
     valid(d.round_id == r.id and r.status != "CANCELLED")
+    check_successor(ctx, r)
+    require(
+        not one(
+            ctx.db,
+            Recommendation,
+            Recommendation.round_id == r.id,
+            Recommendation.status.in_(("PENDING_REVIEW", "CONFIRMED")),
+        ),
+        "本轮已有待审核或已批准的建议，请核对原建议",
+    )
 
     rec = ctx.add(
         Recommendation,
@@ -44,6 +74,18 @@ def next_round(ctx, b, key):
     check_source(ctx, r.patient_id, rec.source_version_id)
     approve = b["decision"] == "APPROVE_NEXT"
     registration = b.get("registration")
+    if approve:
+        check_successor(ctx, r)
+        require(
+            not one(
+                ctx.db,
+                Finding,
+                Finding.round_id == r.id,
+                Finding.status == "PENDING_REVIEW",
+                Finding.basis["nextReview"].as_boolean().is_(True),
+            ),
+            "下一轮依据有变，请先核实撤销或冲突事项",
+        )
     # An approval sent while the parent was open must never turn into a
     # registration just because a different transaction closed the round.
     if registration:

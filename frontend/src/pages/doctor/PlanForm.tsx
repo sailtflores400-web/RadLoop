@@ -34,6 +34,7 @@ function Editor({ sheet, finding }: { sheet?: CaseView; finding?: FindingDetail 
     [form] = Form.useForm<PlanInput>(),
     action = useAction()
   const [pid, setPid] = useState(sheet?.patientId ?? finding?.patientId ?? params.get('patientId') ?? '')
+  const [note, setNote] = useState('')
   const me = useMe()
   const [basis] = useState({ caseVersion: sheet?.currentVersionId, issueVersion: finding?.version })
   const changed =
@@ -51,17 +52,18 @@ function Editor({ sheet, finding }: { sheet?: CaseView; finding?: FindingDetail 
   )
   const required = [{ required: true, message: '请填写此项' }]
   const v = sheet?.current,
-    change = !mockEnabled && finding?.changes.find((c) => c.confirmed),
+    suggestion = finding?.planSuggestion,
     origin =
-      (change && finding?.reports.find((d) => d.current.id === change.sourceVersionId)) ||
+      (suggestion && finding?.reports.find((d) => d.current.id === suggestion.sourceVersionId)) ||
       finding?.reports.find((d) => d.kind === 'ORIGINAL') ||
       finding?.reports[0]
   const initial = {
     patientId: pid || undefined,
     targetId: v?.targetId ?? finding?.targetId ?? null,
-    targetLabel: v?.targetLabel ?? origin?.target?.label ?? '',
-    exam: v?.exam ?? origin?.exam,
-    period: v?.period ?? (change ? change.proposed : undefined),
+    targetLabel:
+      v?.targetLabel ?? suggestion?.targetLabel ?? (finding?.targetId ? origin?.target?.label : '') ?? '',
+    exam: v?.exam ?? suggestion?.exam ?? origin?.exam,
+    period: v?.period ?? suggestion?.period,
     requirements: v?.requirements ?? '',
     sourceVersionId: origin?.current.id ?? null,
   }
@@ -81,6 +83,9 @@ function Editor({ sheet, finding }: { sheet?: CaseView; finding?: FindingDetail 
       {origin && (
         <Card title={'原始证据 · ' + origin.code}>
           <p className="pre">{origin.current.content}</p>
+          {suggestion && (
+            <p className="small mt">已按待核实建议填入目标、检查项目和时间。请对照原文确认或修正。</p>
+          )}
         </Card>
       )}
       <Card title="医疗计划">
@@ -112,7 +117,7 @@ function Editor({ sheet, finding }: { sheet?: CaseView; finding?: FindingDetail 
                     ? arrangementService.register(finding.id, {
                         plan,
                         expectedVersion: basis.issueVersion!,
-                        comment: plan.requirements,
+                        comment: note.trim() || plan.requirements,
                         nurseId: null,
                         publish: true,
                       })
@@ -120,6 +125,7 @@ function Editor({ sheet, finding }: { sheet?: CaseView; finding?: FindingDetail 
                         plan,
                         findingId: finding?.id,
                         expectedVersion: basis.issueVersion,
+                        ...(note.trim() ? { comment: note.trim() } : {}),
                       }),
               mode === 'draft'
                 ? '草稿已保存'
@@ -137,6 +143,7 @@ function Editor({ sheet, finding }: { sheet?: CaseView; finding?: FindingDetail 
                 disabled={!!finding || !!sheet}
                 onChange={(id) => {
                   setPid(id)
+                  setNote('')
                   form.setFieldsValue({
                     targetId: null,
                     targetLabel: '',
@@ -191,9 +198,18 @@ function Editor({ sheet, finding }: { sheet?: CaseView; finding?: FindingDetail 
               <PeriodInput />
             </Form.Item>
           </div>
-          <Form.Item field="requirements" label="医生要求及依据" rules={required}>
+          <Form.Item field="requirements" label="复查要求（发布后患者可见）" rules={required}>
             <Input.TextArea autoSize={{ minRows: 4 }} placeholder="请填写正式复查要求" />
           </Form.Item>
+          {!mockEnabled && finding && (
+            <Form.Item label="核实或修订依据（仅院内记录）">
+              <Input.TextArea
+                value={note}
+                onChange={setNote}
+                placeholder="可填写与原建议不同的原因或核实经过"
+              />
+            </Form.Item>
+          )}
           <div className="actions">
             <Button onClick={() => navigate(-1)}>取消</Button>
             {!mockEnabled && !finding && (

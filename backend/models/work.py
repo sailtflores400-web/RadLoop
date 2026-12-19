@@ -1,6 +1,7 @@
 from datetime import datetime
 
 from sqlalchemy import ForeignKey, Index, UniqueConstraint, text
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped
 from sqlalchemy.orm import mapped_column as col
 
@@ -51,6 +52,7 @@ class Attempt(Row):
     elapsed_ms: Mapped[int | None]
     error: Mapped[str | None]
     finished_at: Mapped[datetime | None]
+    transport: Mapped[dict | None] = col(JSONB(none_as_null=True))
 
 
 class Result(Row):
@@ -94,3 +96,4 @@ class Heartbeat(Row):
     __tablename__ = "worker_heartbeat"
     config_key: Mapped[str]
     provider: Mapped[str]
+    model_status: Mapped[str | None]

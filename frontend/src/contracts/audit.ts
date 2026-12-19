@@ -67,6 +67,7 @@ export const job = z.strictObject({
       prompt: name.nullable(),
       configurationChanged: z.boolean(),
       canTransfer: z.boolean(),
+      extraction: z.enum(['not_mentioned', 'located']).optional(),
     })
     .optional(),
   doctorId: id,
@@ -102,6 +103,7 @@ export const finding = z.strictObject({
 export const findingView = finding.extend({ patient: patientRef })
 export const findingDetail = findingView.extend({
   reports: z.array(reportView),
+  planSuggestion: z.strictObject({ targetLabel: text, exam: text, period, sourceVersionId: id }).nullish(),
   extractions: z.array(documentExtraction),
   evidence: z.array(evidenceReference),
   assessment: targetAssessment,

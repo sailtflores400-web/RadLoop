@@ -9,6 +9,7 @@ from backend.models.clinical import (
     Decision,
     Examination,
     Link,
+    Recommendation,
     Report,
     ReportVersion,
     Round,
@@ -18,6 +19,7 @@ from backend.models.execution import Activity, Task
 from backend.models.work import Finding
 
 from .core import get, one, rows
+from .facts import exam_key
 from .files import attach, file_view
 from .inference_input import latest
 from .jobs import enqueue, recheck
@@ -91,10 +93,10 @@ def reports(ctx, q, key):
         return report_view(s, d)
     s = Scope(ctx, q.get("patientId"))
     result = []
+    rid = q.get("roundId")
     for d in s.reports.values():
         p = s.patients[d.patient_id]
         e = s.exams[d.examination_id]
-        rid = q.get("roundId")
         if rid and not (rid in s.rounds and in_round(s, d, rid)):
             continue
         if match(
@@ -108,8 +110,19 @@ def reports(ctx, q, key):
             kind=d.kind,
             when=e.exam_date,
         ):
-            result.append(report_view(s, d, rid))
-    return page(q, result)
+            result.append(d)
+    data = page(q, result)
+    if not data["items"]:
+        return data
+    # Staff with restricted visibility, patients and round filters may already
+    # need exact versions to decide access. Never page ahead of those checks.
+    versions = (
+        s.versions_for([d.id for d in data["items"]])
+        if s.role == "DOCTOR" and not rid
+        else s.versions
+    )
+    data["items"] = [report_view(s, d, rid, versions[d.id][0]) for d in data["items"]]
+    return data
 
 
 def check_date(exam_date, signed):
@@ -269,7 +282,11 @@ def submit(ctx, b, key):
         )
         require(old.status != "STALE", "原件已更正，请按最新版本补充")
         exam = get(ctx.db, Examination, old.examination_id)
-        valid(exam.exam_date <= date.fromisoformat(b["examDate"]))
+        valid(
+            exam.exam_date.isoformat() == b["examDate"]
+            and exam.hospital == b["hospital"],
+            "补充材料须沿用原检查日期和医院，补充报告的签发时间请单独填写",
+        )
         valid(
             not v.signed_at or not signed or v.signed_at <= signed,
             "补充材料不能引用之后签发的原件",
@@ -337,6 +354,28 @@ def submit(ctx, b, key):
     return d.ref()
 
 
+def refresh_pending_suggestions(ctx, rid):
+    # The evidence available for review changed. Make old approval forms
+    # refresh even if inference is disabled, delayed or fails.
+    for rec in rows(
+        ctx.db,
+        Recommendation,
+        Recommendation.round_id == rid,
+        Recommendation.status == "PENDING_REVIEW",
+    ):
+        ctx.change(rec)
+    # A correction or dismissal from the audit detail uses the issue version
+    # rather than the recommendation version. Fence both forms together.
+    for issue in rows(
+        ctx.db,
+        Finding,
+        Finding.round_id == rid,
+        Finding.kind == "NEXT_ROUND",
+        Finding.status == "PENDING_REVIEW",
+    ):
+        ctx.change(issue)
+
+
 def link(ctx, b, key):
     r = ctx.round(key)
     current(r, b)
@@ -357,8 +396,8 @@ def link(ctx, b, key):
     from backend.models.clinical import Plan
 
     valid(
-        get(ctx.db, Examination, d.examination_id).exam
-        == get(ctx.db, Plan, t.plan_id).exam
+        exam_key(get(ctx.db, Examination, d.examination_id).exam)
+        == exam_key(get(ctx.db, Plan, t.plan_id).exam)
     )
     require(
         not t.examination_id or t.examination_id == d.examination_id,
@@ -383,6 +422,7 @@ def link(ctx, b, key):
     )
     ctx.change(r)
     ctx.change(t, examination_id=d.examination_id)
+    refresh_pending_suggestions(ctx, r.id)
     enqueue(ctx, d, v, round_row=r)
     return r.ref()
 

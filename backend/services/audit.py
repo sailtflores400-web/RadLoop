@@ -9,7 +9,7 @@ from backend.models.work import Finding, Job, Result, Support
 
 from .core import digest, get, rows
 from .documents import report_view
-from .facts import period
+from .facts import Candidate, period
 from .plans import finding
 from .query import bounds, match, page
 from .scope import Scope
@@ -130,6 +130,7 @@ def detail(ctx, q, key):
     evidence = {}
     extractions = []
     changes = []
+    suggestion = None
     stmt = (
         select(Result, Job)
         .join(Job, Job.id == Result.job_id)
@@ -139,8 +140,31 @@ def detail(ctx, q, key):
     for result, j in ctx.db.execute(stmt):
         current = versions[j.version_ids[-1]]
         facts = []
-        for fact in result.validated["result"]["candidates"]:
+        output = result.validated["result"]
+        selected = set(f.basis.get("facts", []))
+        for fact in [
+            *output["candidates"],
+            *output.get("recommendations", []),
+            *(dict(w, action="withdraw") for w in output.get("withdrawals", [])),
+        ]:
+            if selected and digest([current.id, fact]) not in selected:
+                continue
             facts.append(extract_fact(fact, j, result, versions, f, evidence))
+            if (
+                f.kind == "MISSING"
+                and f.target_id in s.targets
+                and current.id == f.basis.get("source")
+                and fact.get("action") in ("recommend", "replace")
+                and fact["target"] == s.targets[f.target_id].label
+                and f.basis.get("proposed")
+                and f.basis["proposed"] == period(fact["timing"])
+            ):
+                suggestion = {
+                    "targetLabel": fact["target"],
+                    "exam": fact["exam"],
+                    "period": f.basis["proposed"],
+                    "sourceVersionId": current.id,
+                }
             if (
                 fact.get("action") in ("replace", "discussion")
                 and fact.get("timing")
@@ -149,8 +173,14 @@ def detail(ctx, q, key):
                 changes.append(
                     {
                         "proposed": period(fact["timing"]),
-                        "confirmed": current.conclusion == "CONFIRMED"
-                        and fact["action"] == "replace",
+                        "confirmed": Candidate(
+                            j,
+                            result,
+                            s.documents[current.report_id],
+                            current,
+                            fact,
+                            s.targets,
+                        ).confirmed_change(s.targets.get(f.target_id)),
                         "sourceVersionId": current.id,
                     }
                 )
@@ -170,9 +200,19 @@ def detail(ctx, q, key):
                         replaced=True,
                     )
                 )
-        warnings = ["仅为测试候选，逐字匹配不证明医学含义正确。"]
-        if not facts:
-            warnings.append("未提及指定目标，需核对原文。")
+        source = {
+            "fixture": "仅为测试候选",
+            "sglang": "SGLang 协议提取候选",
+            "contract": "HTTP 契约候选",
+        }.get(
+            j.metadata_snapshot.get("protocol", j.metadata_snapshot["provider"]),
+            "历史候选",
+        )
+        warnings = [source + "，请核对原文、目标定位及医学含义。"]
+        if f.basis.get("assessment") == "unsupported":
+            warnings.append("引文不能充分支持指定目标的评价，请直接核实或要求补证。")
+        if not output["candidates"] and output["kind"] == "evaluation":
+            warnings.append("未提取到本轮目标评价，需核对原文。")
         extractions.append(
             {
                 "documentId": current.report_id,
@@ -204,6 +244,7 @@ def detail(ctx, q, key):
         if "appointment.read" in ctx.grants
         else [],
         reports=reports,
+        planSuggestion=suggestion,
         extractions=extractions,
         evidence=list(evidence.values()),
         changes=changes,

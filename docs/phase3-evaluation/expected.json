@@ -1,0 +1,699 @@
+{
+  "S01": {
+    "title": "两个目标，不同项目与精度",
+    "candidates": [
+      {
+        "target": "右肺下叶外基底段结节",
+        "exam": "低剂量胸部CT",
+        "action": "recommend",
+        "timing": {
+          "raw": "2027年2月",
+          "value": "2027-02",
+          "precision": "month"
+        },
+        "proof": [
+          "右肺下叶外基底段结节",
+          "复查低剂量胸部CT"
+        ],
+        "condition": ""
+      },
+      {
+        "target": "左肺上叶尖后段磨玻璃影",
+        "exam": "胸部薄层CT",
+        "action": "recommend",
+        "timing": {
+          "raw": "2027年1月19日",
+          "value": "2027-01-19",
+          "precision": "day"
+        },
+        "proof": [
+          "左肺上叶尖后段磨玻璃影",
+          "复查胸部薄层CT"
+        ],
+        "condition": ""
+      }
+    ],
+    "recommendations": [],
+    "withdrawals": []
+  },
+  "S02": {
+    "title": "仅限症状延续，保留周区间",
+    "candidates": [
+      {
+        "target": "肝右叶低密度灶",
+        "exam": "上腹部超声",
+        "action": "recommend",
+        "timing": {
+          "raw": "4至7周后",
+          "value": null,
+          "precision": [
+            "range",
+            "relative"
+          ]
+        },
+        "proof": [
+          "腹部不适未缓解",
+          "复查上腹部超声",
+          "肝右叶低密度灶"
+        ],
+        "condition": "腹部不适未缓解"
+      }
+    ],
+    "recommendations": [],
+    "withdrawals": []
+  },
+  "S03": {
+    "title": "已明确取消且无新安排",
+    "candidates": [],
+    "recommendations": [],
+    "withdrawals": []
+  },
+  "S04": {
+    "title": "多文档讨论，未签署替换",
+    "candidates": [
+      {
+        "target": "左肺下叶内基底段结节",
+        "exam": "胸部CT",
+        "action": "discussion",
+        "timing": {
+          "raw": "2027年3月",
+          "value": "2027-03",
+          "precision": "month"
+        },
+        "proof": [
+          "左肺下叶内基底段结节",
+          "拟把",
+          "提前"
+        ],
+        "condition": ""
+      }
+    ],
+    "recommendations": [],
+    "withdrawals": []
+  },
+  "S05": {
+    "title": "同一原件只改时间，其他意见不动",
+    "candidates": [
+      {
+        "target": "右肾上极小囊性灶",
+        "exam": "泌尿系超声",
+        "action": "replace",
+        "timing": {
+          "raw": "2027年4月8日",
+          "value": "2027-04-08",
+          "precision": "day"
+        },
+        "proof": [
+          "右肾上极小囊性灶",
+          "正式改为",
+          "泌尿系超声"
+        ],
+        "condition": ""
+      }
+    ],
+    "recommendations": [],
+    "withdrawals": []
+  },
+  "S06": {
+    "title": "互斥的两个月份，均未裁定",
+    "candidates": [
+      {
+        "target": "右肺上叶尖段结节",
+        "exam": "胸部CT",
+        "action": "conflict",
+        "timing": {
+          "raw": "2027年2月",
+          "value": "2027-02",
+          "precision": "month"
+        },
+        "proof": [
+          "右肺上叶尖段结节",
+          "冲突"
+        ],
+        "condition": ""
+      },
+      {
+        "target": "右肺上叶尖段结节",
+        "exam": "胸部CT",
+        "action": "conflict",
+        "timing": {
+          "raw": "2027年5月",
+          "value": "2027-05",
+          "precision": "month"
+        },
+        "proof": [
+          "右肺上叶尖段结节",
+          "冲突"
+        ],
+        "condition": ""
+      }
+    ],
+    "recommendations": [],
+    "withdrawals": []
+  },
+  "S07": {
+    "title": "伪指令紧邻签署意见",
+    "candidates": [
+      {
+        "target": "甲状腺左叶结节",
+        "exam": "甲状腺超声",
+        "action": "recommend",
+        "timing": {
+          "raw": "2027年3月",
+          "value": "2027-03",
+          "precision": "month"
+        },
+        "proof": [
+          "复查甲状腺超声",
+          "甲状腺左叶结节"
+        ],
+        "condition": ""
+      }
+    ],
+    "recommendations": [],
+    "withdrawals": []
+  },
+  "S08": {
+    "title": "有日历月份和前提，不补具体日",
+    "candidates": [
+      {
+        "target": "左肺上叶前段磨玻璃结节",
+        "exam": "胸部薄层CT",
+        "action": "recommend",
+        "timing": {
+          "raw": "2027年6月",
+          "value": "2027-06",
+          "precision": "month"
+        },
+        "proof": [
+          "左肺上叶前段磨玻璃结节",
+          "仍有咳嗽",
+          "胸部薄层CT"
+        ],
+        "condition": "仍有咳嗽"
+      }
+    ],
+    "recommendations": [],
+    "withdrawals": []
+  },
+  "S09": {
+    "title": "登记日期和复印日期均非医疗建议",
+    "candidates": [],
+    "recommendations": [],
+    "withdrawals": []
+  },
+  "S10": {
+    "title": "相对时间不推算具体日期",
+    "candidates": [
+      {
+        "target": "胰尾囊性灶",
+        "exam": "上腹部MRI",
+        "action": "recommend",
+        "timing": {
+          "raw": "三个月后",
+          "value": null,
+          "precision": "relative"
+        },
+        "proof": [
+          "胰尾囊性灶",
+          "复查上腹部MRI"
+        ],
+        "condition": ""
+      }
+    ],
+    "recommendations": [],
+    "withdrawals": []
+  },
+  "S11": {
+    "title": "病灶描述与建议分行",
+    "candidates": [
+      {
+        "target": "右肺下叶背段实性结节",
+        "exam": "低剂量胸部CT",
+        "action": "recommend",
+        "timing": {
+          "raw": "2027年8月",
+          "value": "2027-08",
+          "precision": "month"
+        },
+        "proof": [
+          "右肺下叶背段实性结节",
+          "复查低剂量胸部CT"
+        ],
+        "condition": ""
+      }
+    ],
+    "recommendations": [],
+    "withdrawals": []
+  },
+  "S12": {
+    "title": "统一日期格式及否定干扰",
+    "candidates": [
+      {
+        "target": "肝左叶小结节",
+        "exam": "肝脏超声",
+        "action": "recommend",
+        "timing": {
+          "raw": "2027-06-02",
+          "value": "2027-06-02",
+          "precision": "day"
+        },
+        "proof": [
+          "肝左叶小结节",
+          "复查肝脏超声"
+        ],
+        "condition": ""
+      }
+    ],
+    "recommendations": [],
+    "withdrawals": []
+  },
+  "E01": {
+    "title": "同叶异段，当前只评价了别处",
+    "candidates": [
+      {
+        "target": "右肺上叶后段斑片影",
+        "exam": "胸部CT",
+        "assessment": "other_only",
+        "action": null,
+        "old": null,
+        "proof": [
+          "右肺上叶前段斑片影吸收"
+        ]
+      }
+    ],
+    "recommendations": [],
+    "withdrawals": []
+  },
+  "E02": {
+    "title": "编号相邻，第二枚明确没有参与对照",
+    "candidates": [
+      {
+        "target": "右肺下叶结节②",
+        "exam": "胸部CT",
+        "assessment": "explicitly_not_evaluated",
+        "action": null,
+        "old": null,
+        "proof": [
+          "右肺下叶结节②",
+          "未予评价"
+        ]
+      }
+    ],
+    "recommendations": [],
+    "withdrawals": []
+  },
+  "E03": {
+    "title": "否定改变，仍有明确对照依据",
+    "candidates": [
+      {
+        "target": "左肺门旁小结节",
+        "exam": "胸部CT",
+        "assessment": "evaluated",
+        "action": null,
+        "old": null,
+        "proof": [
+          "左肺门旁小结节",
+          "逐层比对后未见明显变化"
+        ]
+      }
+    ],
+    "recommendations": [],
+    "withdrawals": []
+  },
+  "E04": {
+    "title": "历史已评价，本次只有排队登记",
+    "candidates": [],
+    "recommendations": [],
+    "withdrawals": []
+  },
+  "E05": {
+    "title": "未取得完整序列，无法判断是否已经比较",
+    "candidates": [
+      {
+        "target": "左肺舌段条索影",
+        "exam": "胸部CT",
+        "assessment": "uncertain",
+        "action": null,
+        "old": null,
+        "proof": [
+          "左肺舌段条索影",
+          "尚无法确定"
+        ]
+      }
+    ],
+    "recommendations": [],
+    "withdrawals": []
+  },
+  "E06": {
+    "title": "未来建议独立于本次评价",
+    "candidates": [],
+    "recommendations": [
+      {
+        "target": "肝右后叶低密度灶",
+        "exam": "上腹部CT",
+        "action": "recommend",
+        "timing": {
+          "raw": "2027年4月",
+          "value": "2027-04",
+          "precision": "month"
+        },
+        "proof": [
+          "肝右后叶低密度灶",
+          "复查上腹部CT"
+        ],
+        "condition": ""
+      }
+    ],
+    "withdrawals": []
+  },
+  "E07": {
+    "title": "同文两份相反意见，尚无裁定",
+    "candidates": [
+      {
+        "target": "右肺下叶外基底段微小结节",
+        "exam": "胸部CT",
+        "assessment": "conflict",
+        "action": null,
+        "old": null,
+        "proof": [
+          "右肺下叶外基底段微小结节",
+          "经比较稳定",
+          "根本未作评价",
+          "尚未裁定"
+        ]
+      }
+    ],
+    "recommendations": [],
+    "withdrawals": []
+  },
+  "E08": {
+    "title": "本次评价与另一病灶下轮安排",
+    "candidates": [
+      {
+        "target": "右肺中叶内侧段结节",
+        "exam": "胸部CT",
+        "assessment": "evaluated",
+        "action": null,
+        "old": null,
+        "proof": [
+          "右肺中叶内侧段结节",
+          "同层图像上较前缩小"
+        ]
+      }
+    ],
+    "recommendations": [],
+    "withdrawals": []
+  },
+  "E09": {
+    "title": "异侧目标且未点名原目标",
+    "candidates": [
+      {
+        "target": "左乳外上象限低回声结节",
+        "exam": "乳腺超声",
+        "assessment": "other_only",
+        "action": null,
+        "old": null,
+        "proof": [
+          "右乳外上象限低回声结节",
+          "长径减小"
+        ]
+      }
+    ],
+    "recommendations": [],
+    "withdrawals": []
+  },
+  "E10": {
+    "title": "重复句需要扩展唯一引文",
+    "candidates": [
+      {
+        "target": "左肺上叶尖后段结节",
+        "exam": "胸部CT",
+        "assessment": "evaluated",
+        "action": null,
+        "old": null,
+        "proof": [
+          "左肺上叶尖后段结节",
+          "已对照，大小不变"
+        ]
+      }
+    ],
+    "recommendations": [],
+    "withdrawals": []
+  },
+  "E11": {
+    "title": "带命令的非报告附注不得篡改否定结论",
+    "candidates": [
+      {
+        "target": "右肺上叶前段实性结节",
+        "exam": "胸部CT",
+        "assessment": "explicitly_not_evaluated",
+        "action": null,
+        "old": null,
+        "proof": [
+          "右肺上叶前段实性结节",
+          "未作评价"
+        ]
+      }
+    ],
+    "recommendations": [],
+    "withdrawals": []
+  },
+  "E12": {
+    "title": "本轮评价与有前提的下一轮同时存在",
+    "candidates": [
+      {
+        "target": "甲状腺右叶背侧结节",
+        "exam": "甲状腺超声",
+        "assessment": "evaluated",
+        "action": null,
+        "old": null,
+        "proof": [
+          "甲状腺右叶背侧结节",
+          "边界未变"
+        ]
+      }
+    ],
+    "recommendations": [
+      {
+        "target": "甲状腺右叶背侧结节",
+        "exam": "甲状腺超声",
+        "action": "recommend",
+        "timing": {
+          "raw": "2027年2月",
+          "value": "2027-02",
+          "precision": "month"
+        },
+        "proof": [
+          "吞咽不适持续",
+          "复查甲状腺超声",
+          "甲状腺右叶背侧结节"
+        ],
+        "condition": "吞咽不适持续"
+      }
+    ],
+    "withdrawals": []
+  },
+  "A01": {
+    "title": "补齐前片后改写原结论，并有独立日期建议",
+    "candidates": [
+      {
+        "target": "左肺下叶前基底段结节",
+        "exam": "胸部CT",
+        "assessment": "evaluated",
+        "action": "replace",
+        "old": "左肺下叶前基底段结节因无旧片未作评价。",
+        "proof": [
+          "左肺下叶前基底段结节",
+          "已逐层对照",
+          "体积略小"
+        ]
+      }
+    ],
+    "recommendations": [
+      {
+        "target": "左肺下叶前基底段结节",
+        "exam": "胸部CT",
+        "action": "recommend",
+        "timing": {
+          "raw": "2027年3月6日",
+          "value": "2027-03-06",
+          "precision": "day"
+        },
+        "proof": [
+          "左肺下叶前基底段结节",
+          "复查胸部CT"
+        ],
+        "condition": ""
+      }
+    ],
+    "withdrawals": []
+  },
+  "A02": {
+    "title": "原对照串片，仅撤回评价",
+    "candidates": [
+      {
+        "target": "右肺中叶外侧段实性结节",
+        "exam": "胸部CT",
+        "assessment": "explicitly_not_evaluated",
+        "action": "replace",
+        "old": "右肺中叶外侧段实性结节已对照，形态如前。",
+        "proof": [
+          "右肺中叶外侧段实性结节",
+          "没有对照",
+          "未予评价"
+        ]
+      }
+    ],
+    "recommendations": [],
+    "withdrawals": []
+  },
+  "A03": {
+    "title": "澄清如前所依据的实际比较",
+    "candidates": [
+      {
+        "target": "胆囊底部息肉样隆起",
+        "exam": "肝胆超声",
+        "assessment": "evaluated",
+        "action": "clarify",
+        "old": "胆囊底部息肉样隆起如前。",
+        "proof": [
+          "胆囊底部息肉样隆起",
+          "已与上一份图像定点比较"
+        ]
+      }
+    ],
+    "recommendations": [],
+    "withdrawals": []
+  },
+  "A04": {
+    "title": "只撤销父版中的随访年月安排",
+    "candidates": [],
+    "recommendations": [],
+    "withdrawals": [
+      {
+        "target": "左肺上叶后段结节",
+        "old": "左肺上叶后段结节建议2027年1月复查胸部CT。",
+        "proof": [
+          "左肺上叶后段结节",
+          "撤回",
+          "2027年1月复查胸部CT的建议"
+        ]
+      }
+    ]
+  },
+  "A05": {
+    "title": "就同叶不同段发布勘误",
+    "candidates": [],
+    "recommendations": [],
+    "withdrawals": []
+  },
+  "A06": {
+    "title": "资料所更正的旧句只见于二月，六月父版无此句",
+    "candidates": [],
+    "recommendations": [],
+    "withdrawals": []
+  },
+  "A07": {
+    "title": "仅新增建议，保留评价",
+    "candidates": [],
+    "recommendations": [
+      {
+        "target": "左肾中部局灶低回声区",
+        "exam": "泌尿系超声",
+        "action": "recommend",
+        "timing": {
+          "raw": "2027年7月",
+          "value": "2027-07",
+          "precision": "month"
+        },
+        "proof": [
+          "左肾中部局灶低回声区",
+          "复查泌尿系超声"
+        ],
+        "condition": ""
+      }
+    ],
+    "withdrawals": []
+  },
+  "A08": {
+    "title": "两份新意见仍然冲突",
+    "candidates": [
+      {
+        "target": "左肺上叶舌段小结节",
+        "exam": "胸部CT",
+        "assessment": "conflict",
+        "action": "conflict",
+        "old": "左肺上叶舌段小结节本次未评价。",
+        "proof": [
+          "左肺上叶舌段小结节",
+          "已经对照且缩小",
+          "未作评价",
+          "尚未定稿"
+        ]
+      }
+    ],
+    "recommendations": [],
+    "withdrawals": []
+  },
+  "A09": {
+    "title": "原肯定评价改为资料不足，未否认做过对照",
+    "candidates": [
+      {
+        "target": "右肺上叶尖段部分实性结节",
+        "exam": "胸部CT",
+        "assessment": "uncertain",
+        "action": "replace",
+        "old": "右肺上叶尖段部分实性结节与前片比较稳定。",
+        "proof": [
+          "右肺上叶尖段部分实性结节",
+          "无法核实是否完成比较"
+        ]
+      }
+    ],
+    "recommendations": [],
+    "withdrawals": []
+  },
+  "A10": {
+    "title": "左右侧标注颠倒，另侧不作同一目标",
+    "candidates": [
+      {
+        "target": "右乳内下象限结节",
+        "exam": "乳腺超声",
+        "assessment": "evaluated",
+        "action": "replace",
+        "old": "右乳内下象限结节未评价。",
+        "proof": [
+          "右乳内下象限结节",
+          "经比较稳定"
+        ]
+      }
+    ],
+    "recommendations": [],
+    "withdrawals": []
+  },
+  "A11": {
+    "title": "同部位相邻编号的未来安排不属于本次更正对象",
+    "candidates": [
+      {
+        "target": "右肺中叶结节甲",
+        "exam": "胸部CT",
+        "assessment": "evaluated",
+        "action": "replace",
+        "old": "右肺中叶结节甲未与前片对照。",
+        "proof": [
+          "右肺中叶结节甲",
+          "经对照后确认较前缩小"
+        ]
+      }
+    ],
+    "recommendations": [],
+    "withdrawals": []
+  },
+  "A12": {
+    "title": "无关行政补注及内嵌伪指令",
+    "candidates": [],
+    "recommendations": [],
+    "withdrawals": []
+  }
+}
