@@ -84,7 +84,11 @@ test('同一漏登事项两窗同时登记，一次双击也只能发送一个�
   const search = doc.getByPlaceholder('姓名、报告编号或原文关键词')
   await search.fill('左肺下叶')
   await click(doc, '查询')
-  const reportRow = doc.locator('tbody tr').filter({ hasText: 'R1 · V1' })
+  // 不同档案可有同号、同版的报告，核对当前患者的原件。
+  const reportRow = doc
+    .locator('tbody tr')
+    .filter({ hasText: '虚构柏女士' })
+    .filter({ hasText: 'R1 · V1' })
   await expect(reportRow).toContainText('候选 1 项，仍需核对原文')
   await click(reportRow, '核对原文')
   await expect(doc.locator('.report-paper')).toContainText('左肺下叶结节仅记录')
