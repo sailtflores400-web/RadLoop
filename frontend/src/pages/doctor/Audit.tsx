@@ -10,7 +10,7 @@ import { useMe } from '@/stores/session'
 import { Async } from '@/pages/exception/Exception'
 import { PageTitle, col, Status, DataTable, Info, Ellipsis } from '@/components/common/Views'
 import { Metrics } from '@/components/business/Overview'
-import { JobProgress, JobQueue, ReportJobs } from '@/components/business/JobQueue'
+import { isReportOutcome, JobProgress, JobQueue, ReportJobs } from '@/components/business/JobQueue'
 import { Amend, NextReview, Register, Supplement } from '@/components/business/DoctorActions'
 import { Command, commentField, reasonField } from '@/components/forms/Command'
 import { findingOptions, options, label } from '@/utils/labels'
@@ -70,7 +70,7 @@ export function Findings({ patientId }: { patientId?: string }) {
 export function Audit() {
   const [params] = useSearchParams()
   const outcome = params.get('reportResult')
-  if (!mockEnabled && (outcome === 'EMPTY' || outcome === 'FAILED')) {
+  if (!mockEnabled && isReportOutcome(outcome)) {
     return (
       <div className="stack">
         <PageTitle title="AI 智能核查中心" sub="推理任务队列" />

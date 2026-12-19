@@ -63,6 +63,53 @@ def test_notice_tracks_one_publication_without_rewriting_history(doctor, bound, 
     assert not p.get(first)["published"]["receivedAt"]
 
 
+def test_pending_request_keeps_coordination_private_after_plan_change(
+    doctor, bound, nurse
+):
+    pid, patient = bound
+    url, task = setup(doctor, pid, nurse)
+    appointment = book(nurse, task)
+    changes = "/reschedule-requests"
+    request = patient.post(
+        changes,
+        version(
+            appointment,
+            appointmentId=appointment["id"],
+            desiredDate="2026-10-10",
+            reason="虚构时间冲突",
+            notes="",
+        ),
+    )
+    path = changes + "/" + request["id"]
+    internal = "内部意见交主管医生"
+    nurse.post(path + "/coordinate", version(request, comment=internal))
+    assert internal not in str(patient.get(changes))
+    doctor.post(
+        url + "/plan-changes",
+        version(
+            doctor.get(url),
+            period={"precision": "RANGE", "start": "2026-09-01", "end": "2026-10-31"},
+            requirements="正式变更",
+            comment="扩大期间",
+            sourceVersionId=None,
+        ),
+    )
+    patient.get(url, status=403)
+    doctor.post(url + "/publications", version(doctor.get(url)))
+    current = doctor.get(url)["changes"][0]
+    assert current["status"] == "PENDING" and current["response"] == internal
+    assert nurse.get(changes)["items"][0]["response"] == internal
+    for response in (
+        patient.get(changes),
+        patient.get(url),
+        patient.get("/notifications"),
+    ):
+        assert internal not in str(response)
+    assert patient.get(url)["changes"][0]["response"] == ""
+    nurse.post(path + "/approve", version(current, comment="已协调新时间"))
+    assert patient.get(url)["changes"][0]["response"] == "已协调新时间"
+
+
 def test_outside_change_and_republication(doctor, bound, nurse):
     pid, p = bound
     url, task = setup(doctor, pid, nurse)

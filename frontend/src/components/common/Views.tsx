@@ -20,7 +20,7 @@ export function PageTitle({
 }: {
   title: ReactNode
   sub?: ReactNode
-  back?: string
+  back?: string | (() => void)
   children?: ReactNode
 }) {
   const navigate = useNavigate()
@@ -32,7 +32,7 @@ export function PageTitle({
             type="text"
             aria-label="返回列表"
             icon={<IconArrowLeft />}
-            onClick={() => navigate(back)}
+            onClick={typeof back === 'function' ? back : () => navigate(back)}
           />
         )}
         <h1>{title}</h1>

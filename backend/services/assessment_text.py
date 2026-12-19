@@ -3,7 +3,10 @@
 import re
 
 TERMINATORS = "。！？；\n"
-_SENTENCES = re.compile(f"[^{TERMINATORS}]+")
+# Keep the stored quote offsets and selectable sentences unchanged. Pasted
+# punctuation can still separate assertions within a quote. Preserve numeric
+# measurements and dates such as 5.2 mm or 2026.01.10.
+_SENTENCES = re.compile(rf"(?:[^{TERMINATORS}.．!?]|(?<=\d)[.．](?=\d))+")
 _FUTURE = re.compile(
     r"建议|(?:拟|计划)(?=[在于行]|复查|随访)|请(?:患者)?[于在]|下次|下轮|日后"
     r"|待(?:复查|[^，,]{1,20}后再)"
@@ -197,11 +200,13 @@ def _part(value):
 
 
 def comparison_dates(target, statement):
-    clause = re.sub(r"\s+", "", current_clause(target, statement)).translate(_DIGITS)
-    return {
-        tuple(map(_part, match.groups()[:3] if match[2] else match.groups()[3:]))
-        for match in _COMPARISON.finditer(clause)
-    }
+    dates = set()
+    for part in _SENTENCES.finditer(statement):
+        clause = re.sub(r"\s+", "", current_clause(target, part[0])).translate(_DIGITS)
+        for match in _COMPARISON.finditer(clause):
+            groups = match.groups()
+            dates.add(tuple(map(_part, groups[:3] if match[2] else groups[3:])))
+    return dates
 
 
 def unmatched(dates, exam_date):

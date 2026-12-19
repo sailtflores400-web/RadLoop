@@ -179,7 +179,7 @@ export function roundDetail(ctx: Context, r: Round): RoundDetail {
       : [],
     contacts: isPatient ? [] : db.contacts.filter((c) => c.taskId === view.task?.id),
     changes: me.permissions.includes('appointment.read')
-      ? db.changes.filter((c) => c.taskId === view.task?.id)
+      ? db.changes.filter((c) => c.taskId === view.task?.id).map((c) => visibleChange(ctx, c))
       : [],
     timeline: db.events
       .filter(
@@ -214,9 +214,16 @@ export function appointmentView(db: DB, a: Appointment) {
     linked: t?.appointmentId === a.id,
   }
 }
-export function changeView(db: DB, c: Row<'changes'>) {
+function visibleChange({ me }: Context, c: Row<'changes'>) {
+  if (me.role !== 'PATIENT') return c
+  if (c.status === 'PROCESSING') return { ...c, response: '已提交医生审核' }
+  if (c.status === 'PENDING') return { ...c, response: '' }
+  return c
+}
+export function changeView(ctx: Context, c: Row<'changes'>) {
+  const { db } = ctx
   return {
-    ...c,
+    ...visibleChange(ctx, c),
     patient: patientRef(requireRow(db.patients, c.patientId)),
     ownerId: requireRow(db.tasks, c.taskId).ownerId,
     appointment: requireRow(db.appointments, c.appointmentId),

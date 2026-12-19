@@ -1,4 +1,4 @@
-import { Link, useParams, useSearchParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { mockEnabled } from '@/app/config'
 import { reportPlanPath } from '@/router/navigation'
 import { Alert, Card, Tag, Timeline } from '@arco-design/web-react'
@@ -85,7 +85,13 @@ function ReportPage({ report: d }: { report: ReportView }) {
   )
   const [params] = useSearchParams()
   const changed = doctor && params.has('versionId') && params.get('versionId') !== d.current.id
-  const back = doctor ? '/doctor/patients/' + d.patientId + '?tab=reports' : '/nurse/reports'
+  const navigate = useNavigate()
+  const { state } = useLocation()
+  const back = !doctor
+    ? '/nurse/reports'
+    : state?.fromReportQueue
+      ? () => navigate(-1)
+      : '/doctor/patients/' + d.patientId + '?tab=reports'
   return (
     <div className="stack">
       <PageTitle title={d.code + ' · ' + label(d.kind)} back={back} sub={d.patient.name}>

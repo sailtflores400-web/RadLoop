@@ -98,8 +98,15 @@ export function JobProgress({ id }: { id: string }) {
     </Async>
   )
 }
-type Outcome = 'EMPTY' | 'FAILED'
-const outcomes = { EMPTY: '未提取到候选的报告', FAILED: '处理失败的报告' }
+const outcomes = {
+  EMPTY: '未提取到候选的报告',
+  LOCATED: '已提取候选的报告',
+  FAILED: '处理失败的报告',
+}
+type Outcome = keyof typeof outcomes
+export function isReportOutcome(value: string | null): value is Outcome {
+  return value !== null && Object.hasOwn(outcomes, value)
+}
 export function ReportFilters({ active }: { active?: Outcome }) {
   const me = useMe()
   if (
@@ -112,7 +119,7 @@ export function ReportFilters({ active }: { active?: Outcome }) {
   return (
     <div className="actions wrap small">
       {active && <Link to="/doctor/audit">全部核查记录</Link>}
-      {(['EMPTY', 'FAILED'] as const).map((k) =>
+      {(Object.keys(outcomes) as Outcome[]).map((k) =>
         active === k ? null : (
           <Link key={k} to={'/doctor/audit?reportResult=' + k}>
             {outcomes[k]}
@@ -141,13 +148,18 @@ function PlanHistory({ job }: { job: JobSummary }) {
 }
 
 export function ReportJobs({ outcome }: { outcome: Outcome }) {
-  const list = useList('jobs-' + outcome, (q) => auditService.listJobs({ ...q, reportResult: outcome }))
+  const list = useList(
+    'jobs-' + outcome,
+    (q) => auditService.listJobs({ ...q, reportResult: outcome }),
+    {},
+    'history',
+  )
   return (
     <DataTable<JobSummary>
       title={outcomes[outcome]}
       extra={<ReportFilters active={outcome} />}
       state={list}
-      filters={{ placeholder: '患者姓名或报告编号', date: true }}
+      filters={{ placeholder: '姓名、报告编号或原文关键词', date: true }}
       emptyText="暂无符合条件的报告"
       columns={[
         col(
@@ -165,7 +177,11 @@ export function ReportJobs({ outcome }: { outcome: Outcome }) {
         ),
         col('作业提交时间', (j) => fmt(j.createdAt), 160),
         col('最近处理结果', (j) =>
-          outcome === 'EMPTY' ? 'AI 未提取到候选' : j.errors.map(explanation).join(' '),
+          outcome === 'FAILED'
+            ? j.errors.map(explanation).join(' ')
+            : outcome === 'EMPTY'
+              ? 'AI 未提取到候选'
+              : '候选 ' + (j.report?.candidateCount ?? '—') + ' 项，仍需核对原文',
         ),
         col('直接引用本版的随访', (j) => <PlanHistory job={j} />, 200),
         col(
@@ -173,7 +189,10 @@ export function ReportJobs({ outcome }: { outcome: Outcome }) {
           (j) =>
             j.report && (
               <div className="stack">
-                <Link to={'/doctor/reports/' + j.report.reportId + '?versionId=' + j.report.versionId}>
+                <Link
+                  state={{ fromReportQueue: true }}
+                  to={'/doctor/reports/' + j.report.reportId + '?versionId=' + j.report.versionId}
+                >
                   核对原文
                 </Link>
                 <Link to={'/doctor/audit?job=' + j.id}>处理记录</Link>
@@ -186,6 +205,8 @@ export function ReportJobs({ outcome }: { outcome: Outcome }) {
       <p className="muted mb">
         仅显示当前主管范围内原始报告与会诊的最新版本，按作业提交时间筛选。
         {outcome === 'EMPTY' && '空提取仍可能漏掉建议。'}
+        {outcome === 'LOCATED' && '候选含讨论意见，仍可能漏提。请逐项核对目标、条件和时间。'}
+        可搜索原文中的项目或部位，关键词未命中也可能有建议。
         查看原文不会登记核实结果，单项目标的决定不能代表整份报告已核实。
       </p>
     </DataTable>
