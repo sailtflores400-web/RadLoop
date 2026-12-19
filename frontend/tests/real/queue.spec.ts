@@ -17,6 +17,7 @@ test('成功的空提取可直接查证，管理员无候选语义', async ({ pa
   const errors = [track(doc), track(admin)]
   await login(doc, 'doc')
   await openRecord(doc, { name: '虚构温女士', number: 'F-MISSING-32', phone: '13900000345' })
+  await expect(doc.locator('main')).toContainText('台账未核实或不可用')
   const original = replay
     ? '薄层重建见右肺上叶结节，左侧胸膜局部增厚。\n建议于2026年9月复查胸部 CT，重点对照右肺上叶结节。'
     : example('empty')
@@ -49,6 +50,7 @@ test('成功的空提取可直接查证，管理员无候选语义', async ({ pa
   await login(admin, 'manager')
   await nav(admin, 'AI 推理中心')
   await expect(admin.locator('main')).toContainText('推理任务队列')
+  await expect(admin.locator('main')).toContainText('校验保存次数含空结果')
   await expect(admin.locator('main')).not.toContainText(/未提取到候选|核对原文|右肺上叶|虚构温女士/)
   expect(errors.flat()).toEqual([])
 })
@@ -60,6 +62,8 @@ test('同一漏登事项两窗同时登记，一次双击也只能发送一个�
   await login(doc, 'doc')
   await openRecord(doc, { name: '虚构柏女士', number: 'F-CONCURRENT-07', phone: '13900000346' })
   await verifyLedger(doc)
+  await expect(doc.locator('main')).toContainText('台账来源可用')
+  await expect(doc.locator('main')).toContainText('覆盖范围按目标和建议时段分别核实')
   await sign(doc, 'R1', example('schedule'))
   await nav(doc, '待办事项')
   const issue = doc.locator('main a').filter({ hasText: '疑似漏登' }).filter({ hasText: '10 月' })
