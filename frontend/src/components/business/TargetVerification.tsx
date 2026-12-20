@@ -1,5 +1,6 @@
 import { Command, reasonField } from '@/components/forms/Command'
 import { useState } from 'react'
+import { Link } from 'react-router-dom'
 import { Alert, Button, Checkbox, Input, Modal, Select } from '@arco-design/web-react'
 import type { RoundDetail, ReportView } from '@/contracts/clinical'
 import { useAction, useData } from '@/hooks/data'
@@ -204,12 +205,28 @@ export function SuggestNext({ r }: { r: RoundDetail }) {
   const [comment, setComment] = useState('')
   const action = useAction()
   const docs = r.reports.filter((d) => d.status === 'VERIFIED' && !d.shared)
+  const successor = r.targetRounds?.findLast(
+    (row) => row.sequence > r.sequence && row.status !== 'CANCELLED',
+  )
+  const recorded = r.recommendations.some(
+    (rec) => rec.status === 'PENDING_REVIEW' || rec.status === 'CONFIRMED',
+  )
   const stale =
     !!opened &&
     (r.id !== opened.id ||
       r.version !== opened.version ||
+      !!successor ||
+      recorded ||
       (!!source && !docs.some((d) => d.current.id === source)))
-  if (!docs.length || r.status === 'CANCELLED') return null
+  if (r.status === 'CANCELLED') return null
+  // A later suggestion can arrive while the doctor is reading a different source.
+  // Keep an open draft visible, but require a fresh decision after the update.
+  if (!opened) {
+    if (successor)
+      return <Link to={'/doctor/followups/' + successor.id}>已有第 {successor.sequence} 轮，查看计划</Link>
+    if (recorded) return <a href="#next-review">查看已有下一轮建议</a>
+    if (!docs.length) return null
+  }
   return (
     <>
       <Button

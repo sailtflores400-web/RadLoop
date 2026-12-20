@@ -106,6 +106,7 @@ test('T1/T4 病例版本及回执、编辑草稿、交接前后授权、撤回�
     await m.getByPlaceholder('请输入剩余工作').fill('核查隐私内容')
     await confirm(first)
     await expect(first.locator('main')).toContainText('您仍负责本任务')
+    await expect(first.locator('main')).toContainText('待 虚构甲护士 接收')
   }
   async function preview() {
     await nav(second, '任务交接')
@@ -132,7 +133,11 @@ test('T1/T4 病例版本及回执、编辑草稿、交接前后授权、撤回�
   await second.goto('/nurse/tasks')
   await click(second, profile.name)
   await expect(second.locator('main')).toContainText('经核实的复查要求')
+  await expect(second.locator('main')).toContainText('无待处理交接')
   await doc.reload()
+  await expect(doc.locator('main')).toContainText('交接已接收')
+  await expect(doc.locator('main')).not.toContainText('交接状态')
+  await expect(doc.locator('main')).not.toContainText('核查隐私内容')
   await click(doc, '撤回公开安排')
   await confirm(doc, '重新核实公开文本')
   await expect(doc.locator('main')).toContainText('患者已确认')

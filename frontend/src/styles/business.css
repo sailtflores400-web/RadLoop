@@ -615,6 +615,9 @@ button.metric:hover {
   background: #ffd36e;
   outline: 2px solid #9a6408;
 }
+#next-review {
+  scroll-margin-top: 90px;
+}
 .candidate-row,
 .round-summary {
   padding: 10px 12px;

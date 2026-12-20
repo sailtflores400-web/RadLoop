@@ -201,7 +201,7 @@ export function RoundPage() {
                 )}
                 {me.permissions.includes('report.medicalReview') && <EvidenceReview r={r} />}
                 {doctor && r.recommendations.length > 0 && (
-                  <Card title="下一轮建议 · 独立审核">
+                  <Card id="next-review" tabIndex={-1} title="下一轮建议 · 独立审核">
                     {r.recommendations.map((rec) => (
                       <NextReview key={rec.id} rec={rec} round={r} />
                     ))}
@@ -247,14 +247,16 @@ export function RoundPage() {
                             ] as [string, string],
                           ]
                         : []),
-                      [
-                        '交接状态',
-                        !me.permissions.includes('handover.read')
-                          ? '—'
-                          : t?.pendingHandover
-                            ? '待 ' + t.pendingHandover.toName + ' 接收'
-                            : '无待处理交接',
-                      ],
+                      ...(t && me.permissions.includes('handover.read')
+                        ? [
+                            [
+                              '交接状态',
+                              t.pendingHandover
+                                ? '待 ' + t.pendingHandover.toName + ' 接收'
+                                : '无待处理交接',
+                            ] as [string, string],
+                          ]
+                        : []),
                       ...(r.published
                         ? [
                             [
