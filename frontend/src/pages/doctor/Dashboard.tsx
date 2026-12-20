@@ -10,7 +10,7 @@ import { ReportFilters } from '@/components/business/JobQueue'
 import { reportPlanPath } from '@/router/navigation'
 import { Chart } from '@/components/charts/Charts'
 import { PageTitle, More, DataTable, col, Status, Ellipsis } from '@/components/common/Views'
-import { options } from '@/utils/labels'
+import { options, reportProgress } from '@/utils/labels'
 import { fmt } from '@/utils/period'
 import { mockEnabled } from '@/app/config'
 import type { HttpOutput, ReportCheck } from '@/contracts/phase2'
@@ -81,18 +81,6 @@ export function Statistics() {
     </Async>
   )
 }
-const progressText: Record<ReportCheck['state'], string> = {
-  QUEUED: '已提交，等待自动分析',
-  ANALYZING: '已提交，AI 正在提取候选',
-  CHECKING: '正在核对业务资料',
-  CHECKED: '已完成核对',
-  EMPTY: 'AI 未提取到明确候选，请核对原文中的随访要求',
-  FAILED: '自动分析失败，请核对原文并人工办理',
-  CHECK_FAILED: '业务核对失败，请人工核实台账和任务',
-  STALE: '旧版依据已失效，请核对最新原文',
-  DISABLED: '自动分析已关闭，请人工核对原文',
-  MANUAL: '暂无可用的分析结果，请人工核对',
-}
 const processing = (c: ReportCheck) => ['QUEUED', 'ANALYZING', 'CHECKING'].includes(c.state)
 function ReportProgress({ checks }: { checks: ReportCheck[] }) {
   const me = useMe()
@@ -117,7 +105,7 @@ function ReportProgress({ checks }: { checks: ReportCheck[] }) {
             </div>
             <div className="grow">
               <span className={processing(c) ? 'teal' : c.state === 'CHECKED' ? '' : 'warning-text'}>
-                {progressText[c.state]}
+                {reportProgress[c.state]}
               </span>
               {c.pendingCount ? (
                 <span> · {c.pendingCount} 项待核实</span>

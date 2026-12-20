@@ -1,5 +1,6 @@
 import { calendarDay } from '@/utils/period'
 import type { Report, ReportView, Round, Task } from '@/contracts/clinical'
+import type { ReportDetail } from '@/contracts/audit'
 import type { Query } from '@/contracts/base'
 import {
   allow,
@@ -32,7 +33,15 @@ import {
   type Handlers,
 } from './context'
 import { activeTask, auditReview, makePlan, makeTask, pendingFinding } from './followups'
-import { activePlan, currentTask, documentRounds, reportAllowed, reportView } from './views'
+import {
+  activePlan,
+  currentTask,
+  documentRounds,
+  reportAllowed,
+  reportView,
+  roundSummary,
+  sourceVersions,
+} from './views'
 import { currentEvidence, deniesAssessment, matchesTarget, resolveFindings } from './inference'
 import { pendingChange } from './coordination'
 import { linkEvidence, supersedeEvidence } from './evidence'
@@ -43,6 +52,41 @@ function visibleReport(ctx: Context, d: Report, roundId?: string) {
   const selected =
     rounds.find((r) => r.id === roundId) ?? rounds.find((r) => r.id === d.roundId) ?? rounds[0]
   return reportView(ctx.db, d, selected?.id ?? null)
+}
+
+function reportReview(ctx: Context, d: Report, view: ReportDetail) {
+  const { db, me } = ctx
+  allow(me.role === 'DOCTOR')
+  const versionId = view.current.id
+  if (view.supplementsVersionId) {
+    view.parentSource = sourceVersions(ctx, d.patientId, new Set([view.supplementsVersionId]))[0]
+  }
+  if (me.permissions.includes('followup.read')) {
+    const rounds = new Set(db.plans.filter((p) => p.sourceVersionId === versionId).map((p) => p.roundId))
+    view.sourceRounds = db.rounds
+      .filter((r) => r.patientId === d.patientId && rounds.has(r.id) && roundAllowed(ctx, r))
+      .map((r) => ({
+        ...roundSummary(db, r),
+        currentSource: activePlan(db, r.id).sourceVersionId === versionId,
+      }))
+  }
+  if (me.permissions.includes('audit.read') && ['ORIGINAL', 'CONSULT'].includes(d.kind)) {
+    const extraction = db.findings
+      .filter(
+        (f) => f.patientId === d.patientId && f.status !== 'STALE' && f.versionIds.includes(versionId),
+      )
+      .flatMap((f) => db.analyses[f.id]?.extractions ?? [])
+      .find((x) => x.documentId === d.id && x.versionId === versionId)
+    const facts =
+      d.status === 'VERIFIED' ? (extraction?.facts.filter((f) => f.kind === 'SCHEDULE') ?? []) : []
+    const ids = new Set(facts.flatMap((f) => f.evidenceIds))
+    view.scheduleReview = {
+      versionId,
+      state: d.status === 'STALE' ? 'STALE' : facts.length ? 'CHECKED' : 'MANUAL',
+      facts,
+      evidence: db.evidence.filter((e) => e.documentVersionId === versionId && ids.has(e.id)),
+    }
+  }
 }
 function reportList(ctx: Context, q: Query) {
   const { db } = ctx
@@ -142,10 +186,12 @@ export const reportHandlers: Handlers<
   linkEvidence,
   reports: reportList,
   documents: reportList,
-  report(ctx, _, id) {
+  report(ctx, query, id) {
     const d = requireRow(ctx.db.reports, id)
     allow(reportAllowed(ctx, d))
-    return visibleReport(ctx, d)
+    const view = visibleReport(ctx, d)
+    if (query.includeReview) reportReview(ctx, d, view)
+    return view
   },
   documentVersions(ctx, _, id) {
     allow(reportAllowed(ctx, requireRow(ctx.db.reports, id)))

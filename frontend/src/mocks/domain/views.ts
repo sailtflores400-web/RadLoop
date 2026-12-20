@@ -2,6 +2,7 @@ import type { Patient, PatientRef } from '@/contracts/access'
 import type {
   Appointment,
   Report,
+  ReportSource,
   Round,
   Task,
   TaskView,
@@ -162,15 +163,71 @@ export function roundView(ctx: Context, r: Round): RoundView {
     overdue: overdue(db, r),
   }
 }
+
+export function roundSummary(db: DB, r: Round) {
+  const { id, sequence, status, resultUnderReview, targetId, completedAt } = r
+  const { label, identifier } = requireRow(db.targets, targetId)
+  const plan = activePlan(db, id)
+  return {
+    id,
+    sequence,
+    status,
+    resultUnderReview,
+    targetId,
+    label,
+    identifier,
+    completedAt: resultUnderReview ? null : completedAt,
+    period: plan.period,
+    exam: plan.exam,
+    planStatus: plan.status,
+    taskStatus: currentTask(db, id)?.status ?? null,
+    examinedAt: null,
+  }
+}
+
+export function sourceVersions(ctx: Context, patientId: string, ids: Set<string | null>): ReportSource[] {
+  const { db, me } = ctx
+  if (me.role !== 'DOCTOR' || !me.permissions.includes('report.read')) return []
+  return db.reportVersions
+    .filter((v) => v.patientId === patientId && ids.has(v.id))
+    .flatMap((v) => {
+      const d = requireRow(db.reports, v.reportId)
+      if (d.patientId !== patientId || !reportAllowed(ctx, d)) return []
+      return [
+        {
+          id: v.id,
+          reportId: d.id,
+          code: d.code,
+          kind: d.kind,
+          status: d.status,
+          examDate: d.examDate,
+          version: v.version,
+          currentVersion: requireRow(db.reportVersions, d.currentVersionId).version,
+          content: v.content,
+        },
+      ]
+    })
+}
+
 export function roundDetail(ctx: Context, r: Round): RoundDetail {
   const { db, me } = ctx,
     isPatient = me.role === 'PATIENT',
     isDoctor = me.role === 'DOCTOR'
-  const view = roundView(ctx, r)
+  const view: RoundView & Pick<RoundDetail, 'targetRounds' | 'sources'> = roundView(ctx, r)
   const linkedCase = find(db.cases, r.caseId)
+  const plans = db.plans.filter((p) => p.roundId === r.id && (!isPatient || p.status === 'ACTIVE'))
+  if (isDoctor) {
+    view.targetRounds = db.rounds
+      .filter((x) => x.patientId === r.patientId && x.targetId === r.targetId && roundAllowed(ctx, x))
+      .map((x) => roundSummary(db, x))
+      .sort((a, b) => a.sequence - b.sequence)
+    if (me.permissions.includes('report.read')) {
+      view.sources = sourceVersions(ctx, r.patientId, new Set(plans.map((p) => p.sourceVersionId)))
+    }
+  }
   return {
     ...view,
-    plans: db.plans.filter((p) => p.roundId === r.id && (!isPatient || p.status === 'ACTIVE')),
+    plans,
     requests: db.requests.filter((x) => x.roundId === r.id),
     reports: me.permissions.includes('report.read')
       ? db.reports

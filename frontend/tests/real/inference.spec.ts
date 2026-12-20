@@ -304,6 +304,11 @@ test('T2/T3 独立报告 → 真实 Worker → 医生登记发布 → 护士及�
   await expect(p.locator('main')).not.toContainText('虚构检查中心书面回函')
   await click(doc, '查看新一轮随访')
   await expect(doc.locator('main')).toContainText('第 2 轮')
+  const rounds = doc.locator('.round-summary')
+  await expect(rounds).toHaveCount(2)
+  await expect(rounds.first()).toContainText('第 1 轮')
+  await expect(rounds.first()).toContainText('结案')
+  await expect(rounds.last()).toContainText('第 2 轮 · 当前查看')
   await expect(doc.locator('main')).toContainText('未公开')
   await fit(doc)
   if (real) {

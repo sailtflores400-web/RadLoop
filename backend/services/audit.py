@@ -9,7 +9,7 @@ from backend.models.work import Finding, Job, Result, Support
 
 from .core import digest, get, rows
 from .documents import report_view
-from .facts import Candidate, period
+from .facts import Candidate, extract_fact, period
 from .plans import finding
 from .query import bounds, match, page
 from .scope import Scope
@@ -70,47 +70,6 @@ def findings(ctx, q, key):
                 when=f.created_at,
             )
         ],
-    )
-
-
-def extract_fact(item, job, result, versions, f, evidence, *, replaced=False):
-    refs = []
-    for citation in item["evidence"]:
-        vid = job.mapping[citation["ref"]]
-        v = versions[vid]
-        eid = digest([vid, citation["start"], citation["end"]])
-        evidence[eid] = dict(
-            **result.fields("created_at updated_at version"),
-            id=eid,
-            documentId=v.report_id,
-            documentVersionId=vid,
-            documentVersion=v.version,
-            patientId=f.patient_id,
-            targetId=f.target_id,
-            roundId=f.round_id,
-            start=citation["start"],
-            end=citation["end"],
-            quote=citation["quote"],
-        )
-        refs.append(eid)
-    kind = (
-        "MATERIAL" if replaced else "SCHEDULE" if item.get("timing") else "ASSESSMENT"
-    )
-    fields = {
-        k: item[k]
-        for k in ("action", "assessment", "scope", "target", "exam", "qualifiers")
-        if k in item
-    }
-    if "timing" in item:
-        fields.update(
-            timingRaw=item["timing"]["raw"], precision=item["timing"]["precision"]
-        )
-    return dict(
-        kind=kind,
-        value=item["evidence"][0]["quote"],
-        evidenceIds=refs,
-        confidence=None,
-        **fields,
     )
 
 

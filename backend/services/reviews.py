@@ -10,11 +10,10 @@ from backend.models.execution import Activity, Appointment, Task
 from backend.models.work import Finding
 
 from .core import get, one, rows
-from .evidence import recheck_assessments, review_facts, target_review
+from .evidence import require_verification, review_facts, target_review
 from .jobs import recheck
 from .materials import clear_for_review, materials
 from .plans import (
-    check_versions,
     current_plan,
     decision,
     public_version,
@@ -56,25 +55,7 @@ def review(ctx, b, key):
             Decision.round_id == r.id,
             Decision.decision == "CONFIRM_TARGET",
         )
-        require(
-            verified
-            and verified.doctor_id == ctx.actor
-            and verified.snapshot.get("facts") == facts
-            and verified.snapshot["plan"] == plan.id
-            and verified.snapshot["target"] == r.target_id
-            and verified.snapshot["versions"] == versions
-            and verified.snapshot["taskVersion"] == t.version
-            and set(verified.evidence_ids) == set(active),
-            "请先核实当前目标、报告及依据版本",
-            "REVIEW_REQUIRED",
-        )
-        check_versions(
-            ctx,
-            r.patient_id,
-            (span["versionId"] for span in verified.snapshot["quotes"]),
-            verified=True,
-        )
-        recheck_assessments(ctx, r, plan, active, verified.snapshot["quotes"])
+        require_verification(ctx, r, plan, t, active, versions, facts, verified)
         require(
             not one(
                 ctx.db,

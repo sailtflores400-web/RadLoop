@@ -107,6 +107,12 @@ def test_next_independent(ai, api, dismiss, database):
         )
         next_id = ai.get(url)["recommendations"][0]["nextRoundId"]
         assert ai.get("/rounds/" + next_id)["sequence"] == 2
+        history = ai.get("/rounds/" + next_id)["targetRounds"]
+        assert history == ai.get(url)["targetRounds"]
+        assert [row["sequence"] for row in history] == [1, 2]
+        assert history[0]["examinedAt"] and history[0]["completedAt"]
+        assert all(row["targetId"] == r["targetId"] for row in history)
+        assert not history[1]["completedAt"]
         p.get("/rounds/" + next_id, status=403)
     d = ai.get(doc)
     ai.post(
@@ -123,6 +129,8 @@ def test_next_independent(ai, api, dismiss, database):
         and ai.get(url)["task"]["status"] == "COMPLETED"
     )
     assert not p.get(url)["result"]
+    original_round = ai.get(url)["targetRounds"][0]
+    assert original_round["resultUnderReview"] and not original_round["completedAt"]
     assert any("已结案" in i["summary"] for i in findings(ai, pid))
     with Session(engine()) as db:
         assert db.get(ReportVersion, sid).content.startswith("更正")

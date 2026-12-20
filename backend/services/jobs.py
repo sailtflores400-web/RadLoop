@@ -15,6 +15,7 @@ from backend.models.work import Attempt, Job, Result
 from inference.contract import FORMATS
 
 from .core import LIVE, digest, get, modify
+from .facts import extract_fact
 from .inference_input import fresh, latest, model_input
 from .query import match
 from .scope import Scope, patient_filter
@@ -270,8 +271,8 @@ def latest_report_version(version):
     )
 
 
-def report_state(report, job, enabled):
-    if report.status == "STALE" or not report.parent_current:
+def report_state(status, parent_current, job, enabled):
+    if status == "STALE" or not parent_current:
         return "STALE"
     if not enabled:
         return "DISABLED"
@@ -288,6 +289,58 @@ def report_state(report, job, enabled):
     if job.stage == "RECONCILE":
         return "CHECKING"
     return "QUEUED" if job.status == "QUEUED" else "ANALYZING"
+
+
+def schedule_mapping(vid, parent_id):
+    # An opinion citing a parent is never the parent's own submission.
+    return {"d1": parent_id, "d2": vid} if parent_id else {"d1": vid}
+
+
+def schedule_submissions(patient_ids, mappings):
+    return (
+        select(
+            Job.id,
+            Job.mapping,
+            Job.status,
+            Job.stage,
+            Job.last_error,
+            Result.validated["status"].as_string().label("extraction"),
+        )
+        .outerjoin(Result, Result.job_id == Job.id)
+        .where(Job.patient_id.in_(patient_ids), Job.mapping.in_(mappings))
+        .order_by(Job.created_at.desc(), Job.id)
+    )
+
+
+def signed_candidates(scope, report):
+    """Resolve only the latest exact input. No payload, retry or new inference."""
+    allow(scope.role == "DOCTOR" and {"audit.read", "report.read"} <= scope.grants)
+    v = scope.versions[report.id][0]
+    current = {versions[0].id: versions[0] for versions in scope.versions.values()}
+    parent_current = not v.parent_id or v.parent_id in current
+    job = None
+    if scope.ctx.ai and parent_current and report.status == "VERIFIED":
+        statement = schedule_submissions(
+            [report.patient_id], [schedule_mapping(v.id, v.parent_id)]
+        )
+        job = scope.db.execute(
+            statement.add_columns(
+                Job.patient_id, Job.target_id, Job.round_id, Result
+            ).limit(1)
+        ).first()
+    state = report_state(report.status, parent_current, job, scope.ctx.ai)
+    evidence = {}
+    facts = []
+    if state == "CHECKED":
+        result = job.Result
+        for item in result.validated["result"]["candidates"]:
+            facts.append(extract_fact(item, job, result, current, job, evidence))
+    return {
+        "versionId": v.id,
+        "state": state,
+        "facts": facts,
+        "evidence": list(evidence.values()),
+    }
 
 
 def recent_report_checks(scope, issues):
@@ -318,27 +371,12 @@ def recent_report_checks(scope, issues):
     ).all()
     if not reports:
         return []
-    # Match the complete schedule input. A consultation also cites its
-    # parent, but its result is not the parent's extraction.
-    inputs = [
-        {"d1": r.parent_id, "d2": r.vid} if r.parent_id else {"d1": r.vid}
-        for r in reports
-    ]
     jobs = {}
     for job in scope.db.execute(
-        select(
-            Job.id,
-            Job.mapping,
-            Job.status,
-            Job.stage,
-            Job.last_error,
-            Result.validated["status"].as_string().label("extraction"),
+        schedule_submissions(
+            {r.patient_id for r in reports},
+            [schedule_mapping(r.vid, r.parent_id) for r in reports],
         )
-        .outerjoin(Result, Result.job_id == Job.id)
-        .where(
-            Job.patient_id.in_({r.patient_id for r in reports}), Job.mapping.in_(inputs)
-        )
-        .order_by(Job.created_at.desc(), Job.id)
     ):
         jobs.setdefault(job.mapping.get("d2") or job.mapping["d1"], job)
     checks = []
@@ -354,7 +392,7 @@ def recent_report_checks(scope, issues):
                 "patientId": r.patient_id,
                 "patientName": scope.patients[r.patient_id].name,
                 "jobId": j.id if j else None,
-                "state": report_state(r, j, scope.ctx.ai),
+                "state": report_state(r.status, r.parent_current, j, scope.ctx.ai),
                 "pendingCount": len(pending),
                 "findingId": pending[0] if len(pending) == 1 else None,
             }

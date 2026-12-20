@@ -61,7 +61,15 @@ import {
   responsibilityView,
   dutyItem,
 } from './clinical'
-import { job, jobInput, jobSummary, findingDetail, findingView, evidenceReference } from './audit'
+import {
+  reportDetail,
+  job,
+  jobInput,
+  jobSummary,
+  findingDetail,
+  findingView,
+  evidenceReference,
+} from './audit'
 import {
   dashboard,
   notification,
@@ -393,7 +401,14 @@ const recordsRoutes = {
     '更正报告并使旧证据失效',
   ),
   reports: list('/reports', 'report.read', reportView, '材料及报告列表'),
-  report: get('/reports/{id}', 'report.read', reportView, '材料详情'),
+  report: spec(
+    'GET',
+    '/reports/{id}',
+    'report.read',
+    z.strictObject({ includeReview: z.literal('1').optional() }),
+    reportDetail,
+    '材料详情及有权查看的原文核对资料',
+  ),
   submitReport: post(
     '/reports',
     'report.read',

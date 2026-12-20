@@ -14,8 +14,8 @@ from .plans import current_plan, decision
 from .scope import Scope
 
 
-def materials(ctx, r, ids):
-    s = Scope(ctx, r.patient_id)
+def materials(ctx, r, ids, *, scope=None):
+    s = scope or Scope(ctx, r.patient_id)
     docs = [
         d
         for d in s.reports.values()

@@ -16,7 +16,7 @@ from .assessment_text import (
 )
 from .comparison import selected
 from .core import get, one, rows
-from .plans import check_source
+from .plans import check_source, check_versions
 
 
 def full_statement(content, start, end):
@@ -224,3 +224,26 @@ def review_facts(ctx, r, t):
             if not f.basis.get("nextReview")
         ],
     }
+
+
+def require_verification(ctx, r, plan, t, active, versions, facts, verified):
+    """Same evidence check for the doctor’s review indicator and locked command."""
+    require(
+        verified
+        and verified.doctor_id == ctx.actor
+        and verified.snapshot.get("facts") == facts
+        and verified.snapshot["plan"] == plan.id
+        and verified.snapshot["target"] == r.target_id
+        and verified.snapshot["versions"] == versions
+        and verified.snapshot["taskVersion"] == t.version
+        and set(verified.evidence_ids) == set(active),
+        "请先核实当前目标、报告及依据版本",
+        "REVIEW_REQUIRED",
+    )
+    check_versions(
+        ctx,
+        r.patient_id,
+        (span["versionId"] for span in verified.snapshot["quotes"]),
+        verified=True,
+    )
+    recheck_assessments(ctx, r, plan, active, verified.snapshot["quotes"])

@@ -270,8 +270,11 @@ function Editor({
           <Form.Item field="requirements" label="复查要求（发布后患者可见）" rules={required}>
             <Input.TextArea autoSize={{ minRows: 4 }} placeholder="请填写正式复查要求" />
           </Form.Item>
-          {!mockEnabled && finding && (
-            <Form.Item label="核实或修订依据（仅院内记录）">
+          {!mockEnabled && (finding || source) && (
+            <Form.Item
+              label="核实或修订依据（仅院内记录）"
+              extra={source ? '仅在确认计划时记录。草稿不保存这段说明。' : undefined}
+            >
               <Input.TextArea
                 value={note}
                 onChange={setNote}
@@ -309,7 +312,7 @@ function Editor({
             <Button onClick={() => navigate(-1)}>取消</Button>
             {!mockEnabled && !finding && (
               <Button disabled={changed || action.busy} onClick={() => validateAndSave('draft')}>
-                保存计划草稿
+                {note.trim() ? '仅保存计划草稿（不含核实说明）' : '保存计划草稿'}
               </Button>
             )}
             {canPublish && (

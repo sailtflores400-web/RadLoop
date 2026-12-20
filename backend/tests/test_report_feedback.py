@@ -16,6 +16,12 @@ def checks(doc):
     return doc.get("/todos", body={"includeReportChecks": "1"})["reportChecks"]
 
 
+def detail(doc, entry, status=200):
+    return doc.get(
+        "/reports/" + entry["reportId"], body={"includeReview": "1"}, status=status
+    )
+
+
 def test_signed_report_progress_is_not_a_todo(ai, api, database, admin):
     pid, t = record(ai)
     vid = add_report(ai, pid, t)
@@ -24,18 +30,42 @@ def test_signed_report_progress_is_not_a_todo(ai, api, database, admin):
     (entry,) = checks(ai)
     assert entry["state"] == "QUEUED" and entry["versionId"] == vid
     assert entry["pendingCount"] == 0 and entry["jobId"]
-    assert not checks(api.login("docb", database))
+    other = api.login("docb", database)
+    assert not checks(other)
+    for actor in (admin, other):
+        detail(actor, entry, status=403)
+    queued = detail(ai, entry)
+    assert queued["sourceRounds"] == []
+    assert queued["scheduleReview"] == {
+        "state": "QUEUED",
+        "versionId": vid,
+        "facts": [],
+        "evidence": [],
+    }
     admin.get("/todos", body={"includeReportChecks": "1"}, status=403)
     lease = claim(CONFIG, "observe")
     assert checks(ai)[0]["state"] == "ANALYZING"
     result = infer(request(json.dumps(lease.payload).encode()), CONFIG)
     assert commit(CONFIG, lease, result=result)
     assert checks(ai)[0]["state"] == "CHECKING" and not ai.get("/todos")["total"]
+    assert detail(ai, entry)["scheduleReview"]["state"] == "CHECKING"
     drain()
     (issue,) = findings(ai, pid)
     (done,) = checks(ai)
     assert done["state"] == "CHECKED" and done["pendingCount"] == 1
     assert done["jobId"] == entry["jobId"] and done["findingId"] == issue["id"]
+    with reads() as statements:
+        review = detail(ai, done)["scheduleReview"]
+    assert all("inference_job.payload" not in q for q in statements)
+    assert review["state"] == "CHECKED" and review["versionId"] == vid
+    (candidate,) = review["facts"]
+    (ref,) = review["evidence"]
+    assert candidate["target"] == "右肺上叶结节" and candidate["evidenceIds"] == [
+        ref["id"]
+    ]
+    assert ref["documentVersionId"] == vid and ref["patientId"] == pid
+    assert queued["current"]["content"][ref["start"] : ref["end"]] == ref["quote"]
+    assert ref["quote"] == candidate["value"]
     assert ai.get("/todos")["total"] == 1 and calls(pid) == 1
 
 
@@ -57,6 +87,15 @@ def test_consultation_never_overwrites_parent_progress(ai):
     assert rows[child]["state"] == "QUEUED"
     drain()
     assert all(c["state"] == "CHECKED" for c in checks(ai)) and calls(pid) == 2
+    for vid, action in [(parent, "recommend"), (child, "replace")]:
+        review = detail(ai, rows[vid])["scheduleReview"]
+        assert review["versionId"] == vid
+        assert review["evidence"][0]["documentVersionId"] == vid
+        assert review["facts"][0]["action"] == action
+    cited = detail(ai, rows[child])["parentSource"]
+    assert cited["id"] == parent and cited["reportId"] == original["reportId"]
+    assert cited["content"] == detail(ai, original)["current"]["content"]
+    assert calls(pid) == 2
 
 
 def test_empty_failed_and_corrected_reports_stay_distinct(ai):
@@ -75,6 +114,10 @@ def test_empty_failed_and_corrected_reports_stay_distinct(ai):
     drain()
     rows = {c["code"]: c for c in checks(ai)}
     assert rows["E2"]["state"] == "FAILED" and rows["E1"]["state"] == "EMPTY"
+    for entry in rows.values():
+        review = detail(ai, entry)["scheduleReview"]
+        assert review["state"] == entry["state"]
+        assert not review["facts"] and not review["evidence"]
     assert not ai.get("/todos")["total"]
     d = ai.get("/reports/" + first["id"])
     correct(ai, d, "虚构修订，需重新分析。", [t["id"]])
@@ -89,6 +132,7 @@ def test_disabled_inference_has_no_phantom_job(doctor):
     add_report(doctor, pid, t)
     (entry,) = checks(doctor)
     assert entry["state"] == "DISABLED" and entry["jobId"] is None
+    assert detail(doctor, entry)["scheduleReview"]["state"] == "DISABLED"
     assert calls(pid) == 0
 
 
@@ -177,6 +221,7 @@ def test_filtered_reports_survive_page_turn_and_transfer(
     assert not filtered(ai, patientId=pid)["total"]
     assert not filtered(ai, keyword="第0份")["total"]
     ai.get("/reports/" + report["reportId"], status=403)
+    detail(ai, report, status=403)
     # Transfer schedules a fresh business reconciliation, not another inference.
     assert sum(j["status"] == "QUEUED" for j in other.get("/audit-jobs")["items"]) == 1
     drain()
@@ -203,6 +248,9 @@ def test_empty_plan_context_tracks_only_explicit_versioned_facts(ai):
     b = plan(pid, t["id"], link["versionId"])
     r = ai.post("/followup-plans/drafts", {"plan": b})
     url = "/rounds/" + r["id"]
+    (draft,) = detail(ai, link)["sourceRounds"]
+    assert draft["currentSource"] and draft["planStatus"] == "PENDING_REVIEW"
+    assert not draft["taskStatus"] and draft["targetId"] == t["id"]
     assert current()["followup"] == {
         "decisions": 0,
         "tasks": 0,
@@ -219,6 +267,9 @@ def test_empty_plan_context_tracks_only_explicit_versioned_facts(ai):
     }
     register(ai, ai.get(url))
     drain()
+    with reads() as single:
+        (active,) = detail(ai, link)["sourceRounds"]
+    assert active["id"] == r["id"] and active["taskStatus"] == "PENDING_ASSIGNMENT"
     assert current()["followup"] == {
         "decisions": 1,
         "tasks": 1,
@@ -231,6 +282,12 @@ def test_empty_plan_context_tracks_only_explicit_versioned_facts(ai):
         {"plan": dict(b, targetId=second["id"], targetLabel="左肺下叶结节")},
     )
     drain()
+    with reads() as batch:
+        by_target = {r["targetId"]: r for r in detail(ai, link)["sourceRounds"]}
+    assert len(batch) == len(single)
+    assert by_target[t["id"]] == active
+    assert by_target[second["id"]]["taskStatus"] is None
+    assert [s["targetId"] for s in ai.get(url)["targetRounds"]] == [t["id"]]
     assert current()["followup"] == {
         "decisions": 2,
         "tasks": 1,
@@ -238,6 +295,13 @@ def test_empty_plan_context_tracks_only_explicit_versioned_facts(ai):
         "roundId": None,
     }
     correct(ai, ai.get("/reports/" + d["id"]), "虚构更正后的原文。", [t["id"]])
+    assert detail(ai, link)["sourceRounds"] == []
+    (source,) = ai.get(url)["sources"]
+    assert (
+        source["id"] == link["versionId"]
+        and source["content"] == original["current"]["content"]
+    )
+    assert source["version"] == 1 and source["currentVersion"] == 2
     assert not filtered(ai)["total"]
     assert step(CONFIG, "empty", provider=empty_reply)
     drain()
@@ -292,3 +356,10 @@ def test_filtered_latest_input_before_result_filter_and_distinct_consult(ai):
     assert not filtered(ai)["total"]
     assert not filtered(ai, "LOCATED")["total"]
     assert next(c for c in checks(ai) if c["versionId"] == child)["state"] == "STALE"
+    stale = detail(ai, first["report"])["scheduleReview"]
+    assert stale["state"] == "QUEUED" and not stale["facts"]
+    child_entry = next(c for c in checks(ai) if c["versionId"] == child)
+    stale = detail(ai, child_entry)["scheduleReview"]
+    assert stale["state"] == "STALE" and not stale["facts"]
+    history = detail(ai, child_entry)["parentSource"]
+    assert history["id"] == parent and history["currentVersion"] == 2

@@ -240,15 +240,17 @@ export function EvidenceReview({ r }: { r: RoundDetail }) {
     versions.length > 0 &&
     versions.length === materials.length &&
     versions.every((id) => selected.includes(id))
-  const human = r.reviews.some(
-    (x) =>
-      x.decision === 'CONFIRM_TARGET' &&
-      x.doctorId === me.id &&
-      versions.length > 0 &&
-      versions.length === materials.length &&
-      versions.length === x.evidenceIds.length &&
-      versions.every((id) => x.evidenceIds.includes(id)),
-  )
+  const human = mockEnabled
+    ? r.reviews.some(
+        (x) =>
+          x.decision === 'CONFIRM_TARGET' &&
+          x.doctorId === me.id &&
+          versions.length > 0 &&
+          versions.length === materials.length &&
+          versions.length === x.evidenceIds.length &&
+          versions.every((id) => x.evidenceIds.includes(id)),
+      )
+    : r.verification?.current
   if (r.task?.status !== 'PENDING_REVIEW' || me.role !== 'DOCTOR') return null
   return (
     <Card title="本轮医疗审核" extra={<Status value={r.task.status}>待医生审核</Status>}>
@@ -270,6 +272,9 @@ export function EvidenceReview({ r }: { r: RoundDetail }) {
           </Checkbox>
         ))}
         {human && <Tag color="green">医生已人工核实目标关联</Tag>}
+        {r.verification && !human && (
+          <Alert type="warning" content="原核实记录不再适用，请重新核对当前目标、台账和材料版本。" />
+        )}
         {!mockEnabled && checked && !human && (
           <p className="muted">请先人工核实目标和评价原句。若报告未评价原目标，请要求补证。</p>
         )}

@@ -31,6 +31,9 @@ test('T1 关闭推理 · 真实数据库四端从零建档到完成', async ({ p
   await date(doc.getByPlaceholder('请选择复查月份'), '2026-09')
   await doc.getByPlaceholder('请填写正式复查要求').fill('虚构复查要求')
   await click(doc, '仅确认计划')
+  await expect(doc.locator('article').filter({ hasText: '本版计划依据' })).toContainText(
+    '虚构原文，建议对照复查。',
+  )
   await click(doc, '登记任务')
   await confirm(doc)
   await click(doc, '分派护士')
@@ -163,6 +166,7 @@ test('T1 关闭推理 · 真实数据库四端从零建档到完成', async ({ p
   await select(doc, modal(doc).locator('.arco-select').last(), '与原片对照稳定')
   await confirm(doc, '原件定位及对照核实')
   await expect(doc.locator('main')).toContainText('医生已人工核实')
+  await expect(doc.locator('main')).toContainText('本次核实原句')
   await expect(next.locator('main')).toContainText('医生已人工核实', { timeout: 15000 })
   await expect(modal(next).locator('.arco-btn-primary')).toBeDisabled()
   await expect(modal(next)).toContainText('记录已更新')
@@ -173,6 +177,7 @@ test('T1 关闭推理 · 真实数据库四端从零建档到完成', async ({ p
   await click(doc, '确认本轮完成')
   await confirm(doc, '虚构结论已审核')
   await expect(doc.locator('main')).toContainText('本轮随访已完成')
+  await expect(doc.locator('main')).toContainText('当时核实的原句')
   await p.reload()
   await expect(p.locator('main')).toContainText('虚构结论已审核')
   await expect(n.locator('main')).toContainText('没有访问权限', { timeout: 15000 })
@@ -181,6 +186,7 @@ test('T1 关闭推理 · 真实数据库四端从零建档到完成', async ({ p
   expect(rejected.some((s) => s.includes('/reports/'))).toBe(true)
   expect(unexpected).toEqual([])
   await expect(p.locator('main')).not.toContainText('原件定位及对照核实')
+  await expect(p.locator('main')).not.toContainText('当时核实的原句')
   await fit(p)
   const patientRound = p.url()
   await doc.goto(supplementalURL)

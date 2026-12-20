@@ -603,15 +603,52 @@ button.metric:hover {
 .evidence-doc:last-child {
   border: none;
 }
-.evidence-doc mark {
+.evidence-text mark {
   background: #ffebad;
   color: #543c00;
   border-radius: 2px;
   padding: 2px 0;
   scroll-margin-top: 90px;
 }
-.evidence-doc mark:target {
+.evidence-text mark:focus,
+.evidence-text mark:has(:target) {
   background: #ffd36e;
+  outline: 2px solid #9a6408;
+}
+.candidate-row,
+.round-summary {
+  padding: 10px 12px;
+  overflow-wrap: anywhere;
+  border-inline-start: 3px solid var(--border);
+  line-height: 1.8;
+}
+.candidate-row {
+  border-color: #cda03b;
+  background: #fffaf0;
+  margin-top: 10px;
+}
+.round-summary.active {
+  border-color: var(--brand);
+  background: var(--light);
+}
+.round-summary + .round-summary {
+  margin-top: 8px;
+}
+.plan-changes {
+  border-top: 1px solid var(--border);
+  margin-top: 14px;
+  padding-top: 14px;
+  overflow-wrap: anywhere;
+}
+.plan-changes summary {
+  color: var(--brand);
+  cursor: pointer;
+}
+.plan-diff {
+  display: grid;
+  grid-template-columns: 3em minmax(0, 1fr);
+  margin-top: 6px;
+  line-height: 1.8;
 }
 .calendar-box {
   overflow: auto;

@@ -80,6 +80,8 @@ export const conditions: Partial<Record<Operation, string>> = {
   withdraw: '限已发布记录。撤回后不再向患者展示。',
   acknowledge: '限本人绑定档案且发布记录仍为当前版本。已接收的版本不可重复确认。',
   correctReport: '新增文档版本，旧证据失效。若相关语句已用于结案，标记复核并保留历史决定。',
+  report:
+    '仅主管医生可传 includeReview=1。返回会诊或补充件引用的原件版次。按核查、随访读取权限分别返回当前原件或会诊的最新提取结果、本版直接关联的计划轮次。不会重跑模型。',
   createPlan:
     '同一目标限一个未结束的新轮次。关联病例单须提交同档案当前公开的 caseVersionId，明确目标时必须一致。处置独立文档的漏登事项时需同时提交 findingId 与其 expectedVersion。可用 comment 记录内部核实依据，发布后患者仅见计划中的复查要求。',
   amendPlan: '限未结束轮次。替代原有效计划并保留旧计划和任务，重新判定待审批改期的范围。',

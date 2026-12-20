@@ -1,15 +1,22 @@
 """Explicit response projections. Patient and nurse objects never inherit internal audit data."""
 
-from backend.errors import allow
+from backend.errors import Rejected, allow
 from backend.models.base import value
 from backend.models.clinical import Decision, Recommendation, Round
 from backend.models.execution import Task
 
 from .cases import case_view
-from .comparison import selected
 from .core import LIVE, get, rows
 from .documents import in_round, report_view
+from .evidence import require_verification, review_facts
 from .external_receipt import pending as receipt_pending
+from .longitudinal import (
+    nurse_history,
+    related_rounds,
+    review_citations,
+    source_versions,
+)
+from .materials import materials
 from .plans import bookings, can_choose_booking
 from .query import match, overdue, page
 from .scope import Scope
@@ -228,6 +235,36 @@ def recommendation(s, rec):
     )
 
 
+def verification(s, r, task, decisions):
+    """A previous clinician's signature or stale version is not a current check."""
+    review = next((d for d in decisions if d.decision == "CONFIRM_TARGET"), None)
+    if not review:
+        return None
+    record = {
+        "reviewId": review.id,
+        "citations": review_citations(s, review),
+        "current": False,
+    }
+    if not task or task.status != "PENDING_REVIEW" or not task.examination_id:
+        return record
+    try:
+        active, versions = materials(s.ctx, r, review.evidence_ids, scope=s)
+        require_verification(
+            s.ctx,
+            r,
+            s.plans[r.id][0],
+            task,
+            active,
+            versions,
+            review_facts(s.ctx, r, task),
+            review,
+        )
+    except Rejected:
+        return record
+    record["current"] = True
+    return record
+
+
 def round_detail(s, r, *, include_booking_choices=False):
     if include_booking_choices:
         allow(s.role == "DOCTOR")
@@ -295,8 +332,25 @@ def round_detail(s, r, *, include_booking_choices=False):
     )
     reviews = []
     timeline = []
+    decisions = rows(s.db, Decision, Decision.round_id == r.id) if staff else []
+    comparison = next(
+        (
+            d.snapshot.get("reference")
+            for d in decisions
+            if d.decision == "SET_COMPARISON"
+        ),
+        None,
+    )
+    if s.role == "DOCTOR":
+        data["targetRounds"] = related_rounds(s, r)
+        if "report.read" in s.grants:
+            sources = {p.source_version_id for p in s.plans[r.id]} | {comparison}
+            sources.discard(None)
+            data["sources"] = source_versions(s, sources) if sources else []
+            if staff:
+                data["verification"] = verification(s, r, t, decisions)
     if staff:
-        for d in rows(s.db, Decision, Decision.round_id == r.id):
+        for d in decisions:
             if d.decision in (
                 "CONFIRM_COMPLETE",
                 "REQUEST_SUPPLEMENT",
@@ -343,7 +397,10 @@ def round_detail(s, r, *, include_booking_choices=False):
                     "actor": "科室",
                 }
             )
-        if t.accepted_at:
+        shifts = nurse_history(s, t)
+        if shifts:
+            timeline.extend(shifts)
+        elif t.accepted_at:
             timeline.append(
                 {
                     "at": value(t.accepted_at),
@@ -357,7 +414,7 @@ def round_detail(s, r, *, include_booking_choices=False):
     ]
     return dict(
         **data,
-        comparisonVersionId=selected(s.db, r.id) if staff else None,
+        comparisonVersionId=comparison,
         plans=[
             plan_view(s, p)
             for p in s.plans[r.id]

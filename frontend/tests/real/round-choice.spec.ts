@@ -30,6 +30,12 @@ test('同一原件分别办理，两项安排不串用上传和留言草稿', as
   await date(m.locator('.arco-picker input'), '2026-01-10')
   await m.getByPlaceholder('YYYY-MM-DDTHH:mm:ss+08:00').fill('2026-01-10T10:30:00+08:00')
   await confirm(doc, '右肺上叶结节建议二月复查胸部 CT。左肺下叶结节五月另行复查。')
+  await click(doc, '检查报告')
+  await click(doc, 'MULTI-4')
+  const signed = doc.url()
+  await expect(doc.locator('.signed-targets')).toContainText(right)
+  await expect(doc.locator('.signed-targets')).toContainText(left)
+  await expect(doc.locator('.report-review')).toContainText('自动分析已关闭')
   for (const [target, month] of [
     [right, '2027-02'],
     [left, '2027-05'],
@@ -60,6 +66,18 @@ test('同一原件分别办理，两项安排不串用上传和留言草稿', as
     await confirm(nurse)
   }
   await expect(assigned).toHaveCount(0)
+  const signedPage = await context.newPage()
+  errors.push(track(signedPage))
+  await login(signedPage, 'doc')
+  await signedPage.goto(signed)
+  const linked = signedPage.locator('.round-summary')
+  await expect(linked).toHaveCount(2)
+  await expect(linked.filter({ hasText: right })).toContainText('2 月')
+  await expect(linked.filter({ hasText: left })).toContainText('5 月')
+  await linked.filter({ hasText: left }).locator('a').click()
+  await expect(signedPage).toHaveURL(doc.url())
+  await expect(signedPage.locator('main')).not.toContainText('同一目标的随访轮次')
+  await signedPage.close()
   const tasks = nurse.locator('tbody tr').filter({ hasText: profile.name })
   await expect(tasks).toHaveCount(2)
   await nurse.locator('.arco-tabs-header-title').filter({ hasText: '待联系' }).click()
