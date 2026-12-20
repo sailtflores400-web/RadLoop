@@ -98,14 +98,17 @@ function onlyPartOfAnotherName(text: string, label: string, peers: string[]) {
 // Demonstrate common procedure-only records. The real server verifies the
 // entire signed context again when the doctor requests completion.
 function procedureOnly(text: string) {
-  const facts = text.replace(
-    /(?:胸部)?CT|检查|复查|随访|预约|赴约|登记|报告|材料|提交|上传|签收|结果|审核/gi,
-    '',
-  )
+  const facts = text
+    .replace(
+      /\d{1,2}[:：]\d{2}(?:[:：]\d{2})?(?:[-–—~～至到]\d{1,2}[:：]\d{2})?|[\d零〇一二两三四五六七八九十]{1,3}[时点](?:半|整|\d{1,2}分)?/g,
+      '时段',
+    )
+    .replace(/(?:检查医院[：:为是]?|·)[\p{L}\p{N}_-]{1,80}(?:院区|院|中心|门诊部)(?:·|$)/gu, '')
+    .replace(/(?:胸部)?CT|检查|复查|随访|预约|赴约|登记|报告|材料|提交|上传|签收|结果|审核|时段/gi, '')
   return (
     facts !== text &&
     !facts.replace(
-      /\d{4}-\d{1,2}-\d{1,2}|\d{1,4}[年月日号]|日期|暂无|仅|已|于|为|未能|完成|收到|核实|行|了|中|待出/g,
+      /\d{4}-\d{1,2}-\d{1,2}|\d{1,4}[年月日号]|[：:]|日期|时间|记录|早上|上午|中午|下午|晚上|夜间|凌晨|暂无|仅|已|于|为|未能|完成|收到|核实|行|了|中|待出/g,
       '',
     )
   )
