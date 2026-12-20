@@ -163,7 +163,12 @@ export function latestVerified(db: DB, r: Round, ids: string[]) {
 }
 function medicalEvidence(db: DB, r: Round, ids: string[]) {
   const versions = latestVerified(db, r, ids)
-  ensure(!versions.some(deniesAssessment), '原句不能支持本轮目标评价，请要求补证', 'TARGET_NOT_VERIFIED')
+  const target = requireRow(db.targets, r.targetId)
+  ensure(
+    !versions.some((v) => deniesAssessment(v, target.label)),
+    '原句不能支持本轮目标评价，请要求补证',
+    'TARGET_NOT_VERIFIED',
+  )
   return versions
 }
 export const reportHandlers: Handlers<

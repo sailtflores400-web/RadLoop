@@ -71,14 +71,22 @@ export function currentEvidence(db: DB, roundId: string) {
 }
 // Only explicit contradictions in the local demo. Real verification also
 // checks the selected sentence, report history, ledger and task snapshot.
-export function deniesAssessment(v: ReportVersion) {
+// The demo catches explicit denials and instruction-only examples. The server
+// validates the full signed sentence, current material set and attribution.
+export function deniesAssessment(v: Pick<ReportVersion, 'content'>, label: string) {
   const text = v.content.replace(/\s|本次|此次/g, '')
-  return /未(?:见明确|被|能|作出?)?(?:评价|评估|对照)|(?:没有|无法)(?:评价|评估)|(?:未|不)在(?:扫描|检查)范围|仅列为复查对象|拟对照/.test(
-    text,
+  if (
+    /未(?:见明确|被|能|作出?)?(?:评价|评估|对照)|(?:没有|无法)(?:评价|评估)|(?:未|不)在(?:扫描|检查)范围|未(?:被|予)?(?:提及|描述)(?=$|[。；，])|仅列为复查对象/.test(
+      text,
+    )
   )
+    return true
+  const statement = text.replaceAll(label.replace(/\s/g, ''), '').replace(/[。；，,]/g, '')
+  return /^(?:拟对照|下月复查|需补证)/.test(statement)
 }
 export function matchesTarget(db: DB, r: Round, v: ReportVersion) {
-  if (deniesAssessment(v)) return false
+  const target = requireRow(db.targets, r.targetId)
+  if (deniesAssessment(v, target.label)) return false
   if (
     db.reportLinks.some(
       (l) =>
@@ -90,7 +98,6 @@ export function matchesTarget(db: DB, r: Round, v: ReportVersion) {
   )
     return true
   if (v.targetIds.length) return v.targetIds.includes(r.targetId)
-  const target = requireRow(db.targets, r.targetId)
   const ambiguous =
     db.targets.filter((t) => t.patientId === r.patientId && t.label === target.label).length > 1
   return !ambiguous && v.content.includes(target.label) && !/(未提及|未描述|缺少|未涉及)/.test(v.content)

@@ -1,4 +1,5 @@
 import { it, expect, describe } from 'vitest'
+import { deniesAssessment } from '../../src/mocks/domain/inference'
 import { transaction } from '../../src/mocks/repositories/store'
 import { ok, send, setup, login } from './client'
 import type { CaseInput } from '../../src/contracts/clinical'
@@ -195,6 +196,17 @@ describe('业务一致性与人工闭环', () => {
     expect(result.result).toBe(body.comment)
     expect(result.reviews).toHaveLength(0)
     expect((await send('download', admin, {}, file.id)).status).toBe(403)
+  })
+  it.each([
+    ['本次未被提及。', true],
+    ['本次未予描述。', true],
+    ['下月复查。', true],
+    ['拟对照。', true],
+    ['较前稳定，拟对照下次影像。', false],
+    ['较前未见增大。', false],
+  ] as const)('演示中的核实提示保留当前观察结果 %s', (suffix, blocked) => {
+    const label = '右肺上叶结节'
+    expect(deniesAssessment({ content: label + suffix }, label)).toBe(blocked)
   })
   it('演示中的已关联材料和医生勾选也不能越过明确未评价', async () => {
     const d = await login('chen')
