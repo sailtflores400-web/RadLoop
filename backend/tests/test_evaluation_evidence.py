@@ -829,3 +829,32 @@ def test_worker_resolves_registered_subjects_before_accepting_an_evaluation(
         )
         verify(doc, url, vid, text, status=200 if valid else 409)
         assert doc.get(url)["status"] == "OPEN" and not patient.get(url)["result"]
+
+
+@pytest.mark.parametrize(
+    "other,valid",
+    [
+        ("甲状腺结节本轮尚未评价。", True),
+        ("甲状腺结节已预约，右肺上叶结节本轮尚未评价。", False),
+        ("本轮尚未评价，甲状腺结节较前稳定。", False),
+        ("甲状腺结节较前稳定，撤回原评价结论。", False),
+    ],
+)
+def test_unresolved_peer_in_a_separate_sentence(
+    doctor, nurse, bound, database, other, valid
+):
+    from .test_records import target
+
+    with context(doctor, nurse, bound, database) as (doc, pid, url, report, patient):
+        target(doc, pid, "甲状腺结节")
+        quote = "右肺上叶结节长径约 6.1 mm，报告已领取。"
+        vid = report(quote + other, [fact(quote, assessment="evaluated")], [])
+        assert [f["kind"] for f in findings(doc, pid)] == (
+            [] if valid else ["INSUFFICIENT"]
+        )
+        status = 200 if valid else 409
+        verify(doc, url, vid, quote, status=status)
+        doc.post(
+            url + "/completion-reviews", completion(doc.get(url), vid), status=status
+        )
+        assert bool(patient.get(url)["result"]) is valid

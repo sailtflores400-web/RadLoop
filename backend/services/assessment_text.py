@@ -359,11 +359,18 @@ def _has_statement(target, line, peers):
 def _unresolved(target, line, peers=_NO_PEERS):
     if mentions(target, line):
         predicate = _predicate(target, current_clause(target, line, peers))
-    elif _other_subject(target, line):
-        return False
     else:
-        # Unknown scope is not permission to carry an older conclusion forward.
-        predicate = line
+        # A denial naming a different target belongs to that clause alone.
+        # Keep unscoped withdrawals, even beside a registered peer's finding.
+        predicate = "，".join(
+            part
+            for part in re.split("[，,;]", line)
+            if not (
+                _other_subject(target, part)
+                or peers.identifies_peer(part)
+                or peers.names_peer(part)
+            )
+        )
     compact = predicate.replace("，", "")
     return bool(
         _NOT_SHOWN.search(predicate)
