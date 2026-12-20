@@ -72,15 +72,29 @@ _VISIT = r"(?:复查|再查|随访|复诊|复摄|复评)"
 _PROTOCOL = r"(?:[胸腹肺头颈腰上全身部双]{1,4}|低剂量|薄层|增强|平扫){0,3}"
 _MODALITY = r"(?:CT|MRI?|超声|磁共振|平片|X线|胸片)"
 _BOOKING = re.compile(r"^(?:患者)?仅?已?(?:完成)?(?:预约|登记)了?")
+# Identify a slot before punctuation folding can turn 09:30 into a bare
+# number. Do not discard unqualified digits, decimal measurements or units.
+_CLOCK_NUMBER = r"[\d零〇一二两三四五六七八九十]{1,3}"
+_CLOCK = (
+    r"(?:(?:[01]?\d|2[0-3])\s*[:：]\s*[0-5]\d(?:\s*[:：]\s*[0-5]\d)?"
+    rf"|{_CLOCK_NUMBER}\s*[时点](?:\s*(?:半|整|{_CLOCK_NUMBER}\s*分))?)"
+)
+_SLOT = re.compile(rf"(?<![\d.．]){_CLOCK}(?:\s*[-–—~～至到]\s*{_CLOCK})?(?!\d)")
+# Booking cards show a labelled facility or a dot-delimited column. Only
+# consume that field, never a finding after the next separator.
+_FACILITY_FIELD = re.compile(
+    r"(?:检查医院(?:为|是)?|·)[\w-]{1,80}(?:院区|院|中心|门诊部)(?:·|(?=，|$))"
+)
 # A workflow event may come before or after a dated study. Consume only
 # known workflow words, never arbitrary content or a numeric measurement.
 _EVENT = re.compile(
     rf"{_VISIT}|检查|{_PROTOCOL}{_MODALITY}|预约|登记|改期|安排|计划|取消|排期|赴约"
-    r"|报告|材料|资料|结果|上传|提交|签收|审核|归档|补充|补交|补证",
+    r"|报告|材料|资料|结果|上传|提交|签收|审核|归档|补充|补交|补证|时段",
     re.IGNORECASE,
 )
 _EVENT_DETAIL = re.compile(
     r"\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|[\d〇零一二三四五六七八九十两半]{1,4}(?:年|个?月|日|号|周|天)"
+    r"|记录|早上|上午|中午|下午|晚上|夜间|凌晨"
     r"|下月|下周|明年|今天|昨日|明天|日期|时间|患者|仅有|仅|只|已经|已|尚无|暂无|没有"
     r"|(?:尚|仍|暂|还)?未能?|待定|待|等待|正在|顺利|成功|完毕|完成|进行|接受|行|做|平扫|增强"
     r"|申请|确认|收到|拿到|取|读|出具|出|送审|签发|核对|核实|了|的|为|于|在|后|原|并|到|过|中"
@@ -251,6 +265,7 @@ def current_clause(target, line, peers=_NO_PEERS, *, require_id=False):
 
 def _predicate(target, current):
     predicate = current.replace(target.label, "").replace(target.identifier, "")
+    predicate = _SLOT.sub("时段", predicate)
     return re.sub(r"[：:、“”（）()\s]|本次|此次|当次|本轮", "", predicate).strip("，")
 
 
@@ -282,6 +297,7 @@ def _has_statement(target, line, peers):
         or re.search(rf"(?:仅|只)(?:前者|后者|{_ACTION}|描述|提及|报告)", predicate)
     ):
         return False
+    predicate = _FACILITY_FIELD.sub("", predicate)
     # A date and an exam can straddle a comma. Conversely, multiple entries
     # recording an upload and a pending check still contain no observation.
     if _administrative(predicate.replace("，", "")):
