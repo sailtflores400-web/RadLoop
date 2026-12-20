@@ -95,27 +95,39 @@ function onlyPartOfAnotherName(text: string, label: string, peers: string[]) {
   }
   return namePositions(text, label).every((i) => used.has(i))
 }
-// The demo has no signed attribution form. Still distinguish a booking for
-// this target from a separate, explicitly named target's observation.
-function bookingOnly(text: string, label: string, peers: string[]) {
-  const clauses = text.split(/[。；，,;！!？?]/).filter(Boolean)
-  const current = clauses.flatMap((clause, i) =>
-    clause.includes(label) && !onlyPartOfAnotherName(clause, label, peers) ? [i] : [],
+// Demonstrate common procedure-only records. The real server verifies the
+// entire signed context again when the doctor requests completion.
+function procedureOnly(text: string) {
+  const facts = text.replace(
+    /(?:胸部)?CT|检查|复查|随访|预约|赴约|登记|报告|材料|提交|上传|签收|结果|审核/gi,
+    '',
   )
   return (
-    current.length > 0 &&
-    current.every((i) => {
-      const action = clauses[i].replace(label, '')
-      if (!/^仅?已?(?:完成)?(?:预约|登记)了?(?:检查|复查|随访|胸部CT)?$/.test(action)) return false
-      const next = clauses[i + 1]
-      return !next || peers.some((p) => p !== label && namePositions(next, p).length > 0)
-    })
+    facts !== text &&
+    !facts.replace(
+      /\d{4}-\d{1,2}-\d{1,2}|\d{1,4}[年月日号]|日期|暂无|仅|已|于|为|未能|完成|收到|核实|行|了|中|待出/g,
+      '',
+    )
   )
+}
+function recordedWithoutFinding(text: string, label: string, peers: string[]) {
+  let relevant = false
+  let recorded = false
+  for (const clause of text.split(/[。；，,;！!？?]/).filter(Boolean)) {
+    if (clause.includes(label) && !onlyPartOfAnotherName(clause, label, peers)) relevant = true
+    else if (peers.some((p) => p !== label && namePositions(clause, p).length)) relevant = false
+    if (!relevant) continue
+    const action = clause.replace(label, '')
+    if (!action) continue
+    if (!procedureOnly(action)) return false
+    recorded = true
+  }
+  return recorded
 }
 export function deniesAssessment(v: Pick<ReportVersion, 'content'>, label: string, peers: string[] = []) {
   if (onlyPartOfAnotherName(v.content, label, peers)) return true
   const text = v.content.replace(/\s|本次|此次/g, '')
-  if (bookingOnly(text, label.replace(/\s/g, ''), peers)) return true
+  if (recordedWithoutFinding(text, label.replace(/\s/g, ''), peers)) return true
   if (
     /未(?:见明确|被|能|作出?)?(?:评价|评估|对照)|(?:没有|无法)(?:评价|评估)|(?:未|不)在(?:扫描|检查)范围|未(?:被|予)?(?:提及|描述)(?=$|[。；，])|仅列为复查对象/.test(
       text,

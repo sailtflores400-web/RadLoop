@@ -72,10 +72,18 @@ _VISIT = r"(?:复查|再查|随访|复诊|复摄|复评)"
 _PROTOCOL = r"(?:[胸腹肺头颈腰上全身部双]{1,4}|低剂量|薄层|增强|平扫){0,3}"
 _MODALITY = r"(?:CT|MRI?|超声|磁共振|平片|X线|胸片)"
 _BOOKING = re.compile(r"^(?:患者)?仅?已?(?:完成)?(?:预约|登记)了?")
-_EXAM_STATUS = re.compile(
-    rf"(?:尚?未|已|待|已?顺利)?(?:完成|进行|接受|行|做)?(?:{_EXAM}|{_PROTOCOL}{_MODALITY})"
-    r"(?:(?:尚未|待|已|顺利)?完成)?",
+# A workflow event may come before or after a dated study. Consume only
+# known workflow words, never arbitrary content or a numeric measurement.
+_EVENT = re.compile(
+    rf"{_VISIT}|检查|{_PROTOCOL}{_MODALITY}|预约|登记|改期|安排|计划|取消|排期|赴约"
+    r"|报告|材料|资料|结果|上传|提交|签收|审核|归档|补充|补交|补证",
     re.IGNORECASE,
+)
+_EVENT_DETAIL = re.compile(
+    r"\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|[\d〇零一二三四五六七八九十两半]{1,4}(?:年|个?月|日|号|周|天)"
+    r"|下月|下周|明年|今天|昨日|明天|日期|时间|患者|仅有|仅|只|已经|已|尚无|暂无|没有"
+    r"|(?:尚|仍|暂|还)?未能?|待定|待|等待|正在|顺利|成功|完毕|完成|进行|接受|行|做|平扫|增强"
+    r"|申请|确认|收到|拿到|取|读|出具|出|送审|签发|核对|核实|了|的|为|于|在|后|原|并|到|过|中"
 )
 _VISIT_ONLY = re.compile(
     r"(?:(?:若|如果|如有|如出现).{0,32}?)?"
@@ -249,11 +257,10 @@ def _predicate(target, current):
 def _administrative(text):
     if _MENTION_ONLY.fullmatch(text):
         return True
-    if match := _BOOKING.match(text):
-        text = text[match.end() :]
-        if not text or text in ("材料", "报告"):
-            return True
-    return bool(_VISIT_ONLY.fullmatch(text) or _EXAM_STATUS.fullmatch(text))
+    rest, events = _EVENT.subn("", text)
+    if events and not _EVENT_DETAIL.sub("", rest):
+        return True
+    return bool(_VISIT_ONLY.fullmatch(_BOOKING.sub("", text)))
 
 
 def _has_statement(target, line, peers):
