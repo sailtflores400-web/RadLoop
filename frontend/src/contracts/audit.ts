@@ -57,7 +57,9 @@ export const reportDetail = reportView.extend({
       facts: z.array(candidateFact),
       evidence: z.array(evidenceReference),
     })
-    .describe('仅主管医生依核查及报告权限核对当前签署版本，不包含原始模型请求或答复')
+    .describe(
+      '仅主管医生依核查及报告权限核对当前签署版本。CHECKING 期间可含本版已校验候选及引文，业务核对尚未完成。不含原始模型请求或答复',
+    )
     .optional(),
 })
 export type ReportDetail = z.infer<typeof reportDetail>

@@ -363,3 +363,29 @@ def test_filtered_latest_input_before_result_filter_and_distinct_consult(ai):
     assert stale["state"] == "STALE" and not stale["facts"]
     history = detail(ai, child_entry)["parentSource"]
     assert history["id"] == parent and history["currentVersion"] == 2
+
+
+def test_plan_recheck_preserves_same_signed_candidates(ai):
+    from .test_plans import plan
+
+    pid, t = record(ai)
+    vid = add_report(ai, pid, t)
+    drain()
+    (entry,) = checks(ai)
+    before = detail(ai, entry)["scheduleReview"]
+    assert before["state"] == "CHECKED" and before["facts"] and before["evidence"]
+    ai.post("/followup-plans", {"plan": plan(pid, t["id"], vid)})
+
+    def pending():
+        current = detail(ai, entry)
+        (linked,) = current["sourceRounds"]
+        assert linked["currentSource"] and linked["taskStatus"] is None
+        assert current["scheduleReview"] == dict(before, state="CHECKING")
+
+    pending()
+    lease = claim(CONFIG, "review")
+    assert lease.stage == "RECONCILE"
+    pending()
+    assert commit(CONFIG, lease)
+    assert detail(ai, entry)["scheduleReview"] == before
+    assert calls(pid) == 1

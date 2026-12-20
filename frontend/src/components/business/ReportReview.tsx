@@ -12,7 +12,13 @@ export function ReportReview({ report: d }: { report: ReportDetail }) {
   if (!review || review.versionId !== d.current.id) return null
   return (
     <Card title="逐项核对原文" extra={<Tag>V{d.current.version}</Tag>} className="report-review">
-      {review.state === 'CHECKED' ? (
+      {review.state !== 'CHECKED' && (
+        <div role="status">
+          <b>{reportProgress[review.state]}</b>
+          {review.state === 'CHECKING' && '，请稍后核实台账和任务。'}
+        </div>
+      )}
+      {review.facts.length > 0 && (
         <>
           <b>
             {mockEnabled ? '演示' : 'AI'} 候选 · {review.facts.length} 项
@@ -64,10 +70,6 @@ export function ReportReview({ report: d }: { report: ReportDetail }) {
             </article>
           ))}
         </>
-      ) : (
-        <div role="status">
-          <b>{reportProgress[review.state]}</b>
-        </div>
       )}
       <p className="note-box warning small mt">
         逐项核对部位、条件和时间范围，区分历史安排与本次建议。

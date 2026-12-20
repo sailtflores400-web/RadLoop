@@ -331,7 +331,9 @@ def signed_candidates(scope, report):
     state = report_state(report.status, parent_current, job, scope.ctx.ai)
     evidence = {}
     facts = []
-    if state == "CHECKED":
+    # Updating the chart requeues reconciliation of the same validated extraction.
+    # Its signed quotes remain readable while the worklist is being recomputed.
+    if state in ("CHECKED", "CHECKING") and job.extraction == "located":
         result = job.Result
         for item in result.validated["result"]["candidates"]:
             facts.append(extract_fact(item, job, result, current, job, evidence))
