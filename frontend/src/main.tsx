@@ -40,7 +40,7 @@ async function start() {
       }}
     >
       <QueryClientProvider client={client}>
-        <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <BrowserRouter>
           <Boundary>
             <App />
           </Boundary>
