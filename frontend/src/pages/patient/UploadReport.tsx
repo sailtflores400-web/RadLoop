@@ -105,7 +105,8 @@ function UploadForm({ round: r, label }: { round: RoundDetail; label: string }) 
   const request = r.requests.find((q) => q.status === 'OPEN')
   const received = receiptNotice(r)
   const requested = request?.reportVersionId
-  const initial = requested ?? (parents.length === 1 ? parents[0].current.id : undefined)
+  // An independent upload must not silently replace the only visible report.
+  const initial = requested ?? (request && parents.length === 1 ? parents[0].current.id : undefined)
   const [parent, setParent] = useState<string | undefined>(initial ?? undefined)
   const [preview, setPreview] = useState<Submission>()
   const sourceId = requested || parent
@@ -175,7 +176,7 @@ function UploadForm({ round: r, label }: { round: RoundDetail; label: string }) 
           <div className="between wrap">
             <span className="small muted">仅供本地演示</span>
             {sample.data
-              .filter((s) => s.kind === (requested || parents.length ? 'SUPPLEMENT' : 'RECHECK'))
+              .filter((s) => s.kind === (sourceId ? 'SUPPLEMENT' : 'RECHECK'))
               .map((s) => (
                 <Button
                   key={s.kind}
@@ -191,7 +192,6 @@ function UploadForm({ round: r, label }: { round: RoundDetail; label: string }) 
                     })
                     if (!upload.files.some((f) => f.name === s.code + '.txt'))
                       upload.add(new File([s.content], s.code + '.txt', { type: 'text/plain' }))
-                    if (s.kind === 'SUPPLEMENT') setParent(initial)
                   }}
                 >
                   填入 {s.code} 样本
@@ -202,7 +202,7 @@ function UploadForm({ round: r, label }: { round: RoundDetail; label: string }) 
       )}
       {parents.length > 0 && !requested && (
         <div className="mb">
-          <p className="mb">补充哪份原始报告</p>
+          <p className="mb">补充哪份原始报告（独立报告请留空）</p>
           <Select
             value={parent}
             onChange={setParent}

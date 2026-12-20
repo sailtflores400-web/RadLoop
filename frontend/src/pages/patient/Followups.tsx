@@ -262,7 +262,7 @@ export function PatientRound() {
               (received ? (
                 <Alert {...received} />
               ) : r.examinedAt && r.materialReceipt === 'NONE' ? (
-                <Alert content="已登记检查日期，拿到报告后请上传本轮材料。" />
+                <Alert content="已登记检查日期，本轮暂无有效材料。如已交件，请先联系医护核实。尚未交件的，请在拿到报告后上传。" />
               ) : null)}
             {r.receipt?.status === 'PENDING' && r.caseId && (
               <Link to={'/patient/cases/' + r.caseId}>
