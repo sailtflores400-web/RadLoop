@@ -153,7 +153,14 @@ export async function material(
   const navBox = (await p.locator('.bottom-nav').boundingBox())!
   expect(box.y + box.height).toBeLessThanOrEqual(navBox.y)
   await beforeSubmit?.()
+  const registersExam = !(await p.getByText(/沿用原检查信息|本轮已登记检查/).isVisible())
   await click(p, '提交材料')
+  if (registersExam) {
+    await expect(modal(p)).toContainText('请核实本次检查')
+    await expect(modal(p)).toContainText('虚构院外')
+    await expect(modal(p)).toContainText(day)
+    await confirm(p)
+  }
   await expect(p).toHaveURL(/patient\/followups\//)
 }
 

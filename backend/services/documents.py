@@ -295,7 +295,7 @@ def submit(ctx, b, key):
         valid(
             exam.exam_date.isoformat() == b["examDate"]
             and exam.hospital == b["hospital"],
-            "补充材料须沿用原检查日期和医院，补充报告的签发时间请单独填写",
+            "补充材料须沿用原检查日期和医院，签发时间请单独填写。如原登记有误，请联系医护人员核实",
         )
         valid(
             not v.signed_at or not signed or v.signed_at <= signed,
@@ -313,7 +313,7 @@ def submit(ctx, b, key):
             valid(
                 exam.exam_date.isoformat() == b["examDate"]
                 and exam.hospital == b["hospital"],
-                "请核实检查日期与医院",
+                "请核实检查日期与医院，与本轮已登记的检查不一致。请对照原件或联系医护人员核实",
             )
         else:
             exam = ctx.add(

@@ -96,6 +96,10 @@ export async function upload(page: Page, code: string) {
   await expect(modal(page)).toContainText('肺')
   await modal(page).locator('.arco-modal-close-icon').click()
   await click(page, '提交材料')
+  if (code === 'R2') {
+    await expect(modal(page)).toContainText('请核实本次检查')
+    await confirm(page)
+  }
   await expect(page).toHaveURL(/patient\/followups\//)
 }
 export async function checkMaterials(page: Page) {
