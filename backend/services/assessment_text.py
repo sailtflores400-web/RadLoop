@@ -92,23 +92,18 @@ _BOOKING_FIELD = re.compile(
 _STUDY = rf"(?:{_VISIT}|检查|扫描|{_MODALITY}|报告|结果)"
 _STUDY_RESULT = rf"{_STUDY}\s*(?:显示|提示|写明|示|见)"
 _DIMENSION = r"(?:[长短直]径|大小)\s*[约为]?\s*\d"
-_RESULT_VERB = rf"(?:{_STUDY_RESULT}|(?:可|未能?)(?:见|显示))"
+_RESULT_VERB = rf"(?:{_STUDY_RESULT}|(?:可|未能?)(?:见|显示)|发现|表现为)"
 # Keep a result written immediately after the field. These are boundaries
 # for metadata removal, never sufficient evidence of an assessment.
 _RESULT_START = re.compile(
     rf"{_RESULT_VERB}|较前|{_DIMENSION}",
     re.IGNORECASE,
 )
-# Once a workflow event is present, unrecognized text (a facility, a
-# destination, a queue status, etc.) is not evidence. Look for a separate
-# assertion in the same target's scope, without consuming the signed text.
+# A slot, scan parameter or other subject can itself be "unchanged".
+# Such attributes never describe the target. A study result can start
+# a separate assertion even if it immediately follows those fields.
 _PROCESS_SUBJECT = re.compile(
-    r"预约|登记|改期|安排|计划|排期|时间|日期|时段|间隔|排队|患者情况|层厚|待"
-)
-_EVENT = re.compile(
-    rf"{_STUDY}|{_PROCESS_SUBJECT.pattern}|取消|赴约|材料|资料|上传|提交|签收|审核|归档|开单"
-    r"|补充|补交|补证|领取|通知|阅片|送检|[取出]片|[挂叫]号|签到|候诊|正等|等候",
-    re.IGNORECASE,
+    r"预约|登记|改期|安排|计划|排期|时间|日期|时段|间隔|排队|患者情况|层厚|方案|方式|待"
 )
 # Distinguish dimensions from dates, and findings from the progress of a
 # booking. A result verb needs an object other than another workflow event.
@@ -121,10 +116,16 @@ _NEW_ASSERTION = re.compile(
     rf"{_STUDY_RESULT}|{_DIMENSION}|{_WITH}(?:{_ACTION}|相比)(?=.)", re.IGNORECASE
 )
 _DESCRIBED = re.compile(_RESULT_VERB, re.IGNORECASE)
+_PROCESS_OBJECT = re.compile(
+    rf"{_STUDY}|{_PROCESS_SUBJECT.pattern}|材料|资料|领取|上传|提交|签收|归档|审核|签发|通知"
+    r"|^(?:尚|正在|仍在|暂|请|需|已)",
+    re.IGNORECASE,
+)
 _OBSERVATION = re.compile(
-    rf"已(?:完成)?{_ACTION}|(?:较(?:前|上次|原片)|{_WITH}|形态|密度|边界|边缘|轮廓).+"
-    r"|同前|稳定|缩小|增大|变小|吸收|消退|消失|未变|相仿"
-    r"|(?:无|没有)(?:明显)?(?:改变|变化|异常)"
+    rf"已(?:完成)?{_ACTION}|(?:[较比](?:前|上次|原片)|{_WITH}).+"
+    r"|(?:形态|密度|边界|边缘|轮廓|呈(?!交|报)).+|仍可见|已钙化"
+    r"|同前|稳定|缩小|增[大多长厚]|减[小少]|变[大小]|吸收|消退|消失|未变|相仿|复发"
+    r"|(?:无|没有)(?:明显|显著|新)?(?:改变|变化|异常)|(?:改变|变化)不明显"
 )
 _VISIT_ONLY = re.compile(
     r"(?:(?:若|如果|如有|如出现).{0,32}?)?"
@@ -311,8 +312,6 @@ def _predicate(target, current, *, omit_booking=False):
 def _observation(clause):
     if re.search("是否|有无|^(?:请|拟|需)", clause):
         return False
-    # A slot or scan parameter has its own subject. A study can introduce
-    # a new assertion even immediately after those fields.
     if result := _NEW_ASSERTION.search(clause):
         clause = clause[result.start() :]
     description = _PROCESS_SUBJECT.split(clause, maxsplit=1)[0]
@@ -320,10 +319,10 @@ def _observation(clause):
         return True
     # The object of 未见 matters: 未见增大 and 未见复查报告 are different.
     if verb := _DESCRIBED.search(description):
-        finding = clause[verb.end() :]
+        finding = description[verb.end() :]
         return bool(
             finding
-            and not _EVENT.search(finding)
+            and not _PROCESS_OBJECT.search(finding)
             and not _MENTION_ONLY.fullmatch(finding)
         )
     return False
@@ -352,9 +351,9 @@ def _has_statement(target, line, peers):
         _BOOKING.sub("", compact)
     ):
         return False
-    if _EVENT.search(predicate):
-        return any(_observation(part) for part in predicate.split("，"))
-    return bool(predicate)
+    # Unknown text (a facility, a destination, a queue status, etc.) is
+    # not evidence. Require a current assertion in the target's own scope.
+    return any(_observation(part) for part in predicate.split("，"))
 
 
 def _unresolved(target, line, peers=_NO_PEERS):
