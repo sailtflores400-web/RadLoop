@@ -64,6 +64,13 @@ def activity_trend(ctx):
     return series({label: totals.get(label, 0) for label in labels})
 
 
+def nurse_task_label(s, r):
+    """Only use material already in the nurse's active assignment scope."""
+    patient = s.patients[r.patient_id].name
+    target = s.targets[r.target_id].label
+    return f"{patient} · {target} · 第 {r.sequence} 轮"
+
+
 def followup_reminders(ctx, s, add):
     cutoff = now().astimezone(LOCAL).date() + timedelta(
         days=ctx.settings["reminderDays"]
@@ -94,7 +101,7 @@ def followup_reminders(ctx, s, add):
             kind,
             kind,
             "/nurse/tasks/" + r.id,
-            s.patients[t.patient_id].name,
+            nurse_task_label(s, r),
             kind in ("待补材料", "逾期跟进", "复查提醒"),
         )
 
@@ -211,10 +218,14 @@ def overview(ctx, *, include_report_checks=False):
         for r in out["rounds"]:
             row = s.rounds[r["id"]]
             url = "/patient/followups/" + row.id
+            detail = (
+                f"{r['target']['label']} · 第 {r['sequence']} 轮 · {r['plan']['exam']}"
+            )
             if r["published"] and not r["published"]["receivedAt"]:
-                add(row, "复查安排待确认", "回执", url)
+                add(row, "复查安排待确认", "回执", url, detail)
             if r["task"] and r["task"]["needsSupplement"]:
-                add(row, "请补充复查材料", "补证", url, high=True)
+                add(row, "请补充复查材料", "补证", url, detail, high=True)
+        todos.sort(key=lambda t: (t["priority"] == "HIGH", t["at"]), reverse=True)
         return out
 
     if "feedback.manage" in grants:
@@ -377,12 +388,27 @@ def overview(ctx, *, include_report_checks=False):
         if "report.verifyMaterials" in grants:
             for d in s.reports.values():
                 if d.status == "PENDING_CHECK":
-                    add(d, "材料待核对", "核验", "/nurse/reports/" + d.id, high=True)
-        if "appointment.manage" in grants:
-            for items in s.changes.values():
-                for c in items:
+                    r = s.rounds.get(d.round_id)
+                    add(
+                        d,
+                        "材料待核对",
+                        "核验",
+                        "/nurse/reports/" + d.id,
+                        nurse_task_label(s, r) if r else "",
+                        high=True,
+                    )
+        if {"appointment.manage", "appointment.read"} <= grants:
+            for task_id, requests in s.changes.items():
+                r = s.rounds[s.tasks[task_id].round_id]
+                for c in requests:
                     if c.status == "PENDING":
-                        add(c, "改期待协调", "预约", "/nurse/appointments")
+                        add(
+                            c,
+                            "改期待协调",
+                            "预约",
+                            "/nurse/tasks/" + r.id,
+                            f"{nurse_task_label(s, r)} · 申请 {c.desired_date}",
+                        )
         out["metrics"] = [
             metric("护士待办", len(todos), "/nurse/assistant"),
             metric(
@@ -391,7 +417,9 @@ def overview(ctx, *, include_report_checks=False):
                 "/nurse/tasks?status=IN_PROGRESS",
             ),
             metric(
-                "待协调", sum(t["kind"] == "预约" for t in todos), "/nurse/appointments"
+                "待协调",
+                sum(t["kind"] == "预约" for t in todos),
+                "/nurse/appointments?tab=changes&status=PENDING",
             ),
             metric(
                 "逾期任务",

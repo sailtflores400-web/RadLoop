@@ -47,7 +47,11 @@ export default function NurseHome() {
               <Chart data={d.taskStats} type="ring" />
             </Card>
             <Card title="重点跟进摘要" extra={<More to="/nurse/assistant">智能助手</More>}>
-              <TodoRows todos={d.todos.filter((t) => t.priority === 'HIGH')} limit={4} />
+              <TodoRows
+                todos={d.todos.filter((t) => t.priority === 'HIGH')}
+                limit={4}
+                emptyText="当前没有高优先级事项"
+              />
             </Card>
           </div>
           {me.permissions.includes('feedback.manage') && (

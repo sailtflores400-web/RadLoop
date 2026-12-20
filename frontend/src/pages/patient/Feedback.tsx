@@ -1,30 +1,26 @@
 import { useState } from 'react'
 import { Alert, Button, Card, Input, Pagination, Select } from '@arco-design/web-react'
-import { useAction, useData, useList, useFirstOption } from '@/hooks/data'
+import { useSearchParams } from 'react-router-dom'
+import { useAction, useData, useList } from '@/hooks/data'
 import { followupPlanService, feedbackService } from '@/services'
 import { Async } from '@/pages/exception/Exception'
 import { Status } from '@/components/common/Views'
 import { fmt } from '@/utils/period'
+import { useRoundChoice } from './useRoundChoice'
 
 export function PatientFeedback() {
+  const [search] = useSearchParams()
+  const initial = search.get('round') ?? undefined
+  return <FeedbackForm key={initial} initial={initial} />
+}
+
+function FeedbackForm({ initial }: { initial?: string }) {
   const tasks = useData('feedback-rounds', () => followupPlanService.feedbackOptions())
   const list = useList('feedback', feedbackService.list)
   const [content, setContent] = useState('')
   const action = useAction()
-  const choices =
-    tasks.data?.items.flatMap((r) =>
-      r.task
-        ? [
-            {
-              value: r.task.id,
-              status: r.task.status,
-              label: r.plan.exam + ' · ' + r.target.label + ' · 第 ' + r.sequence + ' 轮',
-            },
-          ]
-        : [],
-    ) ?? []
-  const [taskId, setTaskId] = useFirstOption(choices[0]?.value)
-  const selected = choices.find((option) => option.value === taskId)
+  const { options, selected, choose, unavailable } = useRoundChoice(tasks.data?.items, initial)
+  const byTask = new Map(options.map((c) => [c.value, c.label]))
   return (
     <div className="stack">
       <Card title="联系医护">
@@ -33,19 +29,25 @@ export function PatientFeedback() {
             <div className="stack">
               <Select
                 placeholder="选择关联随访"
+                dropdownMenuClassName="round-options"
                 value={selected?.value}
-                options={choices.map(({ value, label, status }) => ({
+                renderFormat={() => selected?.title}
+                options={options.map(({ value, label, status }) => ({
                   value,
                   label: status === 'COMPLETED' ? label + ' · 已完成' : label,
                 }))}
-                onChange={setTaskId}
+                onChange={choose}
               />
-              {!choices.length ? (
+              {!options.length ? (
                 <Alert content="暂无可留言的公开随访安排" />
+              ) : !unavailable && !selected ? (
+                <p className="muted">请选择要咨询的复查对象和轮次，留言会发送给对应的医护人员。</p>
               ) : !selected ? (
                 <Alert type="warning" content="原安排已不可用，请核实后重新选择" />
               ) : (
                 <span className="small muted">
+                  {selected.label}
+                  <br />
                   {['IN_PROGRESS', 'PENDING_REVIEW'].includes(selected.status)
                     ? '由责任护士接收，需要时转交主管医生。'
                     : '由主管医生接收，留言不会改变随访进度。'}
@@ -85,6 +87,7 @@ export function PatientFeedback() {
           <>
             {d.items.map((f) => (
               <Card key={f.id} title={fmt(f.createdAt)} extra={<Status value={f.status} />}>
+                {byTask.has(f.taskId) && <p className="small muted mb">{byTask.get(f.taskId)}</p>}
                 <p className="pre">{f.content}</p>
                 {f.replies.map((x, i) => (
                   <div key={i} className="note-box tint mt">

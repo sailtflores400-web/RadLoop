@@ -63,7 +63,15 @@ export function Metrics({ items, ai = false }: { items: Metric[]; ai?: boolean }
     </div>
   )
 }
-export function TodoRows({ todos, limit = 5 }: { todos: Todo[]; limit?: number }) {
+export function TodoRows({
+  todos,
+  limit = 5,
+  emptyText = '当前没有待办事项',
+}: {
+  todos: Todo[]
+  limit?: number
+  emptyText?: string
+}) {
   return (
     <div className="todo-list">
       {todos.length ? (
@@ -83,15 +91,15 @@ export function TodoRows({ todos, limit = 5 }: { todos: Todo[]; limit?: number }
               {t.kind}
             </Tag>
             <div className="grow clip">
-              <b>{t.title}</b>
-              <span className="clip">{t.detail}</span>
+              <b>{t.title === t.kind && t.detail ? t.detail : t.title}</b>
+              {t.title !== t.kind && <span className="clip">{t.detail}</span>}
             </div>
             <span className="small soft">{fmt(t.at, 'MM-DD')}</span>
             <IconRight />
           </Link>
         ))
       ) : (
-        <Blank text="当前没有待办事项" />
+        <Blank text={emptyText} />
       )}
     </div>
   )
