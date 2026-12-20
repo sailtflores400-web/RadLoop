@@ -9,13 +9,13 @@ TERMINATORS = "。！？；\n"
 _SENTENCES = re.compile(rf"(?:[^{TERMINATORS}.．!?]|(?<=\d)[.．](?=\d))+")
 _ACTION = r"(?:影像(?:学)?)?(?:评价|评估|对照|比较|对比)"
 _FUTURE = re.compile(
-    rf"(?:暂?不再?)?建议|(?:拟|计划)(?=[在于行]|复查|随访|{_ACTION})|请(?:患者)?[于在]|下次|下轮|日后"
-    r"|待(?:复查|[^，,]{1,20}后再)"
+    rf"(?:暂?不再?)?建议|(?:拟|计划)(?=[在于行]|结合|复查|随访|{_ACTION})|请(?:患者)?[于在]|下次|下轮|日后"
+    r"|需?待(?:复查|[^，,]{1,20}后再)"
     r"|(?:撤销|撤回|取消)(?=[^，,]*(?:复查|随访)[^，,]*(?:建议|计划|安排))"
 )
 _HISTORY = re.compile(
     r"(?<![与同较比])(?<!对照)(?:(?:详|参)?见)?"
-    r"(?:上次|上轮|前次|既往|此前|原报告|原记录中|病史|仅转录|仅摘录)"
+    r"(?:上次|上轮|前次|既往|此前|原先|原报告|原记录中|病史|仅转录|仅摘录)"
 )
 _CURRENT = re.compile(r"本次|此次|本轮|当次|现已")
 _SITE = re.compile(r"[左右双](?:侧?肺|侧.{0,8}结节)|[上下中]叶.{0,8}结节")
@@ -30,22 +30,24 @@ _WITH = r"(?:与|同)(?:前片|原片|旧片|既往影像|上次|前次)"
 # negates that finding. A bare 未显示 or an image location is different.
 _NOT_SHOWN = re.compile(
     rf"{_NEGATIVE}能?(?:清晰|清楚|充分)?显示(?=$|[，,在于])"
-    rf"|未(?:见|显示){_MANNER}?{_ACTION}(?=$|[，,]|资料|依据|记录|结果|结论)"
+    rf"|未(?:见|显示){_MANNER}?{_ACTION}(?=$|[，,]|资料|依据|描述|记录|结果|结论)"
     rf"|{_NEGATIVE}(?:能|被|予以?|作)?(?:描述|提及|记载|涉及)(?=$|[，,])"
 )
 _OUT_OF_SCOPE = re.compile(
     rf"{_NEGATIVE}(?:将|把|被)?(?:纳入|列入|包括在|包含在|属于){_EXTENT}"
     rf"|{_EXTENT}(?:范围)?{_NEGATIVE}能?(?:覆盖|包括|包含|涉及|含)"
     rf"|{_EXTENT}范围以?外|{_NEGATIVE}(?:出现)?在{_EXTENT}范围"
+    rf"|{_NEGATIVE}能?(?:扫及|摄及)"
 )
 _UNRESOLVED = re.compile(
-    rf"{_NEGATIVE}[能可]?(?:对|为|就|被|针对|{_WITH})?{_MANNER}?(?:{_VERB}{_MANNER}?)?{_ACTION}"
+    rf"{_NEGATIVE}[能可]?(?:对|为|就|被(?:报告)?|针对|{_WITH})?{_MANNER}?(?:{_VERB}{_MANNER}?)?{_ACTION}"
     rf"|(?:缺少|缺乏){_MANNER}?{_ACTION}(?:资料|依据|结果|记录|结论)"
-    rf"|{_ACTION}(?:工作)?{_NEGATIVE}能?{_VERB}"
+    rf"|{_ACTION}(?:工作)?尚?{_NEGATIVE}能?{_VERB}"
     rf"|{_ACTION}(?:意见|结果|结论)?尚?待(?:补|定|确认|核实)"
     rf"|仅记录|(?:待|需|暂缓)(?:进一步)?(?:{_ACTION}|核实|补证)"
-    r"|(?:无法|未能?|不能|难以)(?:作出)?(?:判定|判断|确定|确认|明确是否|结论)"
-    rf"|未取得(?:影像|图像)|不确定|(?:资料|依据)不足|不具备{_ACTION}条件|不明确"
+    r"|(?:无法|未能?|不能|难以)(?:作出)?(?:判定|判断|评判|确定|确认|明确是否|结论)"
+    r"|未取得(?:影像|图像)|(?:无|缺少)(?:影像|图像)资料"
+    rf"|不确定|(?:资料|依据)不足|不具备{_ACTION}条件|不明确"
     rf"|(?:是否|能否).{{0,10}}{_ACTION}"
 )
 _REVOKED = re.compile(
@@ -60,19 +62,24 @@ _MENTION_ONLY = re.compile(
     rf"(?:患者)?仅?(?:{_EXAM}|报告|材料)?已?(?:登记|上传|签收|提交|归档|完成检查|预约)了?的?(?:{_EXAM}?报告)?"
     rf"|仅?(?:列为|作为|为|是)?(?:{_EXAM}(?:目的|对象|原因|指征|目标)?|就诊原因)(?:为|是)?{_EXAM}?"
     rf"|(?:请|需|待)补充(?:{_EXAM}|资料|报告)"
-    r"|(?:为|是|的|仅作为)|.*仅(?:提及|记载)"
+    r"|(?:为|是|的|仅作为|上述|临床提示|临床诊断)|.*仅(?:提及|记载)"
 )
 # After removing the target, an appointment alone (even with a date and
 # modality) is not a finding. Keep actual observations before or after it.
 _VISIT = r"(?:复查|再查|随访|复诊|复摄|复评)"
 _PROTOCOL = r"(?:[胸腹肺头颈腰上全身部双]{1,4}|低剂量|薄层|增强|平扫){0,3}"
 _MODALITY = r"(?:CT|MRI?|超声|磁共振|平片|X线|胸片)"
+_EXAM_STATUS = re.compile(
+    rf"(?:尚?未|已|待|已?顺利)?(?:完成|进行|行|做)?(?:{_EXAM}|{_PROTOCOL}{_MODALITY})"
+    r"(?:(?:尚未|待|已|顺利)?完成)?",
+    re.IGNORECASE,
+)
 _VISIT_ONLY = re.compile(
     r"(?:(?:若|如果|如有|如出现).{0,32}?)?"
     r"(?:计划|请|拟|需|应|暂?(?:无[需须]?|不必|不再)(?:安排)?)?[于在]?[下明次]?"
     r"[\d零〇一二三四五六七八九十两半年个月周天日号至到\-~～—/.]{0,32}(?:后|内|左右)?"
     rf"(?:{_VISIT}{_PROTOCOL}{_MODALITY}?(?:增强|平扫)?|行?{_PROTOCOL}{_MODALITY}{_VISIT})"
-    r"(?:重点)?(?:对照|观察|追踪)?",
+    r"(?:及|并|重点)?(?:对照|观察|追踪)?",
     re.IGNORECASE,
 )
 
@@ -105,6 +112,12 @@ def _scope(target, line):
         if mentions(target, clause):
             relevant = True
         elif _other_subject(target, clause):
+            # "A，与 B 均缩小" explicitly shares a predicate across the comma.
+            if relevant and re.match(
+                r"^(?:与|和|及).{1,24}(?:均|皆|都)", clause.strip()
+            ):
+                kept.append(clause)
+                continue
             if relevant is None:
                 kept.clear()
             relevant = False
@@ -137,13 +150,24 @@ def _present(target, line):
     return re.sub(r"[：:、“”（）()\s]|本次|此次|当次|本轮", "", predicate).strip("，")
 
 
-def _has_statement(target, line):
-    predicate = _present(target, line).replace("，", "")
-    return bool(
-        predicate
-        and not _MENTION_ONLY.fullmatch(predicate)
-        and not _VISIT_ONLY.fullmatch(predicate)
+def _administrative(text):
+    return any(
+        pattern.fullmatch(text)
+        for pattern in (_MENTION_ONLY, _VISIT_ONLY, _EXAM_STATUS)
     )
+
+
+def _has_statement(target, line):
+    predicate = _present(target, line)
+    if _other_subject(target, predicate) and re.search(
+        rf"(?:仅|只)(?:前者|后者|{_ACTION}|描述|提及|报告)", predicate
+    ):
+        return False
+    # A date and an exam can straddle a comma. Conversely, multiple entries
+    # recording an upload and a pending check still contain no observation.
+    if _administrative(predicate.replace("，", "")):
+        return False
+    return any(part and not _administrative(part) for part in predicate.split("，"))
 
 
 def _unresolved(target, line):
