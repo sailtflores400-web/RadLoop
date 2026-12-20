@@ -197,6 +197,64 @@ from .test_plans import setup, version
         ("右肺上叶结节：2026-09-12 09:30。", False),
         ("右肺上叶结节预约2026-09-12 09:30 · 虚构影像医院 · 胸部 CT。", False),
         ("右肺上叶结节预约日期 2026-09-12 09:30，检查医院：虚构演练医院。", False),
+        ("右肺上叶结节预约日期 2026-09-12 09:30，检查医院：虚构院外。", False),
+        ("右肺上叶结节预约日期 2026-09-12 09:30，检查医院：影迹一院东区。", False),
+        ("右肺上叶结节预约日期 2026-09-12 09:30，检查医院：演练医院（东区）。", False),
+        ("右肺上叶结节预约日期 2026-09-12 09:30，检查医院：院外复查点。", False),
+        ("右肺上叶结节2026-09-12 09:30 · 虚构院外 · 胸部 CT。", False),
+        ("右肺上叶结节2026-09-12 09:30 · 影迹一院（东区） · 低剂量胸部 CT。", False),
+        (
+            "右肺上叶结节原预约 2026-09-12 09:30，检查项目：胸部 CT，医院：虚构院外。",
+            False,
+        ),
+        ("右肺上叶结节原预约 2026-09-12 09:30 检查项目 胸部 CT 医院 虚构院外。", False),
+        (
+            "右肺上叶结节预约日期 2026-09-12，检查项目 胸部 CT，检查医院 虚构院外。",
+            False,
+        ),
+        (
+            "右肺上叶结节预约日期：2026-09-12，预约时段：09:30，检查医院：虚构院外，本次未评价。",
+            False,
+        ),
+        ("右肺上叶结节检查医院：虚构院外，预约日期 2026-09-12 09:30。", False),
+        (
+            "右肺上叶结节预约日期 2026-09-12 09:30，检查医院：虚构院外，较前未见增大。",
+            True,
+        ),
+        (
+            "右肺上叶结节原预约 2026-09-12 09:30，检查项目：胸部 CT，医院：虚构院外，直径 5.2 mm。",
+            True,
+        ),
+        ("右肺上叶结节2026-09-12 09:30 · 虚构院外 · 胸部 CT 示直径 5.2 mm。", True),
+        ("右肺上叶结节较前缩小，预约日期 2026-09-12 09:30，检查医院：虚构院外。", True),
+        ("右肺上叶结节复查见 5.2 mm，检查医院：演练医院（东区）。", True),
+        ("右肺上叶结节本次医院报告显示较前缩小。", True),
+        ("检查医院报告显示右肺上叶结节较前缩小。", True),
+        ("检查医院：院外 右肺上叶结节较前缩小。", True),
+        (
+            "右肺上叶结节预约日期 2026-09-12 09:30，检查医院：院外 CT 示直径5.2mm。",
+            True,
+        ),
+        (
+            "右肺上叶结节原预约 2026-09-12 09:30，检查项目：胸部高分辨率CT，医院：演练点。",
+            False,
+        ),
+        ("右肺上叶结节2026-09-12 09:30 · 虚构院外 · 胸部高分辨率CT。", False),
+        ("右肺上叶结节2026-09-12 09:30 · 虚构院外 · 胸部高分辨率CT，较前稳定。", True),
+        ("右肺上叶结节2026-09-12 09:30 · 虚构院外 · 胸部高分辨率CT示直径5.2mm。", True),
+        (
+            "右肺上叶结节较前缩小，预约日期 2026-09-12 09:30，检查医院：院外 本次未作评价。",
+            False,
+        ),
+        (
+            "右肺上叶结节原预约 2026-09-12 09:30，检查项目：胸部高分辨率CT，医院：虚构示范点。",
+            False,
+        ),
+        (
+            "右肺上叶结节原预约 2026-09-12 09:30，检查项目：无增强胸部扫描，医院：示范区。",
+            False,
+        ),
+        ("右肺上叶结节2026-09-12 09:30 · 虚构院外 · 胸部 CT 直径5.2mm。", True),
         ("右肺上叶结节复查记录 已预约2026-09-12 09:30。", False),
         ("右肺上叶结节预约记录 2026-09-12 09:30。", False),
         (
@@ -343,6 +401,7 @@ def test_partial_or_contradicted_statement(
         "右肺上叶结节下月复查。",
         "右肺上叶结节已预约复查。",
         "右肺上叶结节复查预约时间：2026-09-12 09:30。",
+        "右肺上叶结节预约日期 2026-09-12 09:30，检查医院：虚构院外。",
         "右肺上叶结节已完成胸部 CT 检查。",
         "右肺上叶结节复查报告已提交。",
         "右肺上叶结节不属于此次检查范围。",
@@ -568,6 +627,20 @@ def test_heading_does_not_assign_a_peers_assessment(doctor, nurse, bound, explic
         url + "/completion-reviews", completion(doctor.get(url), vid), status=expected
     )
     assert bool(patient.get(url)["result"]) == explicit
+
+
+@pytest.mark.parametrize("finding", ["", "，本次与前片对照大小稳定"])
+def test_each_booking_field_has_its_own_limit(finding):
+    from types import SimpleNamespace
+
+    from backend.services.assessment_text import assessment_supported
+
+    target = SimpleNamespace(label="右肺上叶结节", identifier="T-904")
+    exam, hospital = "甲" * 80, "乙" * 80
+    for fields in (f"检查项目 {exam} 医院 {hospital}", f"· {hospital} · {exam}"):
+        text = f"{target.label}原预约 2026-09-12 09:30 {fields}{finding}。"
+        quote = {"start": 0, "end": len(text)}
+        assert assessment_supported(target, text, quote) is bool(finding)
 
 
 @pytest.mark.parametrize("flip", [True, False])

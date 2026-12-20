@@ -103,8 +103,15 @@ function procedureOnly(text: string) {
       /\d{1,2}[:：]\d{2}(?:[:：]\d{2})?(?:[-–—~～至到]\d{1,2}[:：]\d{2})?|[\d零〇一二两三四五六七八九十]{1,3}[时点](?:半|整|\d{1,2}分)?/g,
       '时段',
     )
-    .replace(/(?:检查医院[：:为是]?|·)[\p{L}\p{N}_-]{1,80}(?:院区|院|中心|门诊部)(?:·|$)/gu, '')
-    .replace(/(?:胸部)?CT|检查|复查|随访|预约|赴约|登记|报告|材料|提交|上传|签收|结果|审核|时段/gi, '')
+    .replace(
+      /(?:检查(?:医院|项目)[：:为是]?|(?<=时段)·.{1,80}·)(.{1,80}?)(?=检查医院|$)/gu,
+      (_, value: string) =>
+        /(?:报告|检查|CT|MRI?|超声)(?:显示|提示|示)|较前|未见|直径[约为]?\d/i.test(value) ? value : '预约',
+    )
+    .replace(
+      /(?:低剂量)?(?:胸部)?CT|检查(?:项目)?|复查|随访|原?预约|赴约|登记|报告|材料|提交|上传|签收|结果|审核|时段/gi,
+      '',
+    )
   return (
     facts !== text &&
     !facts.replace(
@@ -129,7 +136,7 @@ function recordedWithoutFinding(text: string, label: string, peers: string[]) {
 }
 export function deniesAssessment(v: Pick<ReportVersion, 'content'>, label: string, peers: string[] = []) {
   if (onlyPartOfAnotherName(v.content, label, peers)) return true
-  const text = v.content.replace(/\s|本次|此次/g, '')
+  const text = v.content.replace(/(^|[，,\s])医院(?=[：:\s])/g, '$1检查医院').replace(/\s|本次|此次/g, '')
   if (recordedWithoutFinding(text, label.replace(/\s/g, ''), peers)) return true
   if (
     /未(?:见明确|被|能|作出?)?(?:评价|评估|对照)|(?:没有|无法)(?:评价|评估)|(?:未|不)在(?:扫描|检查)范围|未(?:被|予)?(?:提及|描述)(?=$|[。；，])|仅列为复查对象/.test(

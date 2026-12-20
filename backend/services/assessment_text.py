@@ -80,15 +80,25 @@ _CLOCK = (
     rf"|{_CLOCK_NUMBER}\s*[时点](?:\s*(?:半|整|{_CLOCK_NUMBER}\s*分))?)"
 )
 _SLOT = re.compile(rf"(?<![\d.．]){_CLOCK}(?:\s*[-–—~～至到]\s*{_CLOCK})?(?!\d)")
-# Booking cards show a labelled facility or a dot-delimited column. Only
-# consume that field, never a finding after the next separator.
-_FACILITY_FIELD = re.compile(
-    r"(?:检查医院(?:为|是)?|·)[\w-]{1,80}(?:院区|院|中心|门诊部)(?:·|(?=，|$))"
+# Exam and facility are free text (up to 80 code points). Recognize the
+# labelled fields or "date time · facility · exam" on the doctor's card.
+# _scope preserves clause boundaries as Chinese commas. The reschedule form
+# can also place the next label directly after a space. Bound each field
+# separately, keeping whitespace outside the limit and avoiding backtracking.
+_BOOKING_FIELD = re.compile(
+    r"(?:检查(?:医院|项目)[为是]?|(?<!\w)医院(?=[:：\s])|(?<=时段)\s*+·\s*+[^，]{1,80}\s*+·)"
+    r"[\s:：]*+(?P<value>[^，]{1,80}?)(?=，|$|\s++(?:检查)?医院[:：\s])"
+)
+# Keep a result written immediately after the field. These are boundaries
+# for metadata removal, never sufficient evidence of an assessment.
+_RESULT_START = re.compile(
+    r"(?:报告|检查|CT|MRI?|超声)\s*(?:显示|提示|示)|较前|未见|直径\s*[约为]?\s*\d",
+    re.IGNORECASE,
 )
 # A workflow event may come before or after a dated study. Consume only
 # known workflow words, never arbitrary content or a numeric measurement.
 _EVENT = re.compile(
-    rf"{_VISIT}|检查|{_PROTOCOL}{_MODALITY}|预约|登记|改期|安排|计划|取消|排期|赴约"
+    rf"{_VISIT}|检查(?:项目)?|{_PROTOCOL}{_MODALITY}|预约|登记|改期|安排|计划|取消|排期|赴约"
     r"|报告|材料|资料|结果|上传|提交|签收|审核|归档|补充|补交|补证|时段",
     re.IGNORECASE,
 )
@@ -263,9 +273,19 @@ def current_clause(target, line, peers=_NO_PEERS, *, require_id=False):
     return current
 
 
-def _predicate(target, current):
+def _booking_value(match: re.Match[str]) -> str:
+    value = match["value"]
+    result = _RESULT_START.search(value)
+    return value[result.start() :] if result else "预约"
+
+
+def _predicate(target, current, *, omit_booking=False):
     predicate = current.replace(target.label, "").replace(target.identifier, "")
     predicate = _SLOT.sub("时段", predicate)
+    if omit_booking:
+        # Only omit metadata when looking for positive support. Keep the
+        # full signed wording for denials, withdrawals and addenda.
+        predicate = _BOOKING_FIELD.sub(_booking_value, predicate)
     return re.sub(r"[：:、“”（）()\s]|本次|此次|当次|本轮", "", predicate).strip("，")
 
 
@@ -284,7 +304,7 @@ def _has_statement(target, line, peers):
     )
     if not current:
         return False
-    predicate = _predicate(target, current)
+    predicate = _predicate(target, current, omit_booking=True)
     # Look for the other name *before* stripping the current subject. In
     # "A and A2, only the latter", removing A also destroys A2.
     multiple = peers.identifies_peer(current) or peers.names_peer(
@@ -297,7 +317,6 @@ def _has_statement(target, line, peers):
         or re.search(rf"(?:仅|只)(?:前者|后者|{_ACTION}|描述|提及|报告)", predicate)
     ):
         return False
-    predicate = _FACILITY_FIELD.sub("", predicate)
     # A date and an exam can straddle a comma. Conversely, multiple entries
     # recording an upload and a pending check still contain no observation.
     if _administrative(predicate.replace("，", "")):
