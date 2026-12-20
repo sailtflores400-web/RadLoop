@@ -89,25 +89,33 @@ _BOOKING_FIELD = re.compile(
     r"(?:检查(?:医院|项目)[为是]?|(?<!\w)医院(?=[:：\s])|(?<=时段)\s*+·\s*+[^，]{1,80}\s*+·)"
     r"[\s:：]*+(?P<value>[^，]{1,80}?)(?=，|$|\s++(?:检查)?医院[:：\s])"
 )
+_STUDY = rf"(?:{_VISIT}|检查|扫描|{_MODALITY}|报告|结果)"
+_RESULT_VERB = rf"(?:{_STUDY}\s*(?:显示|提示|示|见)|(?:可|未能?)(?:见|显示))"
 # Keep a result written immediately after the field. These are boundaries
 # for metadata removal, never sufficient evidence of an assessment.
 _RESULT_START = re.compile(
-    r"(?:报告|检查|CT|MRI?|超声)\s*(?:显示|提示|示)|较前|未见|直径\s*[约为]?\s*\d",
+    rf"{_RESULT_VERB}|较前|直径\s*[约为]?\s*\d",
     re.IGNORECASE,
 )
-# A workflow event may come before or after a dated study. Consume only
-# known workflow words, never arbitrary content or a numeric measurement.
-_EVENT = re.compile(
-    rf"{_VISIT}|检查(?:项目)?|{_PROTOCOL}{_MODALITY}|预约|登记|改期|安排|计划|取消|排期|赴约"
-    r"|报告|材料|资料|结果|上传|提交|签收|审核|归档|补充|补交|补证|时段",
-    re.IGNORECASE,
+# Once a workflow event is present, unrecognized text (a facility, a
+# destination, a queue status, etc.) is not evidence. Look for a separate
+# assertion in the same target's scope, without consuming the signed text.
+_PROCESS = re.compile(
+    r"预约|登记|改期|安排|计划|取消|排期|赴约|时间|日期|时段"
+    r"|材料|资料|上传|提交|签收|审核|归档|补交|补证"
+    r"|领取|通知|排队|阅片|送检|[取出]片|等候|待"
 )
-_EVENT_DETAIL = re.compile(
-    r"\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|[\d〇零一二三四五六七八九十两半]{1,4}(?:年|个?月|日|号|周|天)"
-    r"|记录|早上|上午|中午|下午|晚上|夜间|凌晨"
-    r"|下月|下周|明年|今天|昨日|明天|日期|时间|患者|仅有|仅|只|已经|已|尚无|暂无|没有"
-    r"|(?:尚|仍|暂|还)?未能?|待定|待|等待|正在|顺利|成功|完毕|完成|进行|接受|行|做|平扫|增强"
-    r"|申请|确认|收到|拿到|取|读|出具|出|送审|签发|核对|核实|了|的|为|于|在|后|原|并|到|过|中"
+_EVENT = re.compile(rf"{_STUDY}|{_PROCESS.pattern}|补充", re.IGNORECASE)
+# Distinguish dimensions from dates, and findings from the progress of a
+# booking. A result verb needs an object other than another workflow event.
+_MEASUREMENT = re.compile(
+    r"\d(?:[cm]m|[厘毫]米)|(?:[长短直]径|大小)[约为]?\d", re.IGNORECASE
+)
+_DESCRIBED = re.compile(_RESULT_VERB, re.IGNORECASE)
+_OBSERVATION = re.compile(
+    rf"已(?:完成)?{_ACTION}|(?:较(?:前|上次|原片)|{_WITH}|形态|密度|边界|边缘|轮廓).+"
+    r"|同前|稳定|缩小|增大|变小|吸收|消退|消失|未变|相仿"
+    r"|(?:无|没有)(?:明显)?(?:改变|变化|异常)"
 )
 _VISIT_ONLY = re.compile(
     r"(?:(?:若|如果|如有|如出现).{0,32}?)?"
@@ -289,13 +297,24 @@ def _predicate(target, current, *, omit_booking=False):
     return re.sub(r"[：:、“”（）()\s]|本次|此次|当次|本轮", "", predicate).strip("，")
 
 
-def _administrative(text):
-    if _MENTION_ONLY.fullmatch(text):
+def _observation(clause):
+    if re.search("是否|有无|^(?:请|拟|需)", clause):
+        return False
+    if _MEASUREMENT.search(clause):
         return True
-    rest, events = _EVENT.subn("", text)
-    if events and not _EVENT_DETAIL.sub("", rest):
-        return True
-    return bool(_VISIT_ONLY.fullmatch(_BOOKING.sub("", text)))
+    # A result can immediately follow a procedure. The object of 未见
+    # matters: 未见增大 and 未见复查报告 are different assertions.
+    if result := _DESCRIBED.search(clause):
+        finding = clause[result.end() :]
+        if (
+            finding
+            and not _EVENT.search(finding)
+            and not _MENTION_ONLY.fullmatch(finding)
+        ):
+            return True
+    # Keep observations before a workflow suffix. Changes to a slot or
+    # queue in the suffix do not describe the target.
+    return bool(_OBSERVATION.search(_PROCESS.split(clause, maxsplit=1)[0]))
 
 
 def _has_statement(target, line, peers):
@@ -310,18 +329,20 @@ def _has_statement(target, line, peers):
     multiple = peers.identifies_peer(current) or peers.names_peer(
         current, excluding=target.label
     )
-    if multiple and not _SHARED.search(current):
-        return False
     if (multiple or _other_subject(target, predicate)) and (
-        _BOOKING.match(predicate)
+        not _SHARED.search(current)
+        or _BOOKING.match(predicate)
         or re.search(rf"(?:仅|只)(?:前者|后者|{_ACTION}|描述|提及|报告)", predicate)
     ):
         return False
-    # A date and an exam can straddle a comma. Conversely, multiple entries
-    # recording an upload and a pending check still contain no observation.
-    if _administrative(predicate.replace("，", "")):
+    compact = predicate.replace("，", "")
+    if _MENTION_ONLY.fullmatch(compact) or _VISIT_ONLY.fullmatch(
+        _BOOKING.sub("", compact)
+    ):
         return False
-    return any(part and not _administrative(part) for part in predicate.split("，"))
+    if _EVENT.search(predicate):
+        return any(_observation(part) for part in predicate.split("，"))
+    return bool(predicate)
 
 
 def _unresolved(target, line, peers=_NO_PEERS):

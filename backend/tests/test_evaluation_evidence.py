@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 
 from backend.db import engine
 from backend.models.clinical import Decision, Publication
+from backend.models.execution import Responsibility
 from backend.models.identity import Audit
 from backend.services.assessment import supported
 from backend.services.reconciliation import Chart
@@ -14,6 +15,9 @@ from .test_independent_recommendations import context, fact
 from .test_inference import findings
 from .test_manual import completion, deliver, submit, verify
 from .test_plans import setup, version
+
+PENDING_REPORT = "右肺上叶结节：已完成胸部 CT，报告待领取。"
+PENDING_NOTICE = "右肺上叶结节复查已预约，等待医院通知。"
 
 
 @pytest.mark.parametrize(
@@ -273,6 +277,28 @@ from .test_plans import setup, version
         ("右肺上叶结节2026-09-12 09:30 已完成复查，本次未评价。", False),
         ("右肺上叶结节直径 5.2 mm，已预约2026-09-12 09:30复查。", True),
         ("右肺上叶结节已完成复查，报告待出。", False),
+        (PENDING_REPORT, False),
+        (PENDING_NOTICE, False),
+        ("右肺上叶结节复查已预约，等待通知。", False),
+        ("右肺上叶结节复查预约成功，正在排队。", False),
+        ("右肺上叶结节报告已上传，等待医生阅片。", False),
+        ("右肺上叶结节已领取报告，影像科窗口办理完毕。", False),
+        ("右肺上叶结节复查已预约，左肺下叶结节较前缩小。", False),
+        ("右肺上叶结节复查已预约，等待医生判断是否增大。", False),
+        ("右肺上叶结节报告待领取，本次未评价。", False),
+        ("右肺上叶结节已预约，复查时间未变。", False),
+        ("右肺上叶结节尚未见复查报告。", False),
+        ("右肺上叶结节复查报告显示已预约。", False),
+        ("右肺上叶结节预约日期较前无变化。", False),
+        ("右肺上叶结节复查已预约而左肺下叶结节稳定。", False),
+        ("右肺上叶结节复查未显示明确进展。", True),
+        ("右肺上叶结节复查已预约，大小未变。", True),
+        ("右肺上叶结节复查已预约，较前未见增大。", True),
+        ("右肺上叶结节复查 CT 示磨玻璃影，报告待领取。", True),
+        ("右肺上叶结节直径 5.2 mm，报告待领取。", True),
+        ("右肺上叶结节已完成胸部 CT 示边界清楚，报告待领取。", True),
+        ("右肺上叶结节复查已完成，形态不规则。", True),
+        ("右肺上叶结节已领取报告，与前片对照无明显变化。", True),
         ("右肺上叶结节复查报告已提交。", False),
         ("右肺上叶结节复查材料已签收。", False),
         ("右肺上叶结节已收到报告。", False),
@@ -341,6 +367,11 @@ def test_worker_and_medical_decision_use_signed_text(
             assert list(db.scalars(select(Publication.id))) == [
                 before["published"]["id"]
             ]
+            assert db.scalar(
+                select(Responsibility.id).filter_by(
+                    task_id=before["task"]["id"], valid_to=None
+                )
+            )
             errors = db.scalars(select(Audit).filter_by(category="ERROR"))
             assert {(x.action, x.request_id) for x in errors} == {
                 ("confirmTarget", refused["requestId"]),
@@ -391,6 +422,8 @@ def test_partial_or_contradicted_statement(
 @pytest.mark.parametrize(
     "line",
     [
+        PENDING_REPORT,
+        PENDING_NOTICE,
         "右肺上叶结节本次暂不作评价。",
         "复查目的：右肺上叶结节;左肺下叶结节较前缩小。",
         "右肺上叶结节未在本次扫描范围内。",
@@ -428,9 +461,10 @@ def test_completion_rechecks_old_verification(doctor, nurse, bound, monkeypatch,
     with monkeypatch.context() as previous:
         previous.setattr("backend.services.reviews.target_review", legacy_review)
         verify(doctor, url, vid, line)
-    assert not doctor.get(url)["verification"]["current"]
+    current = doctor.get(url)
+    assert not current["verification"]["current"]
     result = doctor.post(
-        url + "/completion-reviews", completion(doctor.get(url), vid), status=409
+        url + "/completion-reviews", completion(current, vid), status=409
     )
     assert "评价" in result["message"]
     assert not patient.get(url)["result"]
@@ -439,6 +473,11 @@ def test_completion_rechecks_old_verification(doctor, nurse, bound, monkeypatch,
         decisions = list(db.scalars(select(Decision.decision)))
         assert decisions.count("CONFIRM_TARGET") == 1
         assert "CONFIRM_COMPLETE" not in decisions
+        assert db.scalar(
+            select(Responsibility.id).filter_by(
+                task_id=current["task"]["id"], valid_to=None
+            )
+        )
 
 
 @pytest.mark.parametrize(
