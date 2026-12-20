@@ -93,15 +93,30 @@ def test_review_rechecks_ledger(doctor, bound, nurse):
     pid, p = bound
     url, task = setup(doctor, pid, nurse)
     line = "右肺上叶结节与上次对照稳定。"
-    vid = deliver(nurse, url, task, submit(p, url, line))
+    path = submit(p, url, line)
+    vid = deliver(nurse, url, task, path)
     verify(doctor, url, vid, line)
     before = doctor.get(url)
+    assert before["verification"]["current"]
+    assert before["verification"]["reviewId"] == before["reviews"][0]["id"]
+    cites = {c["versionId"]: c for c in before["verification"]["citations"]}
+    assert cites[vid]["quote"] == line and cites[vid]["start"] == 0
+    (source,) = before["sources"]
+    assert cites[source["id"]]["quote"] == source["content"]
+    for actor in (p, nurse):
+        assert not {"targetRounds", "verification", "sources"} & actor.get(url).keys()
+        actor.get(path, body={"includeReview": "1"}, status=403)
     (t,) = doctor.get("/followup-targets", body={"patientId": pid})["items"]
     ledger(doctor, t, "PARTIAL")
+    assert doctor.get(url)["verification"] == dict(
+        before["verification"], current=False
+    )
     doctor.post(url + "/completion-reviews", completion(before, vid), status=409)
     assert not p.get(url)["result"]
     verify(doctor, url, vid, line)
+    assert doctor.get(url)["verification"]["current"]
     doctor.post(url + "/completion-reviews", completion(doctor.get(url), vid))
+    assert not doctor.get(url)["verification"]["current"]
     with Session(engine()) as db:
         result = db.scalar(
             select(Decision).where(Decision.decision == "CONFIRM_COMPLETE")
@@ -164,6 +179,19 @@ def test_plan_source_cannot_cross_explicit_target(doctor, bound):
     b = plan(pid, t["id"], vid)
     for suffix in ("", "/drafts"):
         doctor.post("/followup-plans" + suffix, {"plan": b}, status=422)
+    assert doctor.get("/rounds")["total"] == 0
+
+
+def test_unlinked_source_naming_only_a_more_specific_target(doctor, bound):
+    pid, _ = bound
+    t = target(doctor, pid)
+    target(doctor, pid, "右肺上叶结节乙")
+    d = sign(doctor, pid, None, "建议复查右肺上叶结节乙。")
+    vid = doctor.get("/reports/" + d["id"])["current"]["id"]
+    for suffix in ("", "/drafts"):
+        doctor.post(
+            "/followup-plans" + suffix, {"plan": plan(pid, t["id"], vid)}, status=422
+        )
     assert doctor.get("/rounds")["total"] == 0
 
 

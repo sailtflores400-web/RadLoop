@@ -7,16 +7,18 @@ from backend.models.work import Finding
 
 from .assessment_text import (
     TERMINATORS,
+    OtherTargets,
     affects_parent,
     assessment_supported,
     comparison_dates,
+    contains_name,
     correction,
     mentions,
     unmatched,
 )
 from .comparison import selected
 from .core import get, one, rows
-from .plans import check_source
+from .plans import check_source, check_versions
 
 
 def full_statement(content, start, end):
@@ -46,13 +48,14 @@ def checked_statement(v, q):
     return q["quote"].strip()
 
 
-def preserve(ctx, r, target, supplement, parent):
+def preserve(s, r, target, supplement, parent):
+    ctx = s.ctx
     valid(
         supplement.parent_id == parent["versionId"]
         and get(ctx.db, Report, supplement.report_id).kind == "SUPPLEMENT",
         "只能引用该补充件直接关联的父版",
     )
-    check_source(ctx, r.patient_id, parent["versionId"])
+    check_source(ctx, r.patient_id, parent["versionId"], scope=s)
     # Never bypass a current statement about this target by selecting another
     # sentence in the supplement. A future instruction is not an assessment.
     require(
@@ -62,19 +65,27 @@ def preserve(ctx, r, target, supplement, parent):
     return get(ctx.db, ReportVersion, parent["versionId"])
 
 
-def reference(ctx, r, vid, quote, *, anchor=False):
-    check_source(ctx, r.patient_id, vid)
+def reference(s, r, vid, quote, *, anchor=False):
+    ctx = s.ctx
+    check_source(ctx, r.patient_id, vid, scope=s)
     v = get(ctx.db, ReportVersion, vid)
     d = get(ctx.db, Report, v.report_id)
     valid(unique_text(v.content, quote), "对照原句缺失或重复")
     at = v.content.index(quote)
     full_statement(v.content, at, at + len(quote))
-    target = get(ctx.db, Target, r.target_id)
-    if mentions(target, v.content) or len(v.target_ids) > 1:
-        valid(mentions(target, quote), "请引用明确关联当前目标的原句")
+    target = s.targets[r.target_id]
+    peers = [t.label for t in s.targets.values()]
+    # A partial code in a linked document must not activate the fallback for
+    # a single linked target with *no* location text.
+    if (
+        target.label in v.content
+        or target.identifier in v.content
+        or len(v.target_ids) > 1
+    ):
+        valid(mentions(target, quote, peers=peers), "请引用明确关联当前目标的原句")
     if anchor and not v.target_ids and not d.round_id:
         valid(
-            mentions(target, quote),
+            mentions(target, quote, peers=peers),
             "请在原件上核实目标原句",
         )
     else:
@@ -86,25 +97,26 @@ def reference(ctx, r, vid, quote, *, anchor=False):
     return {"versionId": vid, "quote": quote, "start": at, "end": at + len(quote)}
 
 
-def assessment_statement(ctx, target, v, q, statement):
+def assessment_statement(ctx, target, v, q, statement, peers):
     change = correction(statement) if v.parent_id else None
     if change:
         prior = get(ctx.db, ReportVersion, v.parent_id)
         require(
-            unique_text(prior.content, change[1]) and mentions(target, change[1]),
+            unique_text(prior.content, change[1])
+            and mentions(target, change[1], peers=peers.labels),
             "待替换原句无法唯一定位到本轮目标",
         )
         statement = statement[change.end() :]
     require(
         assessment_supported(
-            target, v.content, q, replaced=change[1] if change else None
+            target, v.content, q, replaced=change[1] if change else None, peers=peers
         ),
         "原句不能支持本轮目标评价，或同版存在否定、撤回或冲突，请核实或补证",
     )
     return statement
 
 
-def recheck_assessments(ctx, r, plan, active, quotes):
+def recheck_assessments(s, r, plan, active, quotes):
     # Re-use the same review checks on the signed snapshot. Only the current
     # target set and evidence are authoritative for an unfinished round.
     stored = {q["versionId"]: q for q in quotes}
@@ -121,7 +133,7 @@ def recheck_assessments(ctx, r, plan, active, quotes):
     require(len(stored) <= 1, "请重新核实对照依据", "REVIEW_REQUIRED")
     bridge = next(iter(stored.values()), {})
     target_review(
-        ctx,
+        s,
         r,
         plan,
         active,
@@ -136,8 +148,9 @@ def recheck_assessments(ctx, r, plan, active, quotes):
     )
 
 
-def target_review(ctx, r, plan, active, b):
-    target = get(ctx.db, Target, r.target_id)
+def target_review(s, r, plan, active, b):
+    ctx = s.ctx
+    target = s.targets[r.target_id]
     valid(b.get("targetId") == target.id, "请明确核实当前目标标识")
     spans = b.get("attribution", [])
     valid(
@@ -148,25 +161,23 @@ def target_review(ctx, r, plan, active, b):
     )
     quotes = []
     comparisons = set()
-    duplicates = rows(
-        ctx.db, Target, Target.patient_id == r.patient_id, Target.label == target.label
-    )
+    peers = OtherTargets.in_chart(target, s.targets)
     for q in spans:
         v = active[q["versionId"]]
         statement = checked_statement(v, q)
         if "preserved" in q:
             current = dict(q)
             q = current.pop("preserved")
-            v = preserve(ctx, r, target, v, q)
+            v = preserve(s, r, target, v, q)
             statement = checked_statement(v, q)
             quotes.append(dict(current, preservedVersionId=v.id))
-        statement = assessment_statement(ctx, target, v, q, statement)
-        if len(duplicates) > 1:
+        if target.label in peers.labels:
             require(
-                target.identifier in q["quote"],
+                contains_name(q["quote"], target.identifier),
                 "同部位多个目标，需补充唯一病灶标识后复核",
             )
-        comparisons.update(comparison_dates(target, statement))
+        statement = assessment_statement(ctx, target, v, q, statement, peers)
+        comparisons.update(comparison_dates(target, statement, peers))
         quotes.append(q)
     if plan.source_version_id:
         valid(
@@ -174,7 +185,7 @@ def target_review(ctx, r, plan, active, b):
             "请引用本轮计划的依据版本",
         )
         anchor = reference(
-            ctx, r, b["anchorVersionId"], b.get("anchorQuote"), anchor=True
+            s, r, b["anchorVersionId"], b.get("anchorQuote"), anchor=True
         )
         quotes.append(anchor)
         d = get(
@@ -184,7 +195,7 @@ def target_review(ctx, r, plan, active, b):
         comparisons = unmatched(comparisons, anchor_date)
     if comparisons or b.get("comparisonVersionId"):
         require(b.get("comparisonVersionId"), "对照时间不同，请提供同目标对照依据")
-        bridge = reference(ctx, r, b["comparisonVersionId"], b.get("comparisonQuote"))
+        bridge = reference(s, r, b["comparisonVersionId"], b.get("comparisonQuote"))
         bv = get(ctx.db, ReportVersion, bridge["versionId"])
         bd = get(ctx.db, Report, bv.report_id)
         day = get(ctx.db, Examination, bd.examination_id).exam_date
@@ -224,3 +235,27 @@ def review_facts(ctx, r, t):
             if not f.basis.get("nextReview")
         ],
     }
+
+
+def require_verification(s, r, plan, t, active, versions, facts, verified):
+    """Same evidence check for the doctor’s review indicator and locked command."""
+    ctx = s.ctx
+    require(
+        verified
+        and verified.doctor_id == ctx.actor
+        and verified.snapshot.get("facts") == facts
+        and verified.snapshot["plan"] == plan.id
+        and verified.snapshot["target"] == r.target_id
+        and verified.snapshot["versions"] == versions
+        and verified.snapshot["taskVersion"] == t.version
+        and set(verified.evidence_ids) == set(active),
+        "请先核实当前目标、报告及依据版本",
+        "REVIEW_REQUIRED",
+    )
+    check_versions(
+        ctx,
+        r.patient_id,
+        (span["versionId"] for span in verified.snapshot["quotes"]),
+        verified=True,
+    )
+    recheck_assessments(s, r, plan, active, verified.snapshot["quotes"])

@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { id, text, verbatim, note, name, time, entity, period, version, date } from './base'
 import { patientRef } from './access'
-import { reportView, roundView, recommendation } from './clinical'
+import { reportView, reportSource, roundView, roundSummary, recommendation } from './clinical'
 
 export const evidenceReference = z.strictObject({
   ...entity,
@@ -29,6 +29,40 @@ export const candidateFact = z.strictObject({
   timingRaw: text.optional(),
   precision: name.optional(),
 })
+export const reportCheckState = z.enum([
+  'QUEUED',
+  'ANALYZING',
+  'CHECKING',
+  'CHECKED',
+  'EMPTY',
+  'FAILED',
+  'CHECK_FAILED',
+  'STALE',
+  'DISABLED',
+  'MANUAL',
+])
+export const reportDetail = reportView.extend({
+  parentSource: reportSource.describe('会诊或补充件直接引用的原件版次，仅主管医生').optional(),
+  sourceRounds: z
+    .array(
+      roundSummary.extend({
+        currentSource: z.boolean().describe('本轮最新计划是否仍直接引用当前报告版次'),
+      }),
+    )
+    .optional(),
+  scheduleReview: z
+    .strictObject({
+      versionId: id,
+      state: reportCheckState,
+      facts: z.array(candidateFact),
+      evidence: z.array(evidenceReference),
+    })
+    .describe(
+      '仅主管医生依核查及报告权限核对当前签署版本。CHECKING 期间可含本版已校验候选及引文，业务核对尚未完成。不含原始模型请求或答复',
+    )
+    .optional(),
+})
+export type ReportDetail = z.infer<typeof reportDetail>
 export const documentExtraction = z.strictObject({
   documentId: id,
   versionId: id,

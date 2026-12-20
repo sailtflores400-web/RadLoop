@@ -69,7 +69,82 @@ export function currentEvidence(db: DB, roundId: string) {
       ),
   )
 }
+// The demo catches explicit conflicts. The real server also verifies signed spans.
+function namePositions(text: string, label: string) {
+  const positions: number[] = []
+  if (!label) return positions
+  const pair = /[0-9Ａ-Ｚａ-ｚ０-９A-Za-z_]{2}/
+  let index = text.indexOf(label)
+  while (index >= 0) {
+    const end = index + label.length
+    const left = index > 0 && pair.test(text.slice(index - 1, index + 1))
+    const right = pair.test(text.slice(end - 1, end + 1))
+    if (!left && !right) positions.push(index)
+    index = text.indexOf(label, index + 1)
+  }
+  return positions
+}
+function onlyPartOfAnotherName(text: string, label: string, peers: string[]) {
+  if (!label || !text.includes(label)) return false
+  const used = new Set<number>()
+  for (const other of peers) {
+    if (other === label || !other.includes(label)) continue
+    const offsets = namePositions(other, label)
+    for (const position of namePositions(text, other))
+      for (const offset of offsets) used.add(position + offset)
+  }
+  return namePositions(text, label).every((i) => used.has(i))
+}
+// Demonstrate common procedure-only records. The real server verifies the
+// entire signed context again when the doctor requests completion.
+function procedureOnly(text: string) {
+  const facts = text.replace(
+    /(?:胸部)?CT|检查|复查|随访|预约|赴约|登记|报告|材料|提交|上传|签收|结果|审核/gi,
+    '',
+  )
+  return (
+    facts !== text &&
+    !facts.replace(
+      /\d{4}-\d{1,2}-\d{1,2}|\d{1,4}[年月日号]|日期|暂无|仅|已|于|为|未能|完成|收到|核实|行|了|中|待出/g,
+      '',
+    )
+  )
+}
+function recordedWithoutFinding(text: string, label: string, peers: string[]) {
+  let relevant = false
+  let recorded = false
+  for (const clause of text.split(/[。；，,;！!？?]/).filter(Boolean)) {
+    if (clause.includes(label) && !onlyPartOfAnotherName(clause, label, peers)) relevant = true
+    else if (peers.some((p) => p !== label && namePositions(clause, p).length)) relevant = false
+    if (!relevant) continue
+    const action = clause.replace(label, '')
+    if (!action) continue
+    if (!procedureOnly(action)) return false
+    recorded = true
+  }
+  return recorded
+}
+export function deniesAssessment(v: Pick<ReportVersion, 'content'>, label: string, peers: string[] = []) {
+  if (onlyPartOfAnotherName(v.content, label, peers)) return true
+  const text = v.content.replace(/\s|本次|此次/g, '')
+  if (recordedWithoutFinding(text, label.replace(/\s/g, ''), peers)) return true
+  if (
+    /未(?:见明确|被|能|作出?)?(?:评价|评估|对照)|(?:没有|无法)(?:评价|评估)|(?:未|不)在(?:扫描|检查)范围|未(?:被|予)?(?:提及|描述)(?=$|[。；，])|仅列为复查对象/.test(
+      text,
+    )
+  )
+    return true
+  const statement = text.replaceAll(label.replace(/\s/g, ''), '').replace(/[。；，,]/g, '')
+  return /^(?:拟对照|下月复查|需补证)/.test(statement)
+}
+export function conflictingTarget(db: DB, r: Round, v: ReportVersion) {
+  const target = requireRow(db.targets, r.targetId)
+  const peers = db.targets.filter((t) => t.patientId === r.patientId).map((t) => t.label)
+  return deniesAssessment(v, target.label, peers)
+}
 export function matchesTarget(db: DB, r: Round, v: ReportVersion) {
+  const target = requireRow(db.targets, r.targetId)
+  if (conflictingTarget(db, r, v)) return false
   if (
     db.reportLinks.some(
       (l) =>
@@ -81,14 +156,9 @@ export function matchesTarget(db: DB, r: Round, v: ReportVersion) {
   )
     return true
   if (v.targetIds.length) return v.targetIds.includes(r.targetId)
-  const target = requireRow(db.targets, r.targetId)
   const ambiguous =
     db.targets.filter((t) => t.patientId === r.patientId && t.label === target.label).length > 1
-  return (
-    !ambiguous &&
-    v.content.includes(target.label) &&
-    !/(未评价|未提及|没有评价|无法评价|未描述|缺少|未涉及)/.test(v.content)
-  )
+  return !ambiguous && v.content.includes(target.label) && !/(未提及|未描述|缺少|未涉及)/.test(v.content)
 }
 export function invalidateVersion(db: DB, id: string) {
   for (const f of db.findings.filter((f) => f.versionIds.includes(id) && f.status !== 'STALE')) {

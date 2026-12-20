@@ -3,7 +3,7 @@ import { currentMaterials } from '@/utils/materials'
 import { useState } from 'react'
 import { Alert, Button, Card, DatePicker, Form, Input, Message, Select } from '@arco-design/web-react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { useAction, useData, useFirstOption } from '@/hooks/data'
+import { useAction, useData } from '@/hooks/data'
 import { followupPlanService, reportService } from '@/services'
 import { mockEnabled } from '@/app/config'
 import { useFiles } from '@/components/business/Attachments'
@@ -11,44 +11,47 @@ import { Async } from '@/pages/exception/Exception'
 import { Blank, PageTitle } from '@/components/common/Views'
 import { useMe } from '@/stores/session'
 import type { RoundDetail } from '@/contracts/clinical'
-import { roundPath } from './Home'
+import { useRoundChoice } from './useRoundChoice'
+import { roundPath } from './arrangement'
 import { fmt } from '@/utils/period'
 
 export function UploadReport() {
   const [search] = useSearchParams()
+  const initial = search.get('round') ?? undefined
+  return <ChooseRound key={initial} initial={initial} />
+}
+
+function ChooseRound({ initial }: { initial?: string }) {
   const me = useMe(),
     nurse = me.role === 'NURSE'
   const rounds = useData('upload-rounds', () => followupPlanService.uploadOptions())
-  const rows = rounds.data?.items.filter((r) => r.task && (!nurse || r.task.ownerId === me.id)) ?? []
-  const [selected, setSelected] = useFirstOption(rows[0]?.id, search.get('round') ?? '')
-  const active = rows.some((r) => r.id === selected)
-  const query = useData('round', () => followupPlanService.getById(selected), selected, active)
+  const rows = rounds.data?.items.filter((r) => !nurse || r.task?.ownerId === me.id)
+  const { options, selected, choose, unavailable } = useRoundChoice(rows, initial)
+  const id = selected?.roundId ?? ''
+  const query = useData('round', () => followupPlanService.getById(id), id, !!id)
   return (
     <div className="stack">
-      {nurse && <PageTitle title="补充复查材料" back={'/nurse/tasks/' + selected} />}
+      {nurse && <PageTitle title="补充复查材料" back={selected ? '/nurse/tasks/' + id : '/nurse/tasks'} />}
       <Async query={rounds}>
         {() =>
-          rows.length ? (
+          options.length ? (
             <Card title="关联随访任务">
               <Select
-                value={active ? selected : undefined}
+                value={selected?.value}
+                renderFormat={() => selected?.title}
                 placeholder="请选择执行中的随访任务"
-                onChange={setSelected}
-                options={rows.map((r) => ({
+                dropdownMenuClassName="round-options"
+                onChange={choose}
+                options={options.map((c) => ({
                   label:
-                    (nurse ? r.patient.name + ' · ' : '') +
-                    r.plan.exam +
-                    ' · ' +
-                    r.target.label +
-                    ' · 第 ' +
-                    r.sequence +
-                    ' 轮',
-                  value: r.id,
+                    (nurse ? c.patient + ' · ' : '') + (c.needsSupplement ? '待补材料 · ' : '') + c.label,
+                  value: c.value,
                 }))}
               />
-              {selected && !active && (
-                <Alert type="warning" content="原任务已不在可提交范围内，请重新选择" />
+              {!selected && !unavailable && options.length > 1 && (
+                <p className="muted mt">有多项随访，请先核对复查对象和时间，再上传对应材料。</p>
               )}
+              {unavailable && <Alert type="warning" content="原任务已不在可提交范围内，请重新选择" />}
             </Card>
           ) : (
             <Card>
@@ -58,11 +61,11 @@ export function UploadReport() {
           )
         }
       </Async>
-      {active && (
+      {selected && (
         <Async query={query}>
           {(r) =>
-            r.task?.status === 'IN_PROGRESS' ? (
-              <UploadForm key={r.id} round={r} />
+            r.task?.status === 'IN_PROGRESS' && r.task.id === selected.value ? (
+              <UploadForm key={r.task.id} round={r} label={selected.label} />
             ) : (
               <Alert type="warning" content="任务已更新，当前无法提交材料" />
             )
@@ -72,7 +75,7 @@ export function UploadReport() {
     </div>
   )
 }
-function UploadForm({ round: r }: { round: RoundDetail }) {
+function UploadForm({ round: r, label }: { round: RoundDetail; label: string }) {
   const [form] = Form.useForm(),
     navigate = useNavigate(),
     action = useAction(),
@@ -87,7 +90,7 @@ function UploadForm({ round: r }: { round: RoundDetail }) {
   const parents = currentMaterials(r.reports)
   const request = r.requests.find((q) => q.status === 'OPEN')
   const requested = request?.reportVersionId
-  const initial = requested ?? parents[0]?.current.id
+  const initial = requested ?? (parents.length === 1 ? parents[0].current.id : undefined)
   const [parent, setParent] = useState<string | undefined>(initial ?? undefined)
   const sourceId = requested || parent
   const source = parents.find((d) => d.current.id === sourceId)
@@ -105,6 +108,10 @@ function UploadForm({ round: r }: { round: RoundDetail }) {
   const required = [{ required: true, message: '请填写此项' }]
   return (
     <Card title="检查材料">
+      <p className="small muted mb">
+        {me.role === 'NURSE' && r.patient.name + ' · '}
+        {label}
+      </p>
       {request && (
         <Alert
           type="warning"

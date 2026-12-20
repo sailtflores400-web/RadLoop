@@ -88,7 +88,11 @@ def test_manual_closed_loop(doctor, bound, nurse):
     url, task = setup(doctor, pid, nurse)
     r = p.get(url)
     assert r["published"] and not r["appointments"]
+    (receipt,) = [t for t in p.get("/dashboard")["todos"] if t["kind"] == "回执"]
+    assert receipt["route"] == "/patient/followups/" + r["id"]
+    assert receipt["detail"] == "右肺上叶结节 · 第 1 轮 · " + r["plan"]["exam"]
     p.post(url + "/acknowledgements", version(r, publicationId=r["published"]["id"]))
+    assert not any(t["kind"] == "回执" for t in p.get("/dashboard")["todos"])
     nurse.post(
         "/contacts",
         version(
@@ -117,11 +121,19 @@ def test_manual_closed_loop(doctor, bound, nurse):
         ),
     )
     assert p.get(url)["appointments"][0]["date"] == "2026-09-10"
+    desk = nurse.get("/dashboard")
+    (todo,) = [t for t in desk["todos"] if t["kind"] == "预约"]
+    assert todo["route"] == "/nurse/tasks/" + r["id"]
+    assert "右肺上叶结节 · 第 1 轮 · 申请 2026-09-12" in todo["detail"]
+    (pending,) = [m for m in desk["metrics"] if m["label"] == "待协调"]
+    assert pending["value"] == 1
+    assert pending["route"] == "/nurse/appointments?tab=changes&status=PENDING"
     nurse.post(
         "/reschedule-requests/" + change["id"] + "/approve",
         version(change, comment="已与检查科室核实"),
     )
     assert p.get(url)["appointments"][0]["date"] == "2026-09-12"
+    assert not any(t["kind"] == "预约" for t in nurse.get("/dashboard")["todos"])
     feedback = p.post(
         "/feedback", {"taskId": r["task"]["id"], "content": "院外材料要求"}
     )
@@ -148,6 +160,9 @@ def test_manual_closed_loop(doctor, bound, nurse):
         version(doctor.get(url), reportVersionId=vid, reason="请补充原目标评价"),
     )
     assert p.get(url)["task"]["needsSupplement"]
+    first = p.get("/dashboard")["todos"][0]
+    assert first["kind"] == "补证" and first["detail"] == receipt["detail"]
+    assert "右肺上叶结节" in nurse.get("/dashboard")["todos"][0]["detail"]
     positive = "右肺上叶结节与原片对照稳定。"
     task_before = p.get(url)["task"]
     for hospital, day in [("虚构院外", "2026-09-13"), ("虚构乙院", "2026-09-12")]:

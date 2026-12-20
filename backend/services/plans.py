@@ -17,6 +17,7 @@ from backend.models.execution import Appointment, Reschedule, Task
 from backend.models.work import Finding
 
 from .archive import new_target
+from .assessment_text import contains_name
 from .cases import check_basis
 from .core import LIVE, coverage, get, one, rows
 from .facts import exam_key
@@ -56,7 +57,7 @@ def current_plan(ctx, r, active=True):
     return plan
 
 
-def check_source(ctx, pid, source):
+def check_source(ctx, pid, source, *, scope=None):
     if source:
         ctx.can("report.read")
         v = get(ctx.db, ReportVersion, source)
@@ -64,7 +65,9 @@ def check_source(ctx, pid, source):
         valid(
             d.patient_id == pid and d.status == "VERIFIED", "请选择当前档案的核验版本"
         )
-        require(latest(ctx.db, d).id == source, "依据已更正，请刷新")
+        # A review already loaded the authorized versions under this transaction.
+        current = scope.versions[d.id][0] if scope else latest(ctx.db, d)
+        require(current.id == source, "依据已更正，请刷新")
 
 
 def check_versions(ctx, pid, ids, *, verified=False):
@@ -107,9 +110,10 @@ def check_plan_source(ctx, pid, tid, vid, label):
         valid(tid in v.target_ids, "计划依据与目标不符")
     else:
         # Explicit human attribution is checked again against the anchor quote at review.
+        peers = ctx.db.scalars(select(Target.label).where(Target.patient_id == pid))
         valid(
-            label in v.content
-            or (tid and get(ctx.db, Target, tid).identifier in v.content),
+            contains_name(v.content, label, peers=peers)
+            or (tid and contains_name(v.content, get(ctx.db, Target, tid).identifier)),
             "未关联目标的原件须明确记载该目标或标识",
         )
 

@@ -1,4 +1,4 @@
-import { evidenceSegments } from '@/utils/evidence'
+import { Highlight } from '@/components/business/EvidenceText'
 import { useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { Alert, Button, Card, DatePicker, Select, Tabs, Tag } from '@arco-design/web-react'
@@ -15,7 +15,7 @@ import { Amend, NextReview, Register, Supplement } from '@/components/business/D
 import { Command, commentField, reasonField } from '@/components/forms/Command'
 import { findingOptions, options, label } from '@/utils/labels'
 import { fmt, periodText } from '@/utils/period'
-import type { FindingView, JobInput, EvidenceReference, FindingDetail } from '@/contracts/audit'
+import type { FindingView, JobInput, FindingDetail } from '@/contracts/audit'
 import { mockEnabled } from '@/app/config'
 
 export function Findings({ patientId }: { patientId?: string }) {
@@ -218,24 +218,6 @@ function AuditCenter() {
       <Findings key={params.get('patientId') ?? 'all'} patientId={params.get('patientId') ?? undefined} />
       <JobQueue onJob={openJob} enabled={!!overview.data?.enabled} />
     </div>
-  )
-}
-function Highlight({ content, refs }: { content: string; refs: EvidenceReference[] }) {
-  return (
-    <p className="pre">
-      {evidenceSegments(content, refs).map((part) =>
-        part.marked ? (
-          <mark key={part.offset}>
-            {part.starts.map((id) => (
-              <span key={id} id={'evidence-' + id} />
-            ))}
-            {part.text}
-          </mark>
-        ) : (
-          part.text
-        ),
-      )}
-    </p>
   )
 }
 function Disposition({ f }: { f: FindingDetail }) {

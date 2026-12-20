@@ -107,14 +107,20 @@ const tabs = [
   { value: 'ALL', label: mockEnabled ? '全部任务' : '全部在办' },
   { value: 'PENDING_ACCEPTANCE', label: '待签收' },
   { value: 'IN_PROGRESS', label: '执行中' },
+  { value: 'UNCONTACTED', label: '待联系' },
+  { value: 'OVERDUE', label: '逾期' },
   { value: 'SUPPLEMENT', label: '待补材料' },
   { value: 'PENDING_REVIEW', label: '待医生审核' },
   { value: 'COMPLETED', label: '已完成' },
 ]
+const taskKinds = ['SUPPLEMENT', 'OVERDUE', 'UNCONTACTED']
 export function Tasks() {
   const canBook = useCan('appointment.read')
   const state = useList('tasks', followupTaskService.list, {}, true)
-  const active = state.params.kind === 'SUPPLEMENT' ? 'SUPPLEMENT' : (state.params.status ?? 'ALL')
+  const active =
+    state.params.kind && taskKinds.includes(state.params.kind)
+      ? state.params.kind
+      : (state.params.status ?? 'ALL')
   const filtered = !!(state.params.keyword || state.params.status || state.params.kind)
   return (
     <div className="stack">
@@ -155,7 +161,9 @@ export function Tasks() {
           col('复查项目 / 对象', (r) => (
             <div className="task-exam">
               <b>{r.plan.exam}</b>
-              <p className="small muted">{r.target.label}</p>
+              <p className="small muted">
+                {r.target.label} · 第 {r.round.sequence} 轮
+              </p>
             </div>
           )),
           col(
@@ -197,8 +205,8 @@ export function Tasks() {
           activeTab={active}
           onChange={(v) =>
             state.filter({
-              status: ['ALL', 'SUPPLEMENT'].includes(v) ? undefined : v,
-              kind: v === 'SUPPLEMENT' ? v : undefined,
+              status: v === 'ALL' || taskKinds.includes(v) ? undefined : v,
+              kind: taskKinds.includes(v) ? v : undefined,
             })
           }
         >
@@ -208,13 +216,9 @@ export function Tasks() {
               <Tabs.TabPane key={t.value} title={t.label} />
             ))}
         </Tabs>
-        {state.params.kind && state.params.kind !== 'SUPPLEMENT' && (
+        {state.params.kind === 'AWAITING_EXAM' && (
           <Tag closable className="mb" onClose={() => state.filter({ kind: undefined })}>
-            {state.params.kind === 'OVERDUE'
-              ? '逾期未处理'
-              : state.params.kind === 'AWAITING_EXAM'
-                ? '待复查'
-                : '待联系'}
+            待复查
           </Tag>
         )}
       </DataTable>

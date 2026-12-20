@@ -12,7 +12,10 @@ import { fmt } from '@/utils/period'
 import { Attachments } from '@/components/business/Attachments'
 import { Command, commentField, reasonField } from '@/components/forms/Command'
 import { MaterialActions, SubmitReview } from '@/components/business/NurseActions'
+import { Highlight, SourceText } from '@/components/business/EvidenceText'
+import { ReportReview, ReportRounds } from '@/components/business/ReportReview'
 import type { ReportView } from '@/contracts/clinical'
+import type { ReportDetail as ReportWithReview } from '@/contracts/audit'
 import { reportTypes } from './Followups'
 
 export function Reports({ patientId }: { patientId?: string }) {
@@ -63,10 +66,15 @@ export function Reports({ patientId }: { patientId?: string }) {
 }
 export function ReportDetail() {
   const { id = '' } = useParams()
-  const query = useData('report', () => reportService.getById(id), id)
+  const doctor = useMe().role === 'DOCTOR'
+  const query = useData(
+    'report',
+    () => reportService.getById(id, doctor ? { includeReview: '1' } : undefined),
+    doctor ? [id, 'review'] : id,
+  )
   return <Async query={query}>{(d) => <ReportPage report={d} />}</Async>
 }
-function ReportPage({ report: d }: { report: ReportView }) {
+function ReportPage({ report: d }: { report: ReportWithReview }) {
   const me = useMe(),
     doctor = me.role === 'DOCTOR'
   const versions = useData('report-versions', () => documentService.getVersions(d.id), d.id)
@@ -85,6 +93,12 @@ function ReportPage({ report: d }: { report: ReportView }) {
   )
   const [params] = useSearchParams()
   const changed = doctor && params.has('versionId') && params.get('versionId') !== d.current.id
+  const refs =
+    doctor && !changed && d.scheduleReview?.versionId === d.current.id ? d.scheduleReview.evidence : []
+  const linked =
+    doctor && me.permissions.includes('followup.read')
+      ? (targets.data?.items.filter((t) => d.current.targetIds.includes(t.id)) ?? [])
+      : []
   const navigate = useNavigate()
   const { state } = useLocation()
   const back = !doctor
@@ -134,7 +148,17 @@ function ReportPage({ report: d }: { report: ReportView }) {
         {r && <Link to={(doctor ? '/doctor/followups/' : '/nurse/tasks/') + r.id}>查看随访任务</Link>}
       </PageTitle>
       {changed && (
-        <Alert type="warning" content="报告已更正，当前显示最新原文。请重新核实，旧版结果不适用。" />
+        <Alert
+          type="warning"
+          content={
+            <>
+              报告已更正，当前显示最新原文。请重新核实，旧版结果不适用。{' '}
+              <Link replace to={'/doctor/reports/' + d.id}>
+                核对最新版本
+              </Link>
+            </>
+          }
+        />
       )}
       <div className="section-grid wide-left">
         <div className="stack">
@@ -157,27 +181,61 @@ function ReportPage({ report: d }: { report: ReportView }) {
                 ]}
               />
               <div className="paper-line" />
-              <p className="pre">{d.current.content}</p>
+              <Highlight
+                content={d.current.content}
+                refs={refs.filter((e) => e.documentVersionId === d.current.id)}
+              />
               <div className="paper-line" />
               <div className="between muted small">
                 <span>签发　{fmt(d.current.signedAt)}</span>
                 <span>接收　{fmt(d.current.receivedAt)}</span>
               </div>
             </div>
+            {linked.length > 0 && !d.roundId && (
+              <div className="note-box signed-targets">
+                <b>本版报告关联目标</b>
+                {linked.map((t) => (
+                  <p key={t.id}>
+                    {t.label}　<span className="small muted">{t.identifier}</span>
+                  </p>
+                ))}
+              </div>
+            )}
             <Attachments files={d.files} />
           </Card>
+          {doctor && d.parentSource && (
+            <Card title={d.kind === 'CONSULT' ? '会诊引用的原件' : '补充件对应原件'}>
+              <SourceText
+                source={d.parentSource}
+                title="直接引用版本"
+                refs={refs.filter((e) => e.documentVersionId === d.parentSource?.id)}
+              />
+            </Card>
+          )}
         </div>
         <div className="stack">
+          {doctor && !changed && (
+            <>
+              <ReportReview report={d} />
+              <ReportRounds report={d} />
+            </>
+          )}
           <Card title="材料信息" extra={<Status value={d.status} />}>
             <Info
               items={[
                 ['材料来源', label(d.source)],
                 ['档案匹配', d.patient.name + ' · ' + d.patient.number],
-                ['目标标识', d.target?.identifier],
-                ['复查对象', d.target?.label],
-                ['关联任务', d.taskId],
-                ['材料说明', d.checkNote],
-                ['补充原件', d.supplementsVersionId],
+                ...(d.target && (d.roundId || !linked.length)
+                  ? ([
+                      ['目标标识', d.target.identifier],
+                      ['复查对象', d.target.label],
+                    ] as [string, string][])
+                  : []),
+                ...(d.taskId ? [['关联任务', d.taskId] as [string, string]] : []),
+                ...(d.checkNote ? [['材料说明', d.checkNote] as [string, string]] : []),
+                ...(d.supplementsVersionId && !d.parentSource
+                  ? [['补充原件', d.supplementsVersionId] as [string, string]]
+                  : []),
               ]}
             />
             {r && (

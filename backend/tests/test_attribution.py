@@ -11,6 +11,7 @@ from backend.models.clinical import Decision
 
 from .test_manual import completion, deliver, submit, verify
 from .test_plans import plan, register, setup, version
+from .test_read_projections import reads
 from .test_records import sign, target
 
 
@@ -248,3 +249,59 @@ def test_explicit_comparison_precision_and_subject(
         status=200 if matching else 409,
     )
     assert bool(patient.get(url)["result"]) is matching
+
+
+def test_review_with_multiple_preserved_parents_reads_each_collection_once(
+    doctor, nurse, bound
+):
+    pid, patient = bound
+    url, task = setup(doctor, pid, nurse)
+    line = "右肺上叶结节与上次相比稳定。"
+    extra = "建议2027年3月复查胸部 CT，对照右肺上叶结节。"
+
+    def checked(text, parent=None):
+        doc = submit(patient, url, text, parent)
+        d = nurse.get(doc)
+        nurse.post(doc + "/checks", version(d, matches=True, comment="院外资料完整"))
+        return {
+            "versionId": d["current"]["id"],
+            "quote": text,
+            "start": 0,
+            "end": len(text),
+        }
+
+    spans = []
+    for _ in range(3):
+        prior = checked(line)
+        spans.append(dict(**checked(extra, prior["versionId"]), preserved=prior))
+    ids = [q["versionId"] for q in spans]
+    nurse.post(
+        task + "/submit-review",
+        version(nurse.get(task), reportVersionIds=ids, comment="请审核"),
+    )
+    r = doctor.get(url)
+    body = version(
+        r,
+        comment="已核实各原评价仍有效",
+        targetId=r["targetId"],
+        evidenceIds=ids,
+        attribution=spans,
+        anchorVersionId=r["plan"]["sourceVersionId"],
+        anchorQuote="虚构原文，建议对照复查。",
+    )
+    with reads() as confirm:
+        doctor.post(url + "/target-reviews", body)
+    with reads() as detail:
+        current = doctor.get(url)
+    review = current["verification"]
+    assert review["current"] and len(review["citations"]) == 2 * len(ids) + 1
+    with reads() as complete:
+        doctor.post(
+            url + "/completion-reviews",
+            dict(completion(current, ids[0]), evidenceIds=ids),
+        )
+    assert patient.get(url)["result"]
+    for statements in (confirm, detail, complete):
+        # A separate set-based freshness check may select version IDs.
+        assert sum("report_version.content" in q for q in statements) == 1
+        assert sum("report.code" in q for q in statements) == 1

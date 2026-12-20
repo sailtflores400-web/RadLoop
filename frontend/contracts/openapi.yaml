@@ -3695,7 +3695,7 @@ paths:
   /reports/{id}:
     get:
       operationId: report
-      summary: 材料详情
+      summary: 材料详情及有权查看的原文核对资料
       tags:
         - reports
       security:
@@ -3705,12 +3705,19 @@ paths:
         - DOCTOR
         - NURSE
         - PATIENT
+      description: 仅主管医生可传 includeReview=1。返回会诊或补充件引用的原件版次。按核查、随访读取权限分别返回当前原件或会诊的最新提取结果、本版直接关联的计划轮次。不会重跑模型。
       parameters:
         - name: id
           in: path
           required: true
           schema:
             $ref: "#/components/schemas/Id"
+        - name: includeReview
+          in: query
+          required: false
+          schema:
+            type: string
+            const: "1"
       responses:
         "200":
           description: 成功
@@ -3723,7 +3730,7 @@ paths:
                   - requestId
                 properties:
                   data:
-                    $ref: "#/components/schemas/ReportView"
+                    $ref: "#/components/schemas/ReportDetail"
                   requestId:
                     type: string
         "401":
@@ -11746,6 +11753,45 @@ components:
         - comment
         - status
       additionalProperties: false
+    ReportSource:
+      type: object
+      properties:
+        code:
+          $ref: "#/components/schemas/Name"
+        kind:
+          $ref: "#/components/schemas/ReportKind"
+        status:
+          type: string
+          enum:
+            - SUBMITTED
+            - PENDING_CHECK
+            - NEEDS_SUPPLEMENT
+            - VERIFIED
+            - STALE
+        examDate:
+          $ref: "#/components/schemas/Date"
+        id:
+          description: 实际引用的报告版本，不随更正替换正文
+          $ref: "#/components/schemas/Id"
+        reportId:
+          $ref: "#/components/schemas/Id"
+        version:
+          $ref: "#/components/schemas/Version"
+        currentVersion:
+          $ref: "#/components/schemas/Version"
+        content:
+          $ref: "#/components/schemas/Verbatim"
+      required:
+        - code
+        - kind
+        - status
+        - examDate
+        - id
+        - reportId
+        - version
+        - currentVersion
+        - content
+      additionalProperties: false
     ReportVersion:
       type: object
       properties:
@@ -12256,6 +12302,66 @@ components:
             $ref: "#/components/schemas/Appointment"
         overdue:
           type: boolean
+        targetRounds:
+          type: array
+          items:
+            $ref: "#/components/schemas/RoundSummary"
+          description: 同一档案同一目标标识的轮次，仅主管医生
+        sources:
+          type: array
+          items:
+            $ref: "#/components/schemas/ReportSource"
+          description: 历次计划及指定对照所引原件，仅有报告阅读权的主管医生
+        verification:
+          anyOf:
+            - type: object
+              properties:
+                reviewId:
+                  $ref: "#/components/schemas/Id"
+                current:
+                  type: boolean
+                  description: 当前医生的目标核实记录仍与本轮证据一致。提交时再次校验，不表示允许结案
+                citations:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      documentId:
+                        $ref: "#/components/schemas/Id"
+                      versionId:
+                        $ref: "#/components/schemas/Id"
+                      code:
+                        $ref: "#/components/schemas/Name"
+                      version:
+                        $ref: "#/components/schemas/Version"
+                      currentVersion:
+                        $ref: "#/components/schemas/Version"
+                      start:
+                        type: integer
+                        minimum: 0
+                        maximum: 9007199254740991
+                      end:
+                        type: integer
+                        exclusiveMinimum: 0
+                        maximum: 9007199254740991
+                      quote:
+                        $ref: "#/components/schemas/Verbatim"
+                    required:
+                      - documentId
+                      - versionId
+                      - code
+                      - version
+                      - currentVersion
+                      - start
+                      - end
+                      - quote
+                    additionalProperties: false
+              required:
+                - reviewId
+                - current
+                - citations
+              additionalProperties: false
+            - type: "null"
         matchedBooking:
           anyOf:
             - $ref: "#/components/schemas/Appointment"
@@ -12351,6 +12457,72 @@ components:
         - recommendations
         - reviews
         - receipt
+      additionalProperties: false
+    RoundSummary:
+      type: object
+      properties:
+        id:
+          $ref: "#/components/schemas/Id"
+        sequence:
+          $ref: "#/components/schemas/Version"
+        status:
+          type: string
+          enum:
+            - OPEN
+            - COMPLETED
+            - CANCELLED
+        resultUnderReview:
+          type: boolean
+        targetId:
+          $ref: "#/components/schemas/Id"
+        completedAt:
+          anyOf:
+            - $ref: "#/components/schemas/Time"
+            - type: "null"
+        label:
+          $ref: "#/components/schemas/Name"
+        identifier:
+          $ref: "#/components/schemas/Name"
+        period:
+          $ref: "#/components/schemas/Period"
+        exam:
+          $ref: "#/components/schemas/Name"
+        planStatus:
+          type: string
+          enum:
+            - PENDING_REVIEW
+            - ACTIVE
+            - SUPERSEDED
+            - CANCELLED
+        taskStatus:
+          anyOf:
+            - type: string
+              enum:
+                - PENDING_ASSIGNMENT
+                - PENDING_ACCEPTANCE
+                - IN_PROGRESS
+                - PENDING_REVIEW
+                - COMPLETED
+                - CANCELLED
+            - type: "null"
+        examinedAt:
+          anyOf:
+            - $ref: "#/components/schemas/Date"
+            - type: "null"
+      required:
+        - id
+        - sequence
+        - status
+        - resultUnderReview
+        - targetId
+        - completedAt
+        - label
+        - identifier
+        - period
+        - exam
+        - planStatus
+        - taskStatus
+        - examinedAt
       additionalProperties: false
     RoundView:
       type: object
@@ -13461,6 +13633,212 @@ components:
         - proposed
         - confirmed
         - sourceVersionId
+      additionalProperties: false
+    ReportCheckState:
+      type: string
+      enum:
+        - QUEUED
+        - ANALYZING
+        - CHECKING
+        - CHECKED
+        - EMPTY
+        - FAILED
+        - CHECK_FAILED
+        - STALE
+        - DISABLED
+        - MANUAL
+    ReportDetail:
+      type: object
+      properties:
+        id:
+          $ref: "#/components/schemas/Id"
+        version:
+          $ref: "#/components/schemas/Version"
+        createdAt:
+          $ref: "#/components/schemas/Time"
+        updatedAt:
+          $ref: "#/components/schemas/Time"
+        code:
+          $ref: "#/components/schemas/Name"
+        patientId:
+          $ref: "#/components/schemas/Id"
+        kind:
+          $ref: "#/components/schemas/ReportKind"
+        roundId:
+          anyOf:
+            - $ref: "#/components/schemas/Id"
+            - type: "null"
+        hospital:
+          $ref: "#/components/schemas/Name"
+        exam:
+          $ref: "#/components/schemas/Name"
+        examDate:
+          $ref: "#/components/schemas/Date"
+        currentVersionId:
+          $ref: "#/components/schemas/Id"
+        status:
+          type: string
+          enum:
+            - SUBMITTED
+            - PENDING_CHECK
+            - NEEDS_SUPPLEMENT
+            - VERIFIED
+            - STALE
+        source:
+          type: string
+          enum:
+            - HOSPITAL
+            - PATIENT
+            - IMPORT
+        checkNote:
+          $ref: "#/components/schemas/Note"
+        shared:
+          type: boolean
+        patient:
+          $ref: "#/components/schemas/PatientRef"
+        current:
+          $ref: "#/components/schemas/ReportVersion"
+        files:
+          type: array
+          items:
+            $ref: "#/components/schemas/FileRecord"
+        supplementsVersionId:
+          anyOf:
+            - $ref: "#/components/schemas/Id"
+            - type: "null"
+        taskId:
+          anyOf:
+            - $ref: "#/components/schemas/Id"
+            - type: "null"
+        ownerId:
+          anyOf:
+            - $ref: "#/components/schemas/Id"
+            - type: "null"
+        target:
+          anyOf:
+            - $ref: "#/components/schemas/Target"
+            - type: "null"
+        parentSource:
+          description: 会诊或补充件直接引用的原件版次，仅主管医生
+          $ref: "#/components/schemas/ReportSource"
+        sourceRounds:
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                $ref: "#/components/schemas/Id"
+              sequence:
+                $ref: "#/components/schemas/Version"
+              status:
+                type: string
+                enum:
+                  - OPEN
+                  - COMPLETED
+                  - CANCELLED
+              resultUnderReview:
+                type: boolean
+              targetId:
+                $ref: "#/components/schemas/Id"
+              completedAt:
+                anyOf:
+                  - $ref: "#/components/schemas/Time"
+                  - type: "null"
+              label:
+                $ref: "#/components/schemas/Name"
+              identifier:
+                $ref: "#/components/schemas/Name"
+              period:
+                $ref: "#/components/schemas/Period"
+              exam:
+                $ref: "#/components/schemas/Name"
+              planStatus:
+                type: string
+                enum:
+                  - PENDING_REVIEW
+                  - ACTIVE
+                  - SUPERSEDED
+                  - CANCELLED
+              taskStatus:
+                anyOf:
+                  - type: string
+                    enum:
+                      - PENDING_ASSIGNMENT
+                      - PENDING_ACCEPTANCE
+                      - IN_PROGRESS
+                      - PENDING_REVIEW
+                      - COMPLETED
+                      - CANCELLED
+                  - type: "null"
+              examinedAt:
+                anyOf:
+                  - $ref: "#/components/schemas/Date"
+                  - type: "null"
+              currentSource:
+                type: boolean
+                description: 本轮最新计划是否仍直接引用当前报告版次
+            required:
+              - id
+              - sequence
+              - status
+              - resultUnderReview
+              - targetId
+              - completedAt
+              - label
+              - identifier
+              - period
+              - exam
+              - planStatus
+              - taskStatus
+              - examinedAt
+              - currentSource
+            additionalProperties: false
+        scheduleReview:
+          type: object
+          properties:
+            versionId:
+              $ref: "#/components/schemas/Id"
+            state:
+              $ref: "#/components/schemas/ReportCheckState"
+            facts:
+              type: array
+              items:
+                $ref: "#/components/schemas/CandidateFact"
+            evidence:
+              type: array
+              items:
+                $ref: "#/components/schemas/EvidenceReference"
+          required:
+            - versionId
+            - state
+            - facts
+            - evidence
+          additionalProperties: false
+          description: 仅主管医生依核查及报告权限核对当前签署版本。CHECKING 期间可含本版已校验候选及引文，业务核对尚未完成。不含原始模型请求或答复
+      required:
+        - id
+        - version
+        - createdAt
+        - updatedAt
+        - code
+        - patientId
+        - kind
+        - roundId
+        - hospital
+        - exam
+        - examDate
+        - currentVersionId
+        - status
+        - source
+        - checkNote
+        - shared
+        - patient
+        - current
+        - files
+        - supplementsVersionId
+        - taskId
+        - ownerId
+        - target
       additionalProperties: false
     TargetAssessment:
       type: object
@@ -15760,18 +16138,7 @@ components:
                   - $ref: "#/components/schemas/Id"
                   - type: "null"
               state:
-                type: string
-                enum:
-                  - QUEUED
-                  - ANALYZING
-                  - CHECKING
-                  - CHECKED
-                  - EMPTY
-                  - FAILED
-                  - CHECK_FAILED
-                  - STALE
-                  - DISABLED
-                  - MANUAL
+                $ref: "#/components/schemas/ReportCheckState"
               pendingCount:
                 type: integer
                 minimum: 0

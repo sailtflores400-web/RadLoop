@@ -165,7 +165,12 @@ button.metric:hover {
 .todo-row .grow {
   display: flex;
   align-items: center;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  overflow-wrap: anywhere;
+}
+.todo-row .grow b {
+  max-width: 100%;
 }
 .todo-row b,
 .appointment-row b {
@@ -184,7 +189,12 @@ button.metric:hover {
   color: var(--soft);
 }
 .appointment-row {
-  gap: 18px;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  overflow-wrap: anywhere;
+}
+.appointment-row b {
+  max-width: 100%;
 }
 .appointment-row > span {
   min-width: 130px;
@@ -400,9 +410,6 @@ button.metric:hover {
   .section-grid.wide-left {
     grid-template-columns: 1.2fr 1fr;
   }
-  .todo-row .grow span {
-    display: none;
-  }
   .ring-labels > div {
     font-size: 12px;
   }
@@ -428,9 +435,6 @@ button.metric:hover {
   .ring-chart {
     justify-content: center;
     gap: 20px;
-  }
-  .todo-row .grow span {
-    display: block;
   }
   .metric {
     padding: 12px 16px;
@@ -464,9 +468,6 @@ button.metric:hover {
   }
   .todo-row {
     gap: 8px;
-  }
-  .todo-row .grow span {
-    display: none;
   }
   .todo-row > .small {
     display: none;
@@ -603,15 +604,55 @@ button.metric:hover {
 .evidence-doc:last-child {
   border: none;
 }
-.evidence-doc mark {
+.evidence-text mark {
   background: #ffebad;
   color: #543c00;
   border-radius: 2px;
   padding: 2px 0;
   scroll-margin-top: 90px;
 }
-.evidence-doc mark:target {
+.evidence-text mark:focus,
+.evidence-text mark:has(:target) {
   background: #ffd36e;
+  outline: 2px solid #9a6408;
+}
+#next-review {
+  scroll-margin-top: 90px;
+}
+.candidate-row,
+.round-summary {
+  padding: 10px 12px;
+  overflow-wrap: anywhere;
+  border-inline-start: 3px solid var(--border);
+  line-height: 1.8;
+}
+.candidate-row {
+  border-color: #cda03b;
+  background: #fffaf0;
+  margin-top: 10px;
+}
+.round-summary.active {
+  border-color: var(--brand);
+  background: var(--light);
+}
+.round-summary + .round-summary {
+  margin-top: 8px;
+}
+.plan-changes {
+  border-top: 1px solid var(--border);
+  margin-top: 14px;
+  padding-top: 14px;
+  overflow-wrap: anywhere;
+}
+.plan-changes summary {
+  color: var(--brand);
+  cursor: pointer;
+}
+.plan-diff {
+  display: grid;
+  grid-template-columns: 3em minmax(0, 1fr);
+  margin-top: 6px;
+  line-height: 1.8;
 }
 .calendar-box {
   overflow: auto;

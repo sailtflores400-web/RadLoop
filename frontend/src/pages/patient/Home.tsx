@@ -17,18 +17,10 @@ import { Async } from '@/pages/exception/Exception'
 import { Blank, More, Status } from '@/components/common/Views'
 import { Command } from '@/components/forms/Command'
 import { CaseBody } from '@/pages/doctor/Cases'
-import { fmt, periodText, startOf } from '@/utils/period'
+import { fmt } from '@/utils/period'
 import { eventTitle } from '@/utils/labels'
-import type { RoundView } from '@/contracts/clinical'
+import { currentRound, dateText, progressLabel, roundPath } from './arrangement'
 
-export const roundPath = (id: string) => '/patient/followups/' + id
-export function dateText(r: RoundView) {
-  return (
-    r.task?.appointment?.date ??
-    r.appointments.find((a) => a.status === 'BOOKED')?.date ??
-    periodText(r.plan.period)
-  )
-}
 function Latest({ id }: { id: string }) {
   const query = useData('round', () => followupPlanService.getById(id), id)
   return (
@@ -59,11 +51,10 @@ export default function PatientHome() {
   return (
     <Async query={query}>
       {(d) => {
-        const next = d.rounds
-          .filter((r) => r.status === 'OPEN')
-          .sort((a, b) => startOf(a.plan.period).localeCompare(startOf(b.plan.period)))[0]
         const reviewing = d.rounds.filter((r) => r.resultUnderReview)
-        const current = next ?? reviewing[0] ?? d.rounds[0]
+        const current = currentRound(d.rounds)
+        const status = current && progressLabel(current)
+        const openCount = d.rounds.filter((r) => r.status === 'OPEN').length
         return (
           <div className="stack patient-home">
             <div className="between">
@@ -74,34 +65,40 @@ export default function PatientHome() {
               <section className="next-card">
                 <div className="row">
                   <IconCalendar />
-                  {current?.resultUnderReview
-                    ? '结果待重新审核'
-                    : next?.overdue
-                      ? '下一次复查 · 已逾期'
-                      : next
-                        ? '下一次复查'
-                        : '随访进展'}
+                  {status === '随访中' ? (current.overdue ? '复查计划已逾期' : '下一次复查') : '随访进展'}
+                  {openCount > 1 && ' · ' + openCount + ' 项进行中'}
                 </div>
                 <h2>
-                  {next
-                    ? dateText(next)
-                    : current?.resultUnderReview
-                      ? '原结果已暂停使用'
-                      : current
+                  {!current
+                    ? '暂无复查安排'
+                    : status === '随访中'
+                      ? dateText(current)
+                      : status === '已完成'
                         ? '本轮随访已完成'
-                        : '暂无复查安排'}
+                        : status}
                 </h2>
                 <p>
                   {current
-                    ? current.plan.exam + '　·　' + current.patient.doctorName
+                    ? current.target.label + ' · 第 ' + current.sequence + ' 轮 · ' + current.plan.exam
                     : '新的复查安排会显示在这里。'}
                 </p>
-                {current?.published && (
+                {current && (
+                  <p>
+                    {current.patient.doctorName}
+                    {status !== '随访中' &&
+                      ' · ' +
+                        (current.examinedAt ? '检查 ' + current.examinedAt : '安排 ' + dateText(current))}
+                  </p>
+                )}
+                {current?.published && current.status === 'OPEN' && (
                   <p>本版安排 · {current.published.receivedAt ? '已确认收到' : '请查看详情并确认收到'}</p>
                 )}
                 {current && (
                   <Link to={roundPath(current.id)}>
-                    {next ? '查看复查详情' : '查看随访结果'} <IconArrowRight />
+                    {current.status === 'OPEN' || current.resultUnderReview
+                      ? '查看复查详情'
+                      : '查看随访结果'}{' '}
+                    <IconArrowRight />
                   </Link>
                 )}
                 <svg width="144" height="144" viewBox="0 0 144 144" aria-hidden="true">
@@ -131,7 +128,14 @@ export default function PatientHome() {
                 <Link key={r.id} to={roundPath(r.id)}>
                   <Alert
                     type="warning"
-                    content={r.plan.exam + ' · 第 ' + r.sequence + ' 轮结果待重新审核，查看详情'}
+                    content={
+                      r.target.label +
+                      ' · ' +
+                      r.plan.exam +
+                      ' · 第 ' +
+                      r.sequence +
+                      ' 轮结果待重新审核，查看详情'
+                    }
                   />
                 </Link>
               ))}
@@ -154,7 +158,10 @@ export default function PatientHome() {
               {d.todos.length ? (
                 d.todos.map((t) => (
                   <Link key={t.id} className="todo-row" to={t.route}>
-                    <span className="grow clip">{t.title}</span>
+                    <div className="patient-todo">
+                      <b>{t.title}</b>
+                      {t.detail && <div className="small">{t.detail}</div>}
+                    </div>
                     <IconRight />
                   </Link>
                 ))

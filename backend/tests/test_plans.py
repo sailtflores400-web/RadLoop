@@ -83,8 +83,32 @@ def test_draft_and_publication(doctor, nurse, bound):
     assert doctor.get(url)["task"]["status"] == "CANCELLED"
 
 
+def test_manual_source_review_stays_with_doctor(doctor, nurse, bound):
+    pid, patient = bound
+    obj = target(doctor, pid)
+    d = sign(doctor, pid, obj["id"])
+    vid = doctor.get("/reports/" + d["id"])["currentVersionId"]
+    internal = "查阅台账，排除转录的旧安排，仅保留新建议。"
+    b = plan(pid, obj["id"], vid)
+    r = doctor.post("/followup-plans", {"plan": b, "comment": internal})
+    url = "/rounds/" + r["id"]
+    t = register(doctor, doctor.get(url))
+    task = "/followup-tasks/" + t["id"]
+    t = doctor.post(task + "/assign", version(t, nurseId=nurse.get("/auth/me")["id"]))
+    doctor.post(url + "/publications", version(doctor.get(url)))
+    nurse.post(task + "/accept", version(t))
+    assert any(
+        d["comment"] == internal and d["evidenceIds"] == [vid]
+        for d in doctor.get(url)["reviews"]
+    )
+    for viewer in (patient, nurse):
+        detail = viewer.get(url)
+        assert detail["plan"]["requirements"] == b["requirements"]
+        assert internal not in str(detail) and "sources" not in detail
+
+
 def test_handover(doctor, nurse, bound, api, database):
-    pid, _p = bound
+    pid, patient = bound
     url, task = setup(doctor, pid, nurse, accept=False)
     second = api.login("nurseb", database)
     inbox = nurse.get("/assignment-inbox")
@@ -129,3 +153,13 @@ def test_handover(doctor, nurse, bound, api, database):
         )
     nurse.get(url, status=403)
     assert second.get(url)["task"]["ownerId"] == nurse_id
+    for member in (second, doctor):
+        events = member.get(url)["timeline"]
+        assert [e["actor"] for e in events if e["title"] == "护士已签收"] == [
+            "虚构甲护士"
+        ]
+        (change,) = [e for e in events if e["title"] == "交接已接收"]
+        assert change["actor"] == "虚构乙护士" and "虚构甲护士" in change["description"]
+        assert "右肺隐私" not in str(events) and "内部资料" not in str(events)
+    public = patient.get(url)["timeline"]
+    assert "虚构甲护士" not in str(public) and "交接" not in str(public)

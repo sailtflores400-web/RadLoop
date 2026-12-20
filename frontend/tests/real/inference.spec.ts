@@ -230,6 +230,10 @@ test('T2/T3 独立报告 → 真实 Worker → 医生登记发布 → 护士及�
   await doc.bringToFront()
   await doc.goto('/doctor/followups/' + rid)
   await expect(doc.locator('main')).toContainText('下一轮建议 · 独立审核', { timeout })
+  await expect(doc.getByRole('button', { name: '录入下一轮建议' })).toHaveCount(0)
+  await click(doc, '查看已有下一轮建议')
+  await expect(doc.locator('#next-review')).toBeInViewport()
+  await expect(doc.locator('#next-review')).toBeFocused()
   const parallel = await context.newPage()
   errors.push(track(parallel))
   await login(parallel, supervisor)
@@ -298,12 +302,22 @@ test('T2/T3 独立报告 → 真实 Worker → 医生登记发布 → 护士及�
   await click(doc, '登记已审核下一轮')
   await confirm(doc, '三月独立登记，待护士分派')
   await expect(doc.locator('main')).toContainText('查看新一轮随访')
+  await expect(doc.getByRole('button', { name: '录入下一轮建议' })).toHaveCount(0)
+  await expect(doc.getByRole('link', { name: '已有第 2 轮，查看计划' })).toHaveAttribute(
+    'href',
+    (await doc.getByRole('link', { name: '查看新一轮随访' }).getAttribute('href'))!,
+  )
   await p.reload()
   await expect(p.locator('main')).toContainText('已复核右肺上叶结节')
   await expect(p.locator('main')).not.toContainText('三月独立登记')
   await expect(p.locator('main')).not.toContainText('虚构检查中心书面回函')
   await click(doc, '查看新一轮随访')
   await expect(doc.locator('main')).toContainText('第 2 轮')
+  const rounds = doc.locator('.round-summary')
+  await expect(rounds).toHaveCount(2)
+  await expect(rounds.first()).toContainText('第 1 轮')
+  await expect(rounds.first()).toContainText('结案')
+  await expect(rounds.last()).toContainText('第 2 轮 · 当前查看')
   await expect(doc.locator('main')).toContainText('未公开')
   await fit(doc)
   if (real) {

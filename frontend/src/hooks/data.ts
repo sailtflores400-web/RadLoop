@@ -72,14 +72,6 @@ export function useData<T>(
             : false)),
   })
 }
-// Pin the first choice only once. An update must not move a draft to another task.
-export function useFirstOption(first?: string, initial = '') {
-  const [selected, setSelected] = useState(initial)
-  useEffect(() => {
-    if (!selected && first) setSelected(first)
-  }, [selected, first])
-  return [selected, setSelected] as const
-}
 export function useList<T>(
   key: string,
   list: (q: Query) => Promise<Page<T>>,

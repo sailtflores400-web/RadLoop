@@ -330,7 +330,54 @@ export const roundView = round.extend({
   appointments: z.array(appointment),
   overdue: z.boolean(),
 })
+export const roundSummary = round
+  .pick({
+    id: true,
+    sequence: true,
+    status: true,
+    resultUnderReview: true,
+    targetId: true,
+    completedAt: true,
+  })
+  .extend({
+    label: name,
+    identifier: name,
+    period,
+    exam: name,
+    planStatus: plan.shape.status,
+    taskStatus: task.shape.status.nullable(),
+    examinedAt: date.nullable(),
+  })
+export const reportSource = report.pick({ code: true, kind: true, status: true, examDate: true }).extend({
+  id: id.describe('实际引用的报告版本，不随更正替换正文'),
+  reportId: id,
+  version,
+  currentVersion: version,
+  content: verbatim,
+})
+const verification = z.strictObject({
+  reviewId: id,
+  current: z.boolean().describe('当前医生的目标核实记录仍与本轮证据一致。提交时再次校验，不表示允许结案'),
+  citations: z.array(
+    z.strictObject({
+      documentId: id,
+      versionId: id,
+      code: name,
+      version,
+      currentVersion: version,
+      start: z.number().int().nonnegative(),
+      end: z.number().int().positive(),
+      quote: verbatim,
+    }),
+  ),
+})
 export const roundDetail = roundView.extend({
+  targetRounds: z.array(roundSummary).describe('同一档案同一目标标识的轮次，仅主管医生').optional(),
+  sources: z
+    .array(reportSource)
+    .describe('历次计划及指定对照所引原件，仅有报告阅读权的主管医生')
+    .optional(),
+  verification: verification.nullable().optional(),
   matchedBooking: appointment.nullable().optional(),
   bookingChoices: z
     .array(appointment.pick({ id: true, hospital: true, date: true, slot: true }))
@@ -381,6 +428,8 @@ export type PlanInput = z.infer<typeof planInput>
 export type Plan = z.infer<typeof plan>
 export type Round = z.infer<typeof round>
 export type RoundView = z.infer<typeof roundView>
+export type RoundSummary = z.infer<typeof roundSummary>
+export type ReportSource = z.infer<typeof reportSource>
 export type RoundDetail = z.infer<typeof roundDetail>
 export type Task = z.infer<typeof task>
 export type TaskView = z.infer<typeof taskView>

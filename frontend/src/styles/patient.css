@@ -79,6 +79,21 @@
 .patient-home {
   gap: 14px;
 }
+.patient-todo {
+  min-width: 0;
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.patient-todo .small {
+  margin-top: 3px;
+}
+.round-options .arco-select-option {
+  padding-block: 7px;
+  height: auto;
+  white-space: normal;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
 .patient-shell .arco-card {
   border-radius: 8px;
 }

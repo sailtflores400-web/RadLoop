@@ -22,7 +22,8 @@ from .core import get, one, rows
 from .facts import exam_key
 from .files import attach, file_view
 from .inference_input import latest
-from .jobs import enqueue, recheck
+from .jobs import enqueue, recheck, signed_candidates
+from .longitudinal import source_rounds, source_versions
 from .query import match, page
 from .scope import Scope
 
@@ -90,7 +91,17 @@ def reports(ctx, q, key):
                 for v in s.versions[d.id]
                 if ctx.role == "DOCTOR" or v == s.versions[d.id][0]
             ]
-        return report_view(s, d)
+        data = report_view(s, d)
+        if q.get("includeReview") == "1":
+            allow(s.role == "DOCTOR")
+            parent = data["supplementsVersionId"]
+            if parent and (sources := source_versions(s, {parent})):
+                data["parentSource"] = sources[0]
+            if "followup.read" in s.grants:
+                data["sourceRounds"] = source_rounds(s, data["currentVersionId"])
+            if "audit.read" in s.grants and d.kind in ("ORIGINAL", "CONSULT"):
+                data["scheduleReview"] = signed_candidates(s, d)
+        return data
     s = Scope(ctx, q.get("patientId"))
     result = []
     rid = q.get("roundId")

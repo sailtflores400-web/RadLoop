@@ -1,43 +1,55 @@
 """Conservative exclusions for a cited assessment, never a clinical classifier."""
 
 import re
+from collections.abc import Iterable, Iterator
+from dataclasses import dataclass
 
 TERMINATORS = "。！？；\n"
 # Keep the stored quote offsets and selectable sentences unchanged. Pasted
 # punctuation can still separate assertions within a quote. Preserve numeric
 # measurements and dates such as 5.2 mm or 2026.01.10.
 _SENTENCES = re.compile(rf"(?:[^{TERMINATORS}.．!?]|(?<=\d)[.．](?=\d))+")
+_ACTION = r"(?:影像(?:学)?)?(?:评价|评估|对照|比较|对比)"
 _FUTURE = re.compile(
-    r"建议|(?:拟|计划)(?=[在于行]|复查|随访)|请(?:患者)?[于在]|下次|下轮|日后"
-    r"|待(?:复查|[^，,]{1,20}后再)"
+    rf"(?:暂?不再?)?建议|(?:拟|计划)(?=[在于行]|结合|复查|随访|{_ACTION})|请(?:患者)?[于在]|下次|下轮|日后"
+    r"|需?待(?:复查|[^，,]{1,20}后再)"
     r"|(?:撤销|撤回|取消)(?=[^，,]*(?:复查|随访)[^，,]*(?:建议|计划|安排))"
 )
 _HISTORY = re.compile(
     r"(?<![与同较比])(?<!对照)(?:(?:详|参)?见)?"
-    r"(?:上次|上轮|前次|既往|此前|原报告|病史|仅转录|仅摘录)"
+    r"(?:上次|上轮|前次|既往|此前|原先|原报告|原记录中|病史|仅转录|仅摘录)"
 )
 _CURRENT = re.compile(r"本次|此次|本轮|当次|现已")
 _SITE = re.compile(r"[左右双](?:侧?肺|侧.{0,8}结节)|[上下中]叶.{0,8}结节")
 _CORRECTION = re.compile(r"(?:补充)?更正(.+?)(?:一句|一处|为)[，,:：]?")
-_ACTION = r"(?:影像(?:学)?)?(?:评价|评估|对照|比较|对比)"
+_EXTENT = rf"(?:检查|扫描|扫查|摄片|成像|{_ACTION})"
 # Negation governs the act of evaluation, not findings such as 未见增大.
 _NEGATIVE = r"(?:未|没(?:有)?|无法|不能|难以|不|无)"
 _VERB = r"(?:进行|完成|作出?|做|行|予以?|实施|出具)"
-_MANNER = r"(?:单独|独立|分别|明确|正式)"
+_MANNER = r"(?:单独|独立|分别|明确|正式|任何|有效|充分|相关|可靠|专门)"
 _WITH = r"(?:与|同)(?:前片|原片|旧片|既往影像|上次|前次)"
 # Once the subject has been removed, 显示 with a finding as its object
 # negates that finding. A bare 未显示 or an image location is different.
-_NOT_SHOWN = re.compile(rf"{_NEGATIVE}显示(?=$|[，,在于])")
+_NOT_SHOWN = re.compile(
+    rf"{_NEGATIVE}能?(?:清晰|清楚|充分)?显示(?=$|[，,在于])"
+    rf"|未(?:见|显示){_MANNER}?{_ACTION}(?=$|[，,]|资料|依据|描述|记录|结果|结论)"
+    rf"|{_NEGATIVE}(?:能|被|予以?|作)?(?:描述|提及|记载|涉及)(?=$|[，,])"
+)
+_OUT_OF_SCOPE = re.compile(
+    rf"{_NEGATIVE}(?:将|把|被)?(?:纳入|列入|包括在|包含在|属于){_EXTENT}"
+    rf"|{_EXTENT}(?:范围)?{_NEGATIVE}能?(?:覆盖|包括|包含|涉及|含)"
+    rf"|{_EXTENT}范围以?外|{_NEGATIVE}(?:出现)?在{_EXTENT}范围"
+    rf"|{_NEGATIVE}能?(?:扫及|摄及)"
+)
 _UNRESOLVED = re.compile(
-    rf"{_NEGATIVE}能?(?:对|为|就|针对|{_WITH})?{_MANNER}?(?:{_VERB}{_MANNER}?)?{_ACTION}"
-    rf"|未(?:见|显示)(?:明确|有效)?{_ACTION}(?:资料|依据|记录|结果)"
-    rf"|{_NEGATIVE}(?:将|把|被)?(?:纳入|列入|包括在)(?:检查|{_ACTION})"
-    rf"|(?:检查|{_ACTION})(?:范围)?{_NEGATIVE}(?:覆盖|包括|包含|涉及|含)"
-    rf"|(?:检查|{_ACTION})范围以?外"
-    rf"|{_ACTION}(?:工作)?{_NEGATIVE}能?{_VERB}"
+    rf"{_NEGATIVE}[能可]?(?:对|为|就|被(?:报告)?|针对|{_WITH})?{_MANNER}?(?:{_VERB}{_MANNER}?)?{_ACTION}"
+    rf"|(?:缺少|缺乏){_MANNER}?{_ACTION}(?:资料|依据|结果|记录|结论)"
+    rf"|{_ACTION}(?:工作)?尚?{_NEGATIVE}能?{_VERB}"
     rf"|{_ACTION}(?:意见|结果|结论)?尚?待(?:补|定|确认|核实)"
-    rf"|不在(?:{_ACTION}|检查)范围|仅记录|(?:待|需|暂缓)(?:{_ACTION}|核实|补证)"
-    rf"|不确定|无法(?:判定|确定|确认)|(?:资料|依据)不足|不具备{_ACTION}条件|不明确"
+    rf"|仅记录|(?:待|需|暂缓)(?:进一步)?(?:{_ACTION}|核实|补证)"
+    r"|(?:无法|未能?|不能|难以)(?:作出)?(?:判定|判断|评判|确定|确认|明确是否|结论)"
+    r"|未取得(?:影像|图像)|(?:无|缺少)(?:影像|图像)资料"
+    rf"|不确定|(?:资料|依据)不足|不具备{_ACTION}条件|不明确"
     rf"|(?:是否|能否).{{0,10}}{_ACTION}"
 )
 _REVOKED = re.compile(
@@ -49,14 +61,93 @@ _REVOKED = re.compile(
 # after the heading still counts. Do not require a particular clinical finding.
 _EXAM = r"(?:检查|复查|随访)"
 _MENTION_ONLY = re.compile(
-    r"(?:仅)?(?:检查|报告|材料)?(?:已)?(?:登记|上传|签收|提交|归档|完成检查)"
-    rf"|(?:仅)?(?:为|是)?(?:{_EXAM}(?:目的|对象)?|就诊原因)(?:为|是)?{_EXAM}?"
-    r"|(?:为|是|的)|.*仅(?:提及|记载)"
+    rf"(?:患者)?仅?(?:{_EXAM}|报告|材料)?已?(?:登记|上传|签收|提交|归档|完成检查|预约)了?的?(?:{_EXAM}?报告)?"
+    rf"|仅?(?:列为|作为|为|是)?(?:{_EXAM}(?:目的|对象|原因|指征|目标)?|就诊原因)(?:为|是)?{_EXAM}?"
+    rf"|(?:请|需|待)补充(?:{_EXAM}|资料|报告)"
+    r"|(?:为|是|的|仅作为|上述|临床提示|临床诊断)|.*仅(?:提及|记载)"
+)
+# After removing the target, an appointment alone (even with a date and
+# modality) is not a finding. Keep actual observations before or after it.
+_VISIT = r"(?:复查|再查|随访|复诊|复摄|复评)"
+_PROTOCOL = r"(?:[胸腹肺头颈腰上全身部双]{1,4}|低剂量|薄层|增强|平扫){0,3}"
+_MODALITY = r"(?:CT|MRI?|超声|磁共振|平片|X线|胸片)"
+_BOOKING = re.compile(r"^(?:患者)?仅?已?(?:完成)?(?:预约|登记)了?")
+# A workflow event may come before or after a dated study. Consume only
+# known workflow words, never arbitrary content or a numeric measurement.
+_EVENT = re.compile(
+    rf"{_VISIT}|检查|{_PROTOCOL}{_MODALITY}|预约|登记|改期|安排|计划|取消|排期|赴约"
+    r"|报告|材料|资料|结果|上传|提交|签收|审核|归档|补充|补交|补证",
+    re.IGNORECASE,
+)
+_EVENT_DETAIL = re.compile(
+    r"\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|[\d〇零一二三四五六七八九十两半]{1,4}(?:年|个?月|日|号|周|天)"
+    r"|下月|下周|明年|今天|昨日|明天|日期|时间|患者|仅有|仅|只|已经|已|尚无|暂无|没有"
+    r"|(?:尚|仍|暂|还)?未能?|待定|待|等待|正在|顺利|成功|完毕|完成|进行|接受|行|做|平扫|增强"
+    r"|申请|确认|收到|拿到|取|读|出具|出|送审|签发|核对|核实|了|的|为|于|在|后|原|并|到|过|中"
+)
+_VISIT_ONLY = re.compile(
+    r"(?:(?:若|如果|如有|如出现).{0,32}?)?"
+    r"(?:计划|请|拟|需|应|暂?(?:无[需须]?|不必|不再)(?:安排)?)?[于在]?[下明次]?"
+    r"[\d零〇一二三四五六七八九十两半年个月周天日号至到\-~～—/.]{0,32}(?:后|内|左右)?"
+    rf"(?:{_VISIT}{_PROTOCOL}{_MODALITY}?(?:增强|平扫)?|行?{_PROTOCOL}{_MODALITY}{_VISIT})"
+    r"(?:及|并|重点)?(?:对照|观察|追踪)?",
+    re.IGNORECASE,
 )
 
 
-def mentions(target, text):
-    return target.label in text or target.identifier in text
+_CODE_PAIR = re.compile(r"[\dA-Za-zＡ-Ｚａ-ｚ_]{2}")
+
+
+def _name_positions(
+    text: str, name: str, start: int = 0, end: int | None = None
+) -> Iterator[int]:
+    """Do not read 结节1 out of 结节10, even when the citation cuts off the 0.
+
+    Use the original text on both sides of the cited span. A word boundary
+    would also reject ordinary Chinese predicates such as 结节1较前稳定.
+    """
+    if not name:
+        return
+    at = text.find(name, start, end)
+    while at != -1:
+        stop = at + len(name)
+        left = at and _CODE_PAIR.fullmatch(text[at - 1 : at + 1])
+        right = _CODE_PAIR.fullmatch(text[stop - 1 : stop + 1])
+        if not left and not right:
+            yield at
+        at = text.find(name, at + 1, end)
+
+
+def contains_name(
+    text: str,
+    name: str,
+    start: int = 0,
+    end: int | None = None,
+    *,
+    peers: Iterable[str] = (),
+) -> bool:
+    """Exclude spans belonging to a different, more specific name in this chart.
+
+    Compare with registered names, never assume the digit after a label is an
+    identifier. '结节5.2mm' is still a measurement without a competing target.
+    Check the whole signed text even if a model cut its quote at '结节'.
+    """
+    longer = {p for p in peers if name != p and name in p}
+    positions = _name_positions(text, name, start, end)
+    if not longer:
+        return next(positions, None) is not None
+    occupied = set()
+    for peer in longer:
+        offsets = tuple(_name_positions(peer, name))
+        for at in _name_positions(text, peer):
+            occupied.update(at + i for i in offsets)
+    return any(i not in occupied for i in positions)
+
+
+def mentions(target, text, start=0, end=None, *, peers=()):
+    return contains_name(text, target.label, start, end, peers=peers) or contains_name(
+        text, target.identifier, start, end
+    )
 
 
 def correction(statement):
@@ -73,16 +164,65 @@ def _other_subject(target, text):
     )
 
 
-def _scope(target, line):
+@dataclass(frozen=True)
+class OtherTargets:
+    """Target identities already loaded within the same patient chart."""
+
+    labels: frozenset[str] = frozenset()
+    identifiers: frozenset[str] = frozenset()
+
+    @classmethod
+    def in_chart(cls, target, targets):
+        others = [t for t in targets.values() if t.id != target.id]
+        return cls(
+            frozenset(t.label for t in others), frozenset(t.identifier for t in others)
+        )
+
+    def names_peer(self, text: str, *, excluding: str = "") -> bool:
+        # An occurrence entirely inside the current longer name is not a peer.
+        return any(
+            name != excluding
+            and name in text
+            and contains_name(text, name, peers=(excluding,))
+            for name in self.labels
+        )
+
+    def identifies_peer(self, text: str) -> bool:
+        return any(i in text and contains_name(text, i) for i in self.identifiers)
+
+
+_NO_PEERS = OtherTargets()
+_SHARED = re.compile(r"均(?!匀|一)|皆|都|两者|二者|两处|各自")
+
+
+def _scope(target, line, peers=_NO_PEERS, *, require_id=False):
     """A subject may return later in a compound sentence."""
     kept = []
     relevant = None
     # A pasted ASCII semicolon can separate targets within one selectable
     # quote. Keep its original span, including in previously signed reviews.
     for clause in re.split("[，,;]", line):
-        if mentions(target, clause):
+        # An explicit identifier can distinguish identical labels. A heading
+        # or an appointment for A cannot take the finding in B's clause.
+        other_id = peers.identifies_peer(clause)
+        other_label = peers.names_peer(clause)
+        if other_id or require_id:
+            here = contains_name(clause, target.identifier)
+        else:
+            here = mentions(target, clause) and (
+                not other_label or mentions(target, clause, peers=peers.labels)
+            )
+        if here:
             relevant = True
-        elif _other_subject(target, clause):
+        elif other_id or other_label or _other_subject(target, clause):
+            # "A，与 B 均缩小" explicitly shares a predicate across the comma.
+            if (
+                relevant
+                and clause.strip().startswith(("与", "和", "及"))
+                and _SHARED.search(clause)
+            ):
+                kept.append(clause)
+                continue
             if relevant is None:
                 kept.clear()
             relevant = False
@@ -91,8 +231,8 @@ def _scope(target, line):
     return "，".join(kept) if relevant is not None else ""
 
 
-def current_clause(target, line):
-    scoped = _scope(target, line)
+def current_clause(target, line, peers=_NO_PEERS, *, require_id=False):
+    scoped = _scope(target, line, peers, require_id=require_id)
     current = scoped
     if future := _FUTURE.search(scoped):
         now = _CURRENT.search(scoped, future.end())
@@ -109,35 +249,67 @@ def current_clause(target, line):
     return current
 
 
-def _present(target, line):
-    current = current_clause(target, line)
+def _predicate(target, current):
     predicate = current.replace(target.label, "").replace(target.identifier, "")
     return re.sub(r"[：:、“”（）()\s]|本次|此次|当次|本轮", "", predicate).strip("，")
 
 
-def _has_statement(target, line):
-    predicate = _present(target, line).replace("，", "")
-    return bool(predicate and not _MENTION_ONLY.fullmatch(predicate))
+def _administrative(text):
+    if _MENTION_ONLY.fullmatch(text):
+        return True
+    rest, events = _EVENT.subn("", text)
+    if events and not _EVENT_DETAIL.sub("", rest):
+        return True
+    return bool(_VISIT_ONLY.fullmatch(_BOOKING.sub("", text)))
 
 
-def _unresolved(target, line):
+def _has_statement(target, line, peers):
+    current = current_clause(
+        target, line, peers, require_id=target.label in peers.labels
+    )
+    if not current:
+        return False
+    predicate = _predicate(target, current)
+    # Look for the other name *before* stripping the current subject. In
+    # "A and A2, only the latter", removing A also destroys A2.
+    multiple = peers.identifies_peer(current) or peers.names_peer(
+        current, excluding=target.label
+    )
+    if multiple and not _SHARED.search(current):
+        return False
+    if (multiple or _other_subject(target, predicate)) and (
+        _BOOKING.match(predicate)
+        or re.search(rf"(?:仅|只)(?:前者|后者|{_ACTION}|描述|提及|报告)", predicate)
+    ):
+        return False
+    # A date and an exam can straddle a comma. Conversely, multiple entries
+    # recording an upload and a pending check still contain no observation.
+    if _administrative(predicate.replace("，", "")):
+        return False
+    return any(part and not _administrative(part) for part in predicate.split("，"))
+
+
+def _unresolved(target, line, peers=_NO_PEERS):
     if mentions(target, line):
-        predicate = _present(target, line)
+        predicate = _predicate(target, current_clause(target, line, peers))
     elif _other_subject(target, line):
         return False
     else:
         # Unknown scope is not permission to carry an older conclusion forward.
         predicate = line
-    if _NOT_SHOWN.search(predicate):
-        return True
-    predicate = predicate.replace("，", "")
-    return bool(_REVOKED.search(predicate) or _UNRESOLVED.search(predicate))
+    compact = predicate.replace("，", "")
+    return bool(
+        _NOT_SHOWN.search(predicate)
+        or _OUT_OF_SCOPE.search(compact)
+        or _REVOKED.search(compact)
+        or _UNRESOLVED.search(compact)
+    )
 
 
 def affects_parent(target, content):
     """Allow an explicit parent citation for a future-only or unrelated addendum."""
     return any(
-        _present(target, s[0]) or _unresolved(target, s[0])
+        _predicate(target, current_clause(target, s[0])) or _unresolved(target, s[0])
         for s in _SENTENCES.finditer(content)
     )
 
@@ -152,7 +324,7 @@ def new_contradiction(target, before, after):
     )
 
 
-def assessment_supported(target, content, quote, *, replaced=None):
+def assessment_supported(target, content, quote, *, replaced=None, peers=_NO_PEERS):
     """Check the cited words and the signed context, including other assertions.
 
     A quoted, superseded clause may be omitted only with a matching direct
@@ -166,13 +338,17 @@ def assessment_supported(target, content, quote, *, replaced=None):
         if change and change[1] == replaced and mentions(target, replaced):
             start += len(line) - len(line.lstrip()) + change.end()
             line = content[start : match.end()]
-        if _unresolved(target, line):
+        if _unresolved(target, line, peers):
             return False
         left, right = max(quote["start"], start), min(quote["end"], match.end())
         if (
             left < right
-            and _has_statement(target, line)
-            and _has_statement(target, content[left:right])
+            and _has_statement(target, line, peers)
+            and _has_statement(target, content[left:right], peers)
+            and (
+                not peers.labels
+                or mentions(target, content, left, right, peers=peers.labels)
+            )
         ):
             cited = True
     return cited
@@ -199,10 +375,12 @@ def _part(value):
     return int(value)
 
 
-def comparison_dates(target, statement):
+def comparison_dates(target, statement, peers=_NO_PEERS):
     dates = set()
     for part in _SENTENCES.finditer(statement):
-        clause = re.sub(r"\s+", "", current_clause(target, part[0])).translate(_DIGITS)
+        clause = re.sub(r"\s+", "", current_clause(target, part[0], peers)).translate(
+            _DIGITS
+        )
         for match in _COMPARISON.finditer(clause):
             groups = match.groups()
             dates.add(tuple(map(_part, groups[:3] if match[2] else groups[3:])))

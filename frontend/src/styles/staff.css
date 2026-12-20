@@ -166,6 +166,12 @@
   .staff.collapsed {
     --side: 0px;
   }
+  /* On small screens the menu becomes a drawer. It no longer occupies
+     space that the worklist should animate through on a viewport change. */
+  .staff-content,
+  .topbar {
+    transition: none;
+  }
   .staff-content {
     padding: 76px 14px 24px;
   }

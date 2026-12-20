@@ -1,5 +1,6 @@
 import { calendarDay } from '@/utils/period'
 import type { Report, ReportView, Round, Task } from '@/contracts/clinical'
+import type { ReportDetail } from '@/contracts/audit'
 import type { Query } from '@/contracts/base'
 import {
   allow,
@@ -32,8 +33,16 @@ import {
   type Handlers,
 } from './context'
 import { activeTask, auditReview, makePlan, makeTask, pendingFinding } from './followups'
-import { activePlan, currentTask, documentRounds, reportAllowed, reportView } from './views'
-import { currentEvidence, matchesTarget, resolveFindings } from './inference'
+import {
+  activePlan,
+  currentTask,
+  documentRounds,
+  reportAllowed,
+  reportView,
+  roundSummary,
+  sourceVersions,
+} from './views'
+import { currentEvidence, conflictingTarget, matchesTarget, resolveFindings } from './inference'
 import { pendingChange } from './coordination'
 import { linkEvidence, supersedeEvidence } from './evidence'
 import { checkFiles } from './cases'
@@ -43,6 +52,41 @@ function visibleReport(ctx: Context, d: Report, roundId?: string) {
   const selected =
     rounds.find((r) => r.id === roundId) ?? rounds.find((r) => r.id === d.roundId) ?? rounds[0]
   return reportView(ctx.db, d, selected?.id ?? null)
+}
+
+function reportReview(ctx: Context, d: Report, view: ReportDetail) {
+  const { db, me } = ctx
+  allow(me.role === 'DOCTOR')
+  const versionId = view.current.id
+  if (view.supplementsVersionId) {
+    view.parentSource = sourceVersions(ctx, d.patientId, new Set([view.supplementsVersionId]))[0]
+  }
+  if (me.permissions.includes('followup.read')) {
+    const rounds = new Set(db.plans.filter((p) => p.sourceVersionId === versionId).map((p) => p.roundId))
+    view.sourceRounds = db.rounds
+      .filter((r) => r.patientId === d.patientId && rounds.has(r.id) && roundAllowed(ctx, r))
+      .map((r) => ({
+        ...roundSummary(db, r),
+        currentSource: activePlan(db, r.id).sourceVersionId === versionId,
+      }))
+  }
+  if (me.permissions.includes('audit.read') && ['ORIGINAL', 'CONSULT'].includes(d.kind)) {
+    const extraction = db.findings
+      .filter(
+        (f) => f.patientId === d.patientId && f.status !== 'STALE' && f.versionIds.includes(versionId),
+      )
+      .flatMap((f) => db.analyses[f.id]?.extractions ?? [])
+      .find((x) => x.documentId === d.id && x.versionId === versionId)
+    const facts =
+      d.status === 'VERIFIED' ? (extraction?.facts.filter((f) => f.kind === 'SCHEDULE') ?? []) : []
+    const ids = new Set(facts.flatMap((f) => f.evidenceIds))
+    view.scheduleReview = {
+      versionId,
+      state: d.status === 'STALE' ? 'STALE' : facts.length ? 'CHECKED' : 'MANUAL',
+      facts,
+      evidence: db.evidence.filter((e) => e.documentVersionId === versionId && ids.has(e.id)),
+    }
+  }
 }
 function reportList(ctx: Context, q: Query) {
   const { db } = ctx
@@ -117,6 +161,15 @@ export function latestVerified(db: DB, r: Round, ids: string[]) {
   )
   return reports.map((d) => requireRow(db.reportVersions, d.currentVersionId))
 }
+function medicalEvidence(db: DB, r: Round, ids: string[]) {
+  const versions = latestVerified(db, r, ids)
+  ensure(
+    !versions.some((v) => conflictingTarget(db, r, v)),
+    '原句不能支持本轮目标评价，请要求补证',
+    'TARGET_NOT_VERIFIED',
+  )
+  return versions
+}
 export const reportHandlers: Handlers<
   | 'linkEvidence'
   | 'reports'
@@ -137,10 +190,12 @@ export const reportHandlers: Handlers<
   linkEvidence,
   reports: reportList,
   documents: reportList,
-  report(ctx, _, id) {
+  report(ctx, query, id) {
     const d = requireRow(ctx.db.reports, id)
     allow(reportAllowed(ctx, d))
-    return visibleReport(ctx, d)
+    const view = visibleReport(ctx, d)
+    if (query.includeReview) reportReview(ctx, d, view)
+    return view
   },
   documentVersions(ctx, _, id) {
     allow(reportAllowed(ctx, requireRow(ctx.db.reports, id)))
@@ -337,7 +392,7 @@ export const reportHandlers: Handlers<
       r = accessRound(ctx, id)
     checkVersion(r, b.expectedVersion)
     ensure(r.status === 'OPEN' && currentTask(db, id)?.status === 'PENDING_REVIEW', '请先由护士提交审核')
-    latestVerified(db, r, b.evidenceIds)
+    medicalEvidence(db, r, b.evidenceIds)
     auditReview(ctx, r, 'CONFIRM_TARGET', b.comment, b.evidenceIds)
     event(ctx, id, '人工核实随访对象', b.comment)
     log(ctx, '核实目标关联', id)
@@ -353,7 +408,7 @@ export const reportHandlers: Handlers<
       '任务尚未提交医生审核或已结束',
     )
     ensure(!db.requests.some((x) => x.roundId === id && x.status === 'OPEN'), '补证要求尚未完成')
-    const versions = latestVerified(db, r, b.evidenceIds)
+    const versions = medicalEvidence(db, r, b.evidenceIds)
     const human = db.reviews.some(
       (x) =>
         x.roundId === id &&

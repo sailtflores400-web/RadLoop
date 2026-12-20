@@ -1,5 +1,7 @@
 # 工程边界与代码定位
 
+第四阶段沿用已有原件、轮次和核查接口。医生原件详情可选择同时读取本版引文和关联计划。轮次详情按权限对照计划所用原版、责任区间和本轮核实原句。详见[读取路径、实施边界与回归](phase4-followup.md#维护与验证)。
+
 ## 技术栈与模块入口
 
 React 18、TypeScript 严格模式、Vite 7、Arco Design React、React Router、TanStack Query、Zustand、Axios、Zod、ECharts、MSW 和 IndexedDB（idb）。主题样式位于 [theme.css](../frontend/src/styles/theme.css)，简体中文字体随依赖本地构建。

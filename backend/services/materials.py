@@ -14,8 +14,7 @@ from .plans import current_plan, decision
 from .scope import Scope
 
 
-def materials(ctx, r, ids):
-    s = Scope(ctx, r.patient_id)
+def materials(s, r, ids):
     docs = [
         d
         for d in s.reports.values()
@@ -160,7 +159,7 @@ def submit_review(ctx, b, key):
     current(t, b)
     r = get(ctx.db, Round, t.round_id)
     clear_for_review(ctx, t)
-    materials(ctx, r, b["reportVersionIds"])
+    materials(Scope(ctx, r.patient_id), r, b["reportVersionIds"])
     ctx.change(t, status="PENDING_REVIEW")
     ctx.change(r)
     ctx.notify(

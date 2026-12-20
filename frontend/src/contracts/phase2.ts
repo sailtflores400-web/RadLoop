@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { api, spec } from './api'
 import { id, date, expected, name, note, period, phone, reason, ref, verbatim, text, time } from './base'
 import { planInput } from './clinical'
+import { reportCheckState } from './audit'
 
 const inbox = z.strictObject({
   ...ref.shape,
@@ -19,18 +20,7 @@ export const reportCheck = z.strictObject({
   patientName: name,
   code: name,
   jobId: id.nullable(),
-  state: z.enum([
-    'QUEUED',
-    'ANALYZING',
-    'CHECKING',
-    'CHECKED',
-    'EMPTY',
-    'FAILED',
-    'CHECK_FAILED',
-    'STALE',
-    'DISABLED',
-    'MANUAL',
-  ]),
+  state: reportCheckState,
   pendingCount: z.number().int().nonnegative(),
   findingId: id.nullable(),
 })

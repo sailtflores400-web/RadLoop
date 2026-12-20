@@ -4,7 +4,12 @@ from collections import defaultdict
 
 from backend.models.clinical import Recommendation
 
-from .assessment_text import TERMINATORS, assessment_supported, new_contradiction
+from .assessment_text import (
+    TERMINATORS,
+    OtherTargets,
+    assessment_supported,
+    new_contradiction,
+)
 from .core import digest, insert
 from .facts import exam_key
 
@@ -26,8 +31,11 @@ def supported(candidate, target):
     if fact.get("assessment") != "evaluated":
         return True
     old = fact.get("replaces", {}).get("quote", "").rstrip(TERMINATORS)
+    peers = OtherTargets.in_chart(target, candidate.targets)
     return any(
-        assessment_supported(target, candidate.version.content, q, replaced=old)
+        assessment_supported(
+            target, candidate.version.content, q, replaced=old, peers=peers
+        )
         for q in fact["evidence"]
         if candidate.job.mapping[q["ref"]] == candidate.version.id
     )
@@ -40,9 +48,7 @@ def replacements(candidates, target):
         if c.cites_target(target, c.fact):
             for q in c.fact["evidence"]:
                 key = location(c, q)
-                if key[0] == c.version.id and (
-                    target.label in key[-1] or target.identifier in key[-1]
-                ):
+                if c.names_target(target, q):
                     sources[key].add(c.identity)
     retired = set()
     pending = set()
@@ -123,8 +129,7 @@ def reconcile_next(chart, r, groups, pending):
         for c, proposal in suggestions
         if c.cites_target(target, proposal)
         for q in proposal["evidence"]
-        if c.job.mapping[q["ref"]] == c.version.id
-        and (target.label in q["quote"] or target.identifier in q["quote"])
+        if c.names_target(target, q)
     }
     if withdrawals:
         matched = all(

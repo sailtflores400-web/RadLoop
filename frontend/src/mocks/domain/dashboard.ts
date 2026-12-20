@@ -135,11 +135,11 @@ function overview(ctx: Context): Dashboard {
   if (nurse) {
     for (const t of tasks) {
       const url = '/nurse/tasks/' + t.roundId
+      const detail = t.target.label + ' · 第 ' + t.round.sequence + ' 轮 · ' + t.plan.exam
       if (t.status === 'PENDING_ACCEPTANCE' && t.assignedId === me.id)
         add(t, t.patient.name + ' · 新任务待签收', '任务签收', t.plan.exam, url, 'HIGH')
       if (t.status === 'IN_PROGRESS' && t.ownerId === me.id) {
-        if (t.needsSupplement)
-          add(t, t.patient.name + ' · 追踪补充材料', '待补材料', t.plan.exam, url, 'HIGH')
+        if (t.needsSupplement) add(t, t.patient.name + ' · 追踪补充材料', '待补材料', detail, url, 'HIGH')
         else if (t.overdue)
           add(t, t.patient.name + ' · 复查已逾期', '逾期跟进', periodText(t.plan.period), url, 'HIGH')
         else if (
@@ -154,8 +154,8 @@ function overview(ctx: Context): Dashboard {
             url,
             'HIGH',
           )
-        else if (!t.contacted) add(t, t.patient.name + ' · 首次回访', '待联系', t.plan.exam, url)
-        else if (!t.appointment) add(t, t.patient.name + ' · 协调复查预约', '预约登记', t.plan.exam, url)
+        else if (!t.contacted) add(t, t.patient.name + ' · 首次回访', '待联系', detail, url)
+        else if (!t.appointment) add(t, t.patient.name + ' · 协调复查预约', '预约登记', detail, url)
       }
     }
     if (permitted('report.read'))
@@ -181,7 +181,7 @@ function overview(ctx: Context): Dashboard {
           requireRow(db.patients, c.patientId).name + ' · 改期申请',
           '改期申请',
           c.desiredDate,
-          '/nurse/appointments?tab=changes',
+          '/nurse/tasks/' + requireRow(db.tasks, c.taskId).roundId,
           'HIGH',
         )
     if (permitted('handover.read'))
@@ -202,12 +202,13 @@ function overview(ctx: Context): Dashboard {
       )
     if (permitted('report.read'))
       for (const t of tasks.filter((t) => t.status === 'IN_PROGRESS')) {
+        const detail = t.target.label + ' · 第 ' + t.round.sequence + ' 轮 · ' + t.plan.exam
         if (t.needsSupplement)
-          add(t, '请补充复查材料', '待补材料', t.plan.exam, '/patient/upload?round=' + t.roundId, 'HIGH')
+          add(t, '请补充复查材料', '待补材料', detail, '/patient/upload?round=' + t.roundId, 'HIGH')
         else if (
           !db.reports.some((d) => d.roundId === t.roundId && ['RECHECK', 'SUPPLEMENT'].includes(d.kind))
         )
-          add(t, '检查后请上传报告', '报告提交', t.plan.exam, '/patient/upload?round=' + t.roundId)
+          add(t, '检查后请上传报告', '报告提交', detail, '/patient/upload?round=' + t.roundId)
       }
   }
   todos.sort(

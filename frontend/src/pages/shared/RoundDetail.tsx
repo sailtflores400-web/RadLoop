@@ -8,6 +8,12 @@ import { useMe } from '@/stores/session'
 import { followupPlanService } from '@/services'
 import { Info, PageTitle, Status, Blank } from '@/components/common/Views'
 import { LinkEvidence } from '@/components/business/LinkEvidence'
+import {
+  PlanChanges,
+  ReviewCitations,
+  RoundSources,
+  SameTarget,
+} from '@/components/business/FollowupEvidence'
 import { Attachments } from '@/components/business/Attachments'
 import {
   Amend,
@@ -137,7 +143,8 @@ export function RoundPage() {
                       {r.id}
                     </Typography.Text>
                   </div>
-                  {r.plans.length > 1 && (
+                  {doctor && <PlanChanges r={r} />}
+                  {!doctor && r.plans.length > 1 && (
                     <div className="small soft mt">
                       历史计划　
                       {r.plans
@@ -147,6 +154,7 @@ export function RoundPage() {
                     </div>
                   )}
                 </Card>
+                {doctor && <RoundSources r={r} />}
                 {me.permissions.includes('report.read') && (
                   <Card
                     title="检查报告与材料"
@@ -193,7 +201,7 @@ export function RoundPage() {
                 )}
                 {me.permissions.includes('report.medicalReview') && <EvidenceReview r={r} />}
                 {doctor && r.recommendations.length > 0 && (
-                  <Card title="下一轮建议 · 独立审核">
+                  <Card id="next-review" tabIndex={-1} title="下一轮建议 · 独立审核">
                     {r.recommendations.map((rec) => (
                       <NextReview key={rec.id} rec={rec} round={r} />
                     ))}
@@ -208,16 +216,22 @@ export function RoundPage() {
                           <span className="small soft">{fmt(rev.createdAt)}</span>
                         </div>
                         <p>{rev.comment}</p>
+                        {rev.id === r.verification?.reviewId && <ReviewCitations r={r} />}
                       </div>
                     ))}
                   </Card>
                 )}
               </div>
               <div className="stack">
+                {doctor && <SameTarget r={r} />}
                 <Card title="任务责任" extra={t ? <Status value={t.status} /> : <Tag>未登记</Tag>}>
                   <Info
                     items={[
-                      ['当前责任', t?.ownerName ?? (t ? '科室值守队列' : '未登记执行任务')],
+                      [
+                        r.status === 'OPEN' ? '当前责任' : '最后经办',
+                        t?.ownerName ??
+                          (!t ? '未登记执行任务' : r.status === 'OPEN' ? '科室值守队列' : '无'),
+                      ],
                       ...(t?.assignedName && t.assignedName !== t.ownerName
                         ? [['已分派给', t.assignedName] as [string, string]]
                         : []),
@@ -233,14 +247,16 @@ export function RoundPage() {
                             ] as [string, string],
                           ]
                         : []),
-                      [
-                        '交接状态',
-                        !me.permissions.includes('handover.read')
-                          ? '—'
-                          : t?.pendingHandover
-                            ? '待 ' + t.pendingHandover.toName + ' 接收'
-                            : '无待处理交接',
-                      ],
+                      ...(t && me.permissions.includes('handover.read')
+                        ? [
+                            [
+                              '交接状态',
+                              t.pendingHandover
+                                ? '待 ' + t.pendingHandover.toName + ' 接收'
+                                : '无待处理交接',
+                            ] as [string, string],
+                          ]
+                        : []),
                       ...(r.published
                         ? [
                             [
@@ -251,6 +267,7 @@ export function RoundPage() {
                             ] as [string, string],
                           ]
                         : []),
+                      ...(r.examinedAt ? [['已登记检查', r.examinedAt] as [string, string]] : []),
                       ...(me.permissions.includes('caseSheet.read') && r.receipt
                         ? [
                             [

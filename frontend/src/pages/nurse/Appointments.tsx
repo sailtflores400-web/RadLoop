@@ -62,7 +62,7 @@ export function AppointmentList({ patientId }: { patientId?: string }) {
   )
 }
 function Changes() {
-  const list = useList('changes', appointmentService.listChanges)
+  const list = useList('changes', appointmentService.listChanges, {}, true)
   const [id, setId] = useState('')
   const current = list.items.find((c) => c.id === id)
   return (

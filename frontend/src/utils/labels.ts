@@ -1,3 +1,5 @@
+import type { ReportCheck } from '@/contracts/phase2'
+
 export const labels: Record<string, string> = {
   recommend: '建议',
   replace: '替代',
@@ -196,3 +198,16 @@ export const taskOptions = options(
   'COMPLETED',
 )
 export const findingOptions = options('MISSING', 'PLAN_CHANGE', 'INSUFFICIENT', 'NEXT_ROUND', 'DATA_GAP')
+
+export const reportProgress: Record<ReportCheck['state'], string> = {
+  QUEUED: '已提交，等待自动分析',
+  ANALYZING: '已提交，AI 正在提取候选',
+  CHECKING: '正在核对业务资料',
+  CHECKED: '已完成核对',
+  EMPTY: 'AI 未提取到明确候选，请核对原文中的随访要求',
+  FAILED: '自动分析失败，请核对原文并人工办理',
+  CHECK_FAILED: '业务核对失败，请人工核实台账和任务',
+  STALE: '旧版依据已失效，请核对最新原文',
+  DISABLED: '自动分析已关闭，请人工核对原文',
+  MANUAL: '暂无可用的分析结果，请人工核对',
+}

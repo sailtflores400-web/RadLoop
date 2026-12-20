@@ -1,4 +1,5 @@
 import { it, expect, describe } from 'vitest'
+import { deniesAssessment } from '../../src/mocks/domain/inference'
 import { transaction } from '../../src/mocks/repositories/store'
 import { ok, send, setup, login } from './client'
 import type { CaseInput } from '../../src/contracts/clinical'
@@ -92,6 +93,21 @@ describe('业务一致性与人工闭环', () => {
     const r = await ok('round', d, {}, 'round0')
     expect(r.plan.period).toEqual({ precision: 'MONTH', month: '2026-09' })
     expect(r.task).toBeNull()
+    expect(r.targetRounds?.map((x) => x.id)).toEqual([r.id])
+    expect(r.sources?.map((s) => s.id).sort()).toEqual(['reportM1v1', 'reportR1v1'])
+    const report = await ok('report', d, { includeReview: '1' }, 'reportR1')
+    expect(report.scheduleReview?.versionId).toBe('reportR1v1')
+    expect(report.scheduleReview?.facts).toHaveLength(1)
+    expect(report.scheduleReview?.evidence[0].quote).toContain('2026 年 10 月')
+    expect(report.sourceRounds).toMatchObject([{ id: r.id, currentSource: false }])
+    expect((await ok('report', d, {}, 'reportR1')).scheduleReview).toBeUndefined()
+    const current = await ok('report', d, { includeReview: '1' }, 'reportM1')
+    expect(current.sourceRounds).toMatchObject([{ id: r.id, currentSource: true }])
+    const patient = await login('13800000001')
+    expect((await send('report', patient, { includeReview: '1' }, 'reportR1')).status).toBe(403)
+    const published = await ok('round', patient, {}, 'round0')
+    expect(published.targetRounds).toBeUndefined()
+    expect(published.sources).toBeUndefined()
   })
   it('登记复用预约，两个医生命令不能重复登记', async () => {
     const d = await login('chen'),
@@ -180,6 +196,101 @@ describe('业务一致性与人工闭环', () => {
     expect(result.result).toBe(body.comment)
     expect(result.reviews).toHaveLength(0)
     expect((await send('download', admin, {}, file.id)).status).toBe(403)
+  })
+  it.each([
+    ['本次未被提及。', true],
+    ['本次未予描述。', true],
+    ['已完成胸部 CT 检查。', true],
+    ['胸部CT复查已完成。', true],
+    ['已预约9月12日胸部CT检查。', true],
+    ['9月12日已预约复查。', true],
+    ['已完成复查，报告待出。', true],
+    ['复查报告已提交。', true],
+    ['复查材料已核实。', true],
+    ['检查报告审核中。', true],
+    ['未能完成胸部CT复查。', true],
+    ['已赴约。', true],
+    ['已收到报告。', true],
+    ['已收到报告，较前未见明显增大。', false],
+    ['已完成胸部 CT 检查，较前增大。', false],
+    ['已完成复查，报告已提交，较前增大。', false],
+    ['9月12日复查CT示直径5.3毫米。', false],
+    ['下月复查。', true],
+    ['拟对照。', true],
+    ['较前稳定，拟对照下次影像。', false],
+    ['较前未见增大。', false],
+  ] as const)('演示中的核实提示保留当前观察结果 %s', (suffix, blocked) => {
+    const label = '右肺上叶结节'
+    expect(deniesAssessment({ content: label + suffix }, label)).toBe(blocked)
+  })
+  it.each([
+    ['结节1', '结节10较前稳定。', true],
+    ['结节１', '结节１０较前稳定。', true],
+    ['结节A', '结节AB形态同前。', true],
+    ['结节1', '结节10稳定。结节1较前缩小。', false],
+    ['结节A', '结节A形态同前。', false],
+    ['结节', '结节5.2mm，形态同前。', false],
+  ] as const)('演示中的目标编号按完整标识核对 %s %s', (label, content, blocked) => {
+    expect(deniesAssessment({ content }, label)).toBe(blocked)
+  })
+  it.each([
+    ['左侧结节形态同前。', true],
+    ['结节乙稳定。', true],
+    ['结节2稳定。', true],
+    ['结节乙稳定。结节增大。', false],
+    ['结节2026年9月与原片对照稳定。', false],
+  ] as const)('演示中的短名称不能借用另一目标的结论 %s', (content, blocked) => {
+    expect(deniesAssessment({ content }, '结节', ['左侧结节', '结节乙', '结节2'])).toBe(blocked)
+  })
+  it.each([
+    ['甲状腺结节1已预约复查。', true],
+    ['甲状腺结节1已完成预约，甲状腺结节2大小稳定。', true],
+    ['甲状腺结节1较前缩小，甲状腺结节2已预约。', false],
+    ['甲状腺结节1已预约，现与原片对照稳定。', false],
+  ] as const)('演示中登记预约不能借用下一目标的结果 %s', (content, blocked) => {
+    expect(deniesAssessment({ content }, '甲状腺结节1', ['甲状腺结节2'])).toBe(blocked)
+  })
+  it('演示中的已关联材料和医生勾选也不能越过明确未评价', async () => {
+    const d = await login('chen')
+    const r = await ok('round', d, {}, 'round12')
+    const n = await login('li')
+    const old = r.reports.find((x) => x.kind === 'RECHECK')!
+    const amended = await ok(
+      'correctReport',
+      d,
+      {
+        expectedVersion: old.version,
+        targetIds: [r.targetId],
+        content: r.target.label + '未在本次扫描范围内。',
+        reason: '补充检查范围',
+      },
+      old.id,
+    )
+    await ok(
+      'verify',
+      n,
+      { expectedVersion: amended.version, matches: true, comment: '身份与项目相符' },
+      old.id,
+    )
+    const active = await ok('round', n, {}, r.id)
+    const evidenceIds = [active.reports.find((x) => x.id === old.id)!.current.id]
+    await ok(
+      'submitReview',
+      n,
+      {
+        expectedVersion: active.task!.version,
+        reportVersionIds: evidenceIds,
+        comment: '请核实检查范围',
+      },
+      active.task!.id,
+    )
+    const pending = await ok('round', d, {}, r.id)
+    const body = { expectedVersion: pending.version, evidenceIds, comment: '材料已收' }
+    expect((await send('confirmTarget', d, body, r.id)).code).toBe('TARGET_NOT_VERIFIED')
+    expect((await send('complete', d, { ...body, decision: 'CONFIRM_COMPLETE' }, r.id)).code).toBe(
+      'TARGET_NOT_VERIFIED',
+    )
+    expect((await ok('round', d, {}, r.id)).status).toBe('OPEN')
   })
   it('旧版本证据和过时的审核决定不能完成本轮', async () => {
     const d = await login('chen')

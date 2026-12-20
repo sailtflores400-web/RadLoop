@@ -23,7 +23,8 @@ import { Info, Blank, Status } from '@/components/common/Views'
 import { Command } from '@/components/forms/Command'
 import { Attachments } from '@/components/business/Attachments'
 import { fmt, periodText } from '@/utils/period'
-import { dateText, roundPath } from './Home'
+import { dateText, progressLabel, roundPath } from './arrangement'
+import { currentMaterials } from '@/utils/materials'
 import type { Appointment, RoundDetail } from '@/contracts/clinical'
 
 export function PatientFollowups() {
@@ -58,15 +59,7 @@ export function PatientFollowups() {
                               : 'arcoblue'
                         }
                       >
-                        {r.resultUnderReview
-                          ? '结果待重新审核'
-                          : r.status === 'COMPLETED'
-                            ? '已完成'
-                            : r.task?.needsSupplement
-                              ? '待补材料'
-                              : r.task?.status === 'PENDING_REVIEW'
-                                ? '医生审核中'
-                                : '随访中'}
+                        {progressLabel(r)}
                       </Tag>
                     }
                   >
@@ -114,12 +107,12 @@ function Progress({ r }: { r: RoundDetail }) {
       : mockEnabled
         ? r.receipt
         : null,
-    doc = r.reports.find((d) => d.kind === 'RECHECK' || d.kind === 'SUPPLEMENT')
+    doc = currentMaterials(r.reports)[0]
   const steps: [string, string | undefined | null][] = [
     ['医生发布计划', fmt(r.published?.createdAt ?? r.plan.createdAt)],
     ['安排回执', receipt?.receivedAt ? fmt(receipt.receivedAt) : receipt ? '等待确认' : '暂无本版回执'],
     ['预约登记', ap?.date],
-    ['复查检查', r.examinedAt ?? doc?.examDate],
+    ['检查登记', r.examinedAt ?? (doc?.status === 'VERIFIED' ? doc.examDate : null)],
     ['提交报告', doc ? fmt(doc.createdAt) : null],
     [
       '医生审核',
@@ -133,15 +126,15 @@ function Progress({ r }: { r: RoundDetail }) {
               ? '需要补充材料'
               : undefined,
     ],
-    ['本轮完成', r.completedAt ? fmt(r.completedAt) : null],
+    ['本轮完成', r.completedAt && !r.resultUnderReview ? fmt(r.completedAt) : null],
   ]
   const index =
-    r.status === 'COMPLETED'
+    r.status === 'COMPLETED' && !r.resultUnderReview
       ? 8
-      : r.task?.status === 'PENDING_REVIEW'
+      : r.task?.status === 'PENDING_REVIEW' || r.resultUnderReview
         ? 6
-        : doc
-          ? 6
+        : doc || r.examinedAt || r.task?.needsSupplement
+          ? 5
           : ap
             ? 4
             : receipt?.status === 'PENDING'
@@ -168,7 +161,8 @@ function Progress({ r }: { r: RoundDetail }) {
 }
 export function PatientRound() {
   const canBook = useCan('appointment.read'),
-    canReport = useCan('report.read')
+    canReport = useCan('report.read'),
+    canContact = useCan('patient.self')
   const { id = '' } = useParams(),
     navigate = useNavigate()
   const query = useData('round', () => followupPlanService.getById(id), id)
@@ -179,8 +173,27 @@ export function PatientRound() {
         const change = r.changes.find((c) => ['PENDING', 'PROCESSING'].includes(c.status))
         const active = r.task?.status === 'IN_PROGRESS'
         const open = r.requests.find((q) => q.status === 'OPEN')
+        const materials = currentMaterials(r.reports)
+        const checking = materials.some((d) => d.status === 'PENDING_CHECK' || d.status === 'SUBMITTED')
+        const submitted = r.requests.some((q) => q.status === 'SUBMITTED')
         return (
           <div className="stack">
+            <Card title={r.plan.exam} extra={<Tag>第 {r.sequence} 轮</Tag>}>
+              <Info
+                items={[
+                  ['复查对象', r.target.label + ' · ' + r.target.identifier],
+                  ['计划时间', periodText(r.plan.period)],
+                  [
+                    '预约日期',
+                    !canBook ? '—' : appointment ? appointment.date + ' ' + appointment.slot : '尚未预约',
+                  ],
+                  ['检查医院', appointment?.hospital],
+                  ['主管医生', r.patient.doctorName],
+                  ['责任护士', r.task?.ownerName ?? '科室值守'],
+                  ['医生要求', r.plan.requirements],
+                ]}
+              />
+            </Card>
             {r.published && (
               <Card title="安排回执">
                 {r.published.receivedAt ? (
@@ -218,27 +231,77 @@ export function PatientRound() {
               </Card>
             )}
             {open && <Alert type="warning" title="请补充材料" content={open.reason} />}
+            {change && (
+              <Alert
+                title={change.status === 'PENDING' ? '改期待协调' : '改期待医生审批'}
+                content={'申请日期 ' + change.desiredDate + ' 尚未生效。请以当前预约为准。'}
+              />
+            )}
+            {active &&
+              !open &&
+              canReport &&
+              (checking ? (
+                <Alert
+                  title={submitted ? '补充材料已提交' : '材料已提交'}
+                  content="请等待护士核对。如需补充，会在这里说明。"
+                />
+              ) : materials.length > 0 ? (
+                <Alert content="请等待医护人员处理已交材料，医生审核通过后才能完成本轮。" />
+              ) : r.examinedAt ? (
+                <Alert content="已登记检查日期，拿到报告后请上传本轮材料。" />
+              ) : null)}
             {r.receipt?.status === 'PENDING' && r.caseId && (
               <Link to={'/patient/cases/' + r.caseId}>
                 <Alert content="您有一份关联病例单待确认，点击查看" type="info" />
               </Link>
             )}
-            <Card title={r.plan.exam} extra={<Tag>第 {r.sequence} 轮</Tag>}>
-              <Info
-                items={[
-                  ['复查对象', r.target.label],
-                  ['计划时间', periodText(r.plan.period)],
-                  [
-                    '预约日期',
-                    !canBook ? '—' : appointment ? appointment.date + ' ' + appointment.slot : '尚未预约',
-                  ],
-                  ['检查医院', appointment?.hospital],
-                  ['主管医生', r.patient.doctorName],
-                  ['责任护士', r.task?.ownerName ?? '科室值守'],
-                  ['医生要求', r.plan.requirements],
-                ]}
-              />
-            </Card>
+            {r.status === 'OPEN' && (
+              <>
+                <div className="patient-ops">
+                  {canBook && (
+                    <Button
+                      size="large"
+                      long
+                      icon={<IconCalendar />}
+                      disabled={
+                        !!r.examinedAt ||
+                        !r.task?.appointmentId ||
+                        appointment?.status !== 'BOOKED' ||
+                        !active ||
+                        !!change
+                      }
+                      onClick={() => navigate('/patient/reschedule/' + r.id)}
+                    >
+                      申请改期
+                    </Button>
+                  )}
+                  {canReport && (
+                    <Button
+                      size="large"
+                      long
+                      type="primary"
+                      icon={<IconUpload />}
+                      disabled={!active}
+                      onClick={() => navigate('/patient/upload?round=' + id)}
+                    >
+                      上传报告
+                    </Button>
+                  )}
+                </div>
+                {canReport && !active && (
+                  <p className="small soft">
+                    {r.task?.status === 'PENDING_REVIEW'
+                      ? '医生正在审核材料，请等待本轮结果。'
+                      : '责任护士签收任务后可提交复查报告。'}
+                  </p>
+                )}
+              </>
+            )}
+            {canContact && r.task && (
+              <Link className="center" to={'/patient/feedback?round=' + r.id}>
+                就本轮联系医护
+              </Link>
+            )}
             {r.changes.map((c) => (
               <Card
                 key={c.id}
@@ -281,48 +344,6 @@ export function PatientRound() {
                   {d.checkNote && <p className="muted mt">核对意见　{d.checkNote}</p>}
                 </Card>
               ))}
-            {r.status === 'OPEN' && (
-              <>
-                <div className="patient-ops">
-                  {canBook && (
-                    <Button
-                      size="large"
-                      long
-                      icon={<IconCalendar />}
-                      disabled={
-                        !!r.examinedAt ||
-                        !r.task?.appointmentId ||
-                        appointment?.status !== 'BOOKED' ||
-                        !active ||
-                        !!change
-                      }
-                      onClick={() => navigate('/patient/reschedule/' + r.id)}
-                    >
-                      申请改期
-                    </Button>
-                  )}
-                  {canReport && (
-                    <Button
-                      size="large"
-                      long
-                      type="primary"
-                      icon={<IconUpload />}
-                      disabled={!active}
-                      onClick={() => navigate('/patient/upload?round=' + id)}
-                    >
-                      上传报告
-                    </Button>
-                  )}
-                </div>
-                {canReport && !active && (
-                  <p className="small soft">
-                    {r.task?.status === 'PENDING_REVIEW'
-                      ? '报告正在审核中。'
-                      : '责任护士签收任务后可提交复查报告。'}
-                  </p>
-                )}
-              </>
-            )}
           </div>
         )
       }}
