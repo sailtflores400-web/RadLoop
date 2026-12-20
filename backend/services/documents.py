@@ -76,7 +76,7 @@ def report_view(s, d, rid=None, version=None):
 
 
 def in_round(s, d, rid):
-    return d.round_id == rid or rid in report_rounds(s, d)
+    return d.round_id == rid or rid in report_rounds(s, d, s.versions[d.id][0])
 
 
 def reports(ctx, q, key):

@@ -32,7 +32,7 @@ from backend.models.execution import (
 from backend.models.identity import Account, Department, Patient
 
 from .core import ACTIVE, rows
-from .material_lineage import active_materials, report_rounds
+from .material_lineage import material_receipts
 
 
 def by_id(items):
@@ -322,20 +322,7 @@ class Scope:
 
     @cached_property
     def material_receipts(self):
-        # A patient can know that this published round has materials without
-        # gaining access to the internal documents, their IDs, or other rounds.
-        grouped_docs = defaultdict(list)
-        for d in self.documents.values():
-            for rid in report_rounds(self, d):
-                if rid in self.rounds and self.rounds[rid].patient_id == d.patient_id:
-                    grouped_docs[rid].append(d)
-        receipts = {}
-        for rid, docs in grouped_docs.items():
-            active, _ = active_materials(self, docs)
-            if active:
-                checked = all(d.status == "VERIFIED" for d in active.values())
-                receipts[rid] = "VERIFIED" if checked else "PENDING_CHECK"
-        return receipts
+        return material_receipts(self)
 
     @cached_property
     def reports(self):

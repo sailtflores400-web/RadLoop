@@ -17,15 +17,15 @@ from .scope import Scope
 
 def materials(s, r, ids):
     active, versions = active_materials(
-        s, (d for d in s.reports.values() if in_round(s, d, r.id))
+        (d, s.versions[d.id][0]) for d in s.reports.values() if in_round(s, d, r.id)
     )
     require(
         ids and len(ids) == len(set(ids)) and set(ids) == set(active),
         "材料集已变化，请重新核对全部当前版本",
         "EVIDENCE_CHANGED",
     )
-    require(all(d.status == "VERIFIED" for d in active.values()), "尚有材料未核验")
-    return {key: s.versions[d.id][0] for key, d in active.items()}, sorted(versions)
+    require(all(d.status == "VERIFIED" for d, _ in active.values()), "尚有材料未核验")
+    return {key: v for key, (_, v) in active.items()}, versions
 
 
 def request(ctx, t, vid, reason):

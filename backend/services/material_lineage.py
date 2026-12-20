@@ -3,6 +3,7 @@
 from collections import defaultdict
 
 from sqlalchemy import select
+from sqlalchemy.orm import aliased, load_only
 
 from backend.models.clinical import Report, ReportVersion
 from backend.models.execution import Activity, Task
@@ -10,25 +11,63 @@ from backend.models.execution import Activity, Task
 from .core import rows
 
 
-def report_rounds(s, d):
+def latest_report_version(version):
+    """A missing parent satisfies this check for standalone originals."""
+    newer = aliased(ReportVersion)
+    return (
+        ~select(newer.id)
+        .where(newer.report_id == version.report_id, newer.version > version.version)
+        .exists()
+    )
+
+
+def report_rounds(s, d, v):
     """A shared link applies only to the exact current version."""
-    links = s.links.get(s.versions[d.id][0].id, ())
-    return {d.round_id, *(link.round_id for link in links)}
+    return {d.round_id, *(link.round_id for link in s.links.get(v.id, ()))}
 
 
-def active_materials(s, documents):
+def active_materials(documents):
     """Resolve replacements within one round, never across a shared examination."""
     versions = {
-        s.versions[d.id][0].id: d
-        for d in documents
+        v.id: (d, v)
+        for d, v in documents
         if d.kind in ("RECHECK", "SUPPLEMENT") and d.status != "STALE"
     }
-    replaced = {
-        s.versions[d.id][0].parent_id
-        for d in versions.values()
-        if d.kind == "SUPPLEMENT"
-    }
-    return {vid: d for vid, d in versions.items() if vid not in replaced}, versions
+    replaced = {v.parent_id for d, v in versions.values() if d.kind == "SUPPLEMENT"}
+    return {vid: pair for vid, pair in versions.items() if vid not in replaced}, sorted(
+        versions
+    )
+
+
+def material_receipts(s):
+    """Batch receipt data without reading internal text, file IDs or check notes."""
+    if s.role != "PATIENT" or "report.read" not in s.grants or not s.rounds:
+        return {}
+    stmt = (
+        select(Report, ReportVersion)
+        .join(ReportVersion, ReportVersion.report_id == Report.id)
+        .options(
+            load_only(Report.patient_id, Report.round_id, Report.kind, Report.status),
+            load_only(ReportVersion.parent_id),
+        )
+        .where(
+            Report.patient_id.in_(s.ids),
+            (Report.round_id.in_(s.rounds) | ReportVersion.id.in_(s.links)),
+            latest_report_version(ReportVersion),
+        )
+    )
+    grouped = defaultdict(list)
+    for d, v in s.db.execute(stmt):
+        for rid in report_rounds(s, d, v):
+            if rid in s.rounds and s.rounds[rid].patient_id == d.patient_id:
+                grouped[rid].append((d, v))
+    receipts = {}
+    for rid, docs in grouped.items():
+        active, _ = active_materials(docs)
+        if active:
+            checked = all(d.status == "VERIFIED" for d, _ in active.values())
+            receipts[rid] = "VERIFIED" if checked else "PENDING_CHECK"
+    return receipts
 
 
 def retire_addenda(ctx, patient_id, original_id):

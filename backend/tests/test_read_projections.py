@@ -10,6 +10,7 @@ from backend.db import engine
 
 from .conftest import get_record, person
 from .test_case_basis import sheet
+from .test_manual import submit
 from .test_plans import plan, setup, version
 from .test_records import sign, target
 
@@ -73,6 +74,29 @@ def test_parallel_receipts_and_doctor_tasks_disambiguate_equal_target_labels(
         item = next(t for t in tasks if t["route"].endswith(row["id"]))
         assert row["target"]["identifier"] in item["detail"]
     assert not p.get("/dashboard")["rounds"]
+
+
+def test_patient_receipt_lists_do_not_load_internal_report_text(doctor, nurse, bound):
+    pid, p = bound
+    first, _ = setup(doctor, pid, nurse)
+    submit(nurse, first, "护士代交，正文仅供院内核对。")
+    with reads() as statements:
+        assert p.get("/dashboard")["rounds"][0]["materialReceipt"] == "PENDING_CHECK"
+    assert not any(
+        "report_version.content" in s or "report.check_note" in s for s in statements
+    )
+    second, _ = setup(doctor, pid, nurse)
+    submit(nurse, second, "第二轮任务的另一份代交原件。")
+    with reads() as batch:
+        tasks = p.get("/dashboard")["rounds"]
+    assert len(tasks) == 2
+    assert all(t["materialReceipt"] == "PENDING_CHECK" for t in tasks)
+    assert len(batch) == len(statements)
+    with reads() as listing:
+        assert len(p.get("/rounds")["items"]) == 2
+    assert not any(
+        "report_version.content" in s or "report.check_note" in s for s in listing
+    )
 
 
 def test_log_paging_masks_payload_and_preserves_authorized_search(
