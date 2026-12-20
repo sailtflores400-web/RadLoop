@@ -90,6 +90,19 @@ test('撤回及解绑后，同一患者的旧页面和延迟响应不能恢复�
   }
   await expect(slow.locator('main')).toContainText('没有访问权限', { timeout: 15000 })
   await expect(slow.locator('body')).toHaveAttribute('data-leaked', 'no')
+  const attempts: string[] = []
+  const detailPath = '/api/v1/rounds/' + link.split('/').at(-1)
+  p.on('request', (req) => {
+    if (new URL(req.url()).pathname === detailPath) attempts.push(req.method())
+  })
+  await p.bringToFront()
+  // The first denial still reaches the audit log. Only an explicit retry
+  // should create another request while this old page stays mounted.
+  const refused = p.waitForResponse((r) => new URL(r.url()).pathname === detailPath && r.status() === 403)
+  await click(p, '重新加载')
+  await refused
+  await expect(p.locator('main')).toContainText('没有访问权限')
+  const beforeChanges = attempts.length
   await click(doc, '变更计划')
   await modal(doc).locator('textarea').first().fill(v2)
   await modal(doc).getByPlaceholder('请输入医疗依据或会诊意见').fill('院内复查资料核对')
@@ -97,6 +110,12 @@ test('撤回及解绑后，同一患者的旧页面和延迟响应不能恢复�
   await expect(doc.locator('main')).toContainText(v2)
   await click(doc, '重新发布安排')
   await confirm(doc)
+  await p.bringToFront()
+  await expect(p.locator('main')).toContainText('没有访问权限')
+  expect(attempts).toHaveLength(beforeChanges)
+  await click(p, '重新加载')
+  await expect(p.locator('main')).toContainText(v2)
+  await expect(p.locator('main')).not.toContainText(v1)
   await p.goto(link)
   await expect(p.locator('main')).toContainText(v2)
   await expect(p.locator('main')).not.toContainText(/甲版要求|院内复查资料核对/)

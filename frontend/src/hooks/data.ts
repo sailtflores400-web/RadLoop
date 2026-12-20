@@ -59,7 +59,10 @@ export function useData<T>(
   return useQuery({
     queryKey: [token, accessRevision, key, args],
     queryFn: load,
-    enabled,
+    // Keep the denial visible and allow explicit refetch. Polling, focus and
+    // broadcasts must not keep retrying a resource this session can no longer read.
+    enabled: (query) =>
+      enabled && (mockEnabled || !query.state.error || normalizeError(query.state.error).status !== 403),
     gcTime: mockEnabled ? undefined : 0,
     // A just-submitted report often finishes during the first few visits
     // to the worklist. Limit faster polling to this visible query's first 30 s.
