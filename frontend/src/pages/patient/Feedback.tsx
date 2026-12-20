@@ -17,10 +17,19 @@ export function PatientFeedback() {
 function FeedbackForm({ initial }: { initial?: string }) {
   const tasks = useData('feedback-rounds', () => followupPlanService.feedbackOptions())
   const list = useList('feedback', feedbackService.list)
-  const [content, setContent] = useState('')
+  const [drafts, setDrafts] = useState<Record<string, string>>({})
   const action = useAction()
-  const { options, selected, choose, unavailable } = useRoundChoice(tasks.data?.items, initial)
+  const { options, taskId, selected, choose, unavailable } = useRoundChoice(tasks.data?.items, initial)
   const byTask = new Map(options.map((c) => [c.value, c.label]))
+  // Keep a withdrawn task's unsent text visible, without offering to send it to
+  // another team. Only a draft started before any selection can move once.
+  const key = taskId ?? ''
+  const content = drafts[key] ?? ''
+  const setContent = (value: string) => setDrafts((old) => ({ ...old, [key]: value }))
+  function selectTask(id: string) {
+    if (!key && !unavailable && content) setDrafts({ [id]: content })
+    choose(id)
+  }
   return (
     <div className="stack">
       <Card title="联系医护">
@@ -36,14 +45,18 @@ function FeedbackForm({ initial }: { initial?: string }) {
                   value,
                   label: status === 'COMPLETED' ? label + ' · 已完成' : label,
                 }))}
-                onChange={choose}
+                onChange={selectTask}
+                disabled={action.busy}
               />
               {!options.length ? (
                 <Alert content="暂无可留言的公开随访安排" />
               ) : !unavailable && !selected ? (
                 <p className="muted">请选择要咨询的复查对象和轮次，留言会发送给对应的医护人员。</p>
               ) : !selected ? (
-                <Alert type="warning" content="原安排已不可用，请核实后重新选择" />
+                <Alert
+                  type="warning"
+                  content="原安排已不可用，请核实后重新选择。留言草稿不会带到其他任务。"
+                />
               ) : (
                 <span className="small muted">
                   {selected.label}
@@ -59,6 +72,7 @@ function FeedbackForm({ initial }: { initial?: string }) {
                 showWordLimit
                 autoSize={{ minRows: 4, maxRows: 10 }}
                 value={content}
+                disabled={action.busy}
                 onChange={setContent}
               />
               <Button

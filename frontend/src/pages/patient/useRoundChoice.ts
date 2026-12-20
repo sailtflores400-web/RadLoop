@@ -40,5 +40,5 @@ export function useRoundChoice(rows: RoundView[] | undefined, requested?: string
   }, [taskId, first])
   const selected = options.find((c) => c.value === taskId)
   const unavailable = !selected && !!(taskId || requested)
-  return { options, selected, choose, unavailable }
+  return { options, taskId, selected, choose, unavailable }
 }
