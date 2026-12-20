@@ -49,7 +49,7 @@ _UNRESOLVED = re.compile(
     rf"|仅记录|(?:待|需|暂缓)(?:进一步)?(?:{_ACTION}|核实|补证)"
     r"|(?:无法|未能?|不能|难以)(?:作出)?(?:判定|判断|评判|确定|确认|明确是否|结论)"
     r"|未取得(?:影像|图像)|(?:无|缺少)(?:影像|图像)资料"
-    rf"|不确定|(?:资料|依据)不足|不具备{_ACTION}条件|不明确"
+    rf"|不确定|(?:资料|依据)不足|(?:缺少|缺乏)(?:资料|依据)|不具备{_ACTION}条件|不明确"
     rf"|(?:是否|能否).{{0,10}}{_ACTION}"
 )
 _REVOKED = re.compile(
@@ -89,25 +89,43 @@ _BOOKING_FIELD = re.compile(
     r"(?:检查(?:医院|项目)[为是]?|(?<!\w)医院(?=[:：\s])|(?<=时段)\s*+·\s*+[^，]{1,80}\s*+·)"
     r"[\s:：]*+(?P<value>[^，]{1,80}?)(?=，|$|\s++(?:检查)?医院[:：\s])"
 )
+_STUDY = rf"(?:{_VISIT}|检查|扫描|{_MODALITY}|报告|结果)"
+_STUDY_RESULT = rf"{_STUDY}\s*(?:显示|提示|写明|示|见)"
+_DIMENSION = r"(?:[长短直]径|大小)\s*[约为]?\s*\d"
+_RESULT_VERB = rf"(?:{_STUDY_RESULT}|(?:可|未能?)(?:见|显示)|发现|表现为)"
 # Keep a result written immediately after the field. These are boundaries
 # for metadata removal, never sufficient evidence of an assessment.
 _RESULT_START = re.compile(
-    r"(?:报告|检查|CT|MRI?|超声)\s*(?:显示|提示|示)|较前|未见|直径\s*[约为]?\s*\d",
+    rf"{_RESULT_VERB}|较前|{_DIMENSION}",
     re.IGNORECASE,
 )
-# A workflow event may come before or after a dated study. Consume only
-# known workflow words, never arbitrary content or a numeric measurement.
-_EVENT = re.compile(
-    rf"{_VISIT}|检查(?:项目)?|{_PROTOCOL}{_MODALITY}|预约|登记|改期|安排|计划|取消|排期|赴约"
-    r"|报告|材料|资料|结果|上传|提交|签收|审核|归档|补充|补交|补证|时段",
+# A slot, scan parameter or other subject can itself be "unchanged".
+# Such attributes never describe the target. A study result can start
+# a separate assertion even if it immediately follows those fields.
+_PROCESS_SUBJECT = re.compile(
+    r"预约|登记|改期|安排|计划|排期|时间|日期|时段|间隔|排队|患者情况|层厚|方案|方式|待"
+)
+# Distinguish dimensions from dates, and findings from the progress of a
+# booking. A result verb needs an object other than another workflow event.
+_MEASUREMENT = re.compile(
+    rf"\d(?:[cm]m|[厘毫]米)(?!薄层|层厚|扫描|{_PROTOCOL}{_MODALITY})"
+    rf"|{_DIMENSION}",
     re.IGNORECASE,
 )
-_EVENT_DETAIL = re.compile(
-    r"\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|[\d〇零一二三四五六七八九十两半]{1,4}(?:年|个?月|日|号|周|天)"
-    r"|记录|早上|上午|中午|下午|晚上|夜间|凌晨"
-    r"|下月|下周|明年|今天|昨日|明天|日期|时间|患者|仅有|仅|只|已经|已|尚无|暂无|没有"
-    r"|(?:尚|仍|暂|还)?未能?|待定|待|等待|正在|顺利|成功|完毕|完成|进行|接受|行|做|平扫|增强"
-    r"|申请|确认|收到|拿到|取|读|出具|出|送审|签发|核对|核实|了|的|为|于|在|后|原|并|到|过|中"
+_NEW_ASSERTION = re.compile(
+    rf"{_STUDY_RESULT}|{_DIMENSION}|{_WITH}(?:{_ACTION}|相比)(?=.)", re.IGNORECASE
+)
+_DESCRIBED = re.compile(_RESULT_VERB, re.IGNORECASE)
+_PROCESS_OBJECT = re.compile(
+    rf"{_STUDY}|{_PROCESS_SUBJECT.pattern}|材料|资料|领取|上传|提交|签收|归档|审核|签发|通知"
+    r"|^(?:尚|正在|仍在|暂|请|需|已)",
+    re.IGNORECASE,
+)
+_OBSERVATION = re.compile(
+    rf"已(?:完成)?{_ACTION}|(?:[较比](?:前|上次|原片)|{_WITH}).+"
+    r"|(?:形态|密度|边界|边缘|轮廓|呈(?!交|报)).+|仍可见|已钙化"
+    r"|同前|稳定|缩小|增[大多长厚]|减[小少]|变[大小]|吸收|消退|消失|未变|相仿|复发"
+    r"|(?:无|没有)(?:明显|显著|新)?(?:改变|变化|异常)|(?:改变|变化)不明显"
 )
 _VISIT_ONLY = re.compile(
     r"(?:(?:若|如果|如有|如出现).{0,32}?)?"
@@ -286,16 +304,28 @@ def _predicate(target, current, *, omit_booking=False):
         # Only omit metadata when looking for positive support. Keep the
         # full signed wording for denials, withdrawals and addenda.
         predicate = _BOOKING_FIELD.sub(_booking_value, predicate)
+        # A new current assertion can follow a booking without punctuation.
+        predicate = _CURRENT.sub("，", predicate)
     return re.sub(r"[：:、“”（）()\s]|本次|此次|当次|本轮", "", predicate).strip("，")
 
 
-def _administrative(text):
-    if _MENTION_ONLY.fullmatch(text):
+def _observation(clause):
+    if re.search("是否|有无|^(?:请|拟|需)", clause):
+        return False
+    if result := _NEW_ASSERTION.search(clause):
+        clause = clause[result.start() :]
+    description = _PROCESS_SUBJECT.split(clause, maxsplit=1)[0]
+    if _MEASUREMENT.search(description) or _OBSERVATION.search(description):
         return True
-    rest, events = _EVENT.subn("", text)
-    if events and not _EVENT_DETAIL.sub("", rest):
-        return True
-    return bool(_VISIT_ONLY.fullmatch(_BOOKING.sub("", text)))
+    # The object of 未见 matters: 未见增大 and 未见复查报告 are different.
+    if verb := _DESCRIBED.search(description):
+        finding = description[verb.end() :]
+        return bool(
+            finding
+            and not _PROCESS_OBJECT.search(finding)
+            and not _MENTION_ONLY.fullmatch(finding)
+        )
+    return False
 
 
 def _has_statement(target, line, peers):
@@ -310,28 +340,37 @@ def _has_statement(target, line, peers):
     multiple = peers.identifies_peer(current) or peers.names_peer(
         current, excluding=target.label
     )
-    if multiple and not _SHARED.search(current):
-        return False
     if (multiple or _other_subject(target, predicate)) and (
-        _BOOKING.match(predicate)
+        not _SHARED.search(current)
+        or _BOOKING.match(predicate)
         or re.search(rf"(?:仅|只)(?:前者|后者|{_ACTION}|描述|提及|报告)", predicate)
     ):
         return False
-    # A date and an exam can straddle a comma. Conversely, multiple entries
-    # recording an upload and a pending check still contain no observation.
-    if _administrative(predicate.replace("，", "")):
+    compact = predicate.replace("，", "")
+    if _MENTION_ONLY.fullmatch(compact) or _VISIT_ONLY.fullmatch(
+        _BOOKING.sub("", compact)
+    ):
         return False
-    return any(part and not _administrative(part) for part in predicate.split("，"))
+    # Unknown text (a facility, a destination, a queue status, etc.) is
+    # not evidence. Require a current assertion in the target's own scope.
+    return any(_observation(part) for part in predicate.split("，"))
 
 
 def _unresolved(target, line, peers=_NO_PEERS):
     if mentions(target, line):
         predicate = _predicate(target, current_clause(target, line, peers))
-    elif _other_subject(target, line):
-        return False
     else:
-        # Unknown scope is not permission to carry an older conclusion forward.
-        predicate = line
+        # A denial naming a different target belongs to that clause alone.
+        # Keep unscoped withdrawals, even beside a registered peer's finding.
+        predicate = "，".join(
+            part
+            for part in re.split("[，,;]", line)
+            if not (
+                _other_subject(target, part)
+                or peers.identifies_peer(part)
+                or peers.names_peer(part)
+            )
+        )
     compact = predicate.replace("，", "")
     return bool(
         _NOT_SHOWN.search(predicate)
