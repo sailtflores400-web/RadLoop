@@ -23,7 +23,15 @@ import { Info, Blank, Status } from '@/components/common/Views'
 import { Command } from '@/components/forms/Command'
 import { Attachments } from '@/components/business/Attachments'
 import { fmt, periodText } from '@/utils/period'
-import { dateText, progressLabel, receiptLabel, receiptNotice, roundPath } from './arrangement'
+import {
+  appointmentForDisplay,
+  dateText,
+  progressLabel,
+  receiptLabel,
+  receiptNotice,
+  roundPath,
+  targetText,
+} from './arrangement'
 import { currentMaterials } from '@/utils/materials'
 import type { Appointment, RoundDetail } from '@/contracts/clinical'
 
@@ -65,7 +73,7 @@ export function PatientFollowups() {
                   >
                     <Info
                       items={[
-                        ['关注对象', r.target.label],
+                        ['关注对象', targetText(r, d.items)],
                         ['复查安排', dateText(r)],
                         ['主管医生', r.patient.doctorName],
                         ['责任护士', r.task?.ownerName ?? '科室值守'],
@@ -101,7 +109,7 @@ export function PatientFollowups() {
   )
 }
 function Progress({ r }: { r: RoundDetail }) {
-  const ap = r.appointments.find((a) => a.status !== 'CANCELLED')
+  const ap = appointmentForDisplay(r)
   const receipt = r.published
       ? { receivedAt: r.published.receivedAt, status: r.published.receivedAt ? 'ACKNOWLEDGED' : 'PENDING' }
       : mockEnabled
@@ -112,7 +120,7 @@ function Progress({ r }: { r: RoundDetail }) {
   const steps: [string, string | undefined | null][] = [
     ['医生发布计划', fmt(r.published?.createdAt ?? r.plan.createdAt)],
     ['安排回执', receipt?.receivedAt ? fmt(receipt.receivedAt) : receipt ? '等待确认' : '暂无本版回执'],
-    ['预约登记', ap?.date],
+    ['预约登记', ap ? dateText(r) : r.appointments.length ? '原预约已取消' : null],
     ['检查登记', r.examinedAt ?? (doc?.status === 'VERIFIED' ? doc.examDate : null)],
     ['提交报告', received ?? (doc ? fmt(doc.createdAt) : null)],
     [
@@ -170,7 +178,8 @@ export function PatientRound() {
   return (
     <Async query={query}>
       {(r) => {
-        const appointment = r.appointments.find((a) => a.status !== 'CANCELLED')
+        const appointment = appointmentForDisplay(r)
+        const cancelled = r.appointments.filter((a) => a.status === 'CANCELLED')
         const change = r.changes.find((c) => ['PENDING', 'PROCESSING'].includes(c.status))
         const active = r.task?.status === 'IN_PROGRESS'
         const open = r.requests.find((q) => q.status === 'OPEN')
@@ -184,9 +193,20 @@ export function PatientRound() {
                   ['计划时间', periodText(r.plan.period)],
                   [
                     '预约日期',
-                    !canBook ? '—' : appointment ? appointment.date + ' ' + appointment.slot : '尚未预约',
+                    !canBook
+                      ? '—'
+                      : appointment
+                        ? dateText(r) + ' ' + appointment.slot
+                        : cancelled.length
+                          ? '原预约已取消'
+                          : '尚未预约',
                   ],
-                  ['检查医院', appointment?.hospital],
+                  ['预约医院', appointment?.hospital],
+                  ...cancelled.map((a): [string, string] => [
+                    '已取消预约',
+                    [a.date, a.slot, a.hospital].join(' · '),
+                  ]),
+                  ...(r.examinedAt ? [['实际检查日期', r.examinedAt] as [string, string]] : []),
                   ['主管医生', r.patient.doctorName],
                   ['责任护士', r.task?.ownerName ?? '科室值守'],
                   ['医生要求', r.plan.requirements],

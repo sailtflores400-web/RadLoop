@@ -3,6 +3,17 @@ import { periodText, startOf } from '@/utils/period'
 
 export const roundPath = (id: string) => '/patient/followups/' + id
 
+export function targetText(r: RoundView, rows: RoundView[]) {
+  const repeated = rows.some(
+    (other) =>
+      other.targetId !== r.targetId &&
+      other.target.label === r.target.label &&
+      other.sequence === r.sequence &&
+      other.status === r.status,
+  )
+  return repeated ? r.target.label + ' · ' + r.target.identifier : r.target.label
+}
+
 export function receiptLabel(r: RoundView) {
   if (r.task?.needsSupplement && r.materialReceipt && r.materialReceipt !== 'NONE')
     return '材料已收到，需补充'
@@ -28,12 +39,22 @@ export function receiptNotice(r: RoundDetail) {
   }
 }
 
+export function currentBooking(r: RoundView) {
+  const linked = r.task?.appointment
+  return linked?.status === 'BOOKED' ? linked : r.appointments.find((a) => a.status === 'BOOKED')
+}
+
+export function appointmentForDisplay(r: RoundView) {
+  return currentBooking(r) ?? r.appointments.find((a) => a.status === 'FULFILLED')
+}
+
 export function dateText(r: RoundView) {
-  return (
-    r.task?.appointment?.date ??
-    r.appointments.find((a) => a.status === 'BOOKED')?.date ??
-    periodText(r.plan.period)
-  )
+  const ap = appointmentForDisplay(r)
+  if (ap) return ap.status === 'FULFILLED' ? '已使用预约 ' + ap.date : ap.date
+  const period = periodText(r.plan.period)
+  if (r.appointments.some((a) => a.status === 'CANCELLED'))
+    return '原预约已取消 · ' + (r.examinedAt ? '检查 ' + r.examinedAt : '计划 ' + period)
+  return period
 }
 
 function priority(r: RoundView) {
@@ -50,8 +71,8 @@ export function currentRound(rounds: RoundView[]) {
       .sort(
         (a, b) =>
           priority(a) - priority(b) ||
-          (a.task?.appointment?.date ?? startOf(a.plan.period)).localeCompare(
-            b.task?.appointment?.date ?? startOf(b.plan.period),
+          (currentBooking(a)?.date ?? startOf(a.plan.period)).localeCompare(
+            currentBooking(b)?.date ?? startOf(b.plan.period),
           ),
       )[0] ??
     rounds.find((r) => r.resultUnderReview) ??

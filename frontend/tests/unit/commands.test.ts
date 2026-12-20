@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest'
 import { login, ok, send, setup } from './client'
+import { currentRound, dateText } from '../../src/pages/patient/arrangement'
 setup()
 
 it('组织树、员工资料与授权策略在新请求上即时生效，重置时注销全部会话', async () => {
@@ -120,8 +121,25 @@ it('导入预约后由责任护士关联，患者撤销改期保留预约，护�
   expect((await send('cancelBooking', n, cancel, link.id)).status).toBe(409)
   await ok('cancelChange', p, { expectedVersion: pending.version }, pending.id)
   expect((await ok('appointments', p)).items[0].date).toBe(appointment.date)
+  const booked = await ok('round', p, {}, r.id)
+  expect(dateText(booked)).toBe(appointment.date)
   await ok('cancelBooking', n, cancel, link.id)
-  expect((await ok('round', p, {}, r.id)).task?.appointmentId).toBeNull()
+  const cancelled = await ok('round', p, {}, r.id)
+  expect(cancelled.task?.appointmentId).toBeNull()
+  expect(dateText(cancelled)).toContain('原预约已取消')
+  expect(dateText(cancelled)).not.toContain(appointment.date)
+  // An external cancellation after closure preserves the task's historical reference.
+  const retained = { ...cancelled, task: { ...booked.task!, appointment: cancelled.appointments[0] } }
+  expect(dateText({ ...retained, examinedAt: '2026-09-05' })).toBe('原预约已取消 · 检查 2026-09-05')
+  expect(
+    dateText({ ...retained, appointments: [{ ...cancelled.appointments[0], status: 'FULFILLED' }] }),
+  ).toBe('已使用预约 2026-09-09')
+  const later = {
+    ...retained,
+    plan: { ...retained.plan, period: { precision: 'MONTH' as const, month: '2026-11' } },
+  }
+  const next = { ...booked, task: null, appointments: [{ ...booked.appointments[0], date: '2026-10-01' }] }
+  expect(currentRound([later, next])).toBe(next)
   expect((await ok('appointments', n, { roundId: r.id, status: 'CANCELLED' })).items[0].reason).toBe(
     cancel.reason,
   )

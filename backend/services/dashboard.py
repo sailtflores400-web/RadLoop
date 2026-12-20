@@ -5,7 +5,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import func, select
 
 from backend.models.base import now, value
-from backend.models.clinical import Recommendation, Round
+from backend.models.clinical import Recommendation, Report, ReportVersion, Round
 from backend.models.execution import Handover, Task
 from backend.models.identity import Account, Audit, Patient
 from backend.models.work import Finding
@@ -64,11 +64,59 @@ def activity_trend(ctx):
     return series({label: totals.get(label, 0) for label in labels})
 
 
-def nurse_task_label(s, r):
-    """Only use material already in the nurse's active assignment scope."""
+def round_label(s, r):
+    """Use only the rounds and targets in the current assignment scope."""
     patient = s.patients[r.patient_id].name
-    target = s.targets[r.target_id].label
-    return f"{patient} · {target} · 第 {r.sequence} 轮"
+    target = s.targets[r.target_id]
+    identifier = f" · {target.identifier}" if s.role == "DOCTOR" else ""
+    return f"{patient} · {target.label} · 第 {r.sequence} 轮{identifier}"
+
+
+def finding_labels(s, issues):
+    # Corrections from one round can arrive together. Fetch the cited revision
+    # numbers in one query without loading report text into the worklist.
+    revisions = {
+        f.id: f.basis["versionIds"][-1]
+        for f in issues
+        if f.basis.get("decision") and f.basis.get("versionIds")
+    }
+    codes = {}
+    if revisions and "report.read" in s.grants:
+        query = (
+            select(
+                Report.patient_id, Report.code, ReportVersion.id, ReportVersion.version
+            )
+            .join(ReportVersion, ReportVersion.report_id == Report.id)
+            .where(
+                Report.patient_id.in_(s.ids),
+                ReportVersion.id.in_(set(revisions.values())),
+            )
+        )
+        codes = {
+            (pid, vid): f"{code} · V{version}"
+            for pid, code, vid, version in s.db.execute(query)
+        }
+    similar = Counter((f.patient_id, f.summary) for f in issues)
+    labels = {}
+    for f in issues:
+        detail = s.patients[f.patient_id].name
+        if f.round_id in s.rounds:
+            detail = round_label(s, s.rounds[f.round_id])
+        elif (
+            similar[f.patient_id, f.summary] > 1
+            and "followup.read" in s.grants
+            and f.target_id in s.targets
+        ):
+            target = s.targets[f.target_id]
+            detail += f" · {target.label} · {target.identifier}"
+        if code := codes.get((f.patient_id, revisions.get(f.id))):
+            detail += f" · {code}"
+        labels[f.id] = detail
+    counts = Counter((f.summary, labels[f.id]) for f in issues)
+    for f in issues:
+        if counts[f.summary, labels[f.id]] > 1:
+            labels[f.id] += f" · 核查号 {f.id[:10]}"
+    return labels
 
 
 def followup_reminders(ctx, s, add):
@@ -101,7 +149,7 @@ def followup_reminders(ctx, s, add):
             kind,
             kind,
             "/nurse/tasks/" + r.id,
-            nurse_task_label(s, r),
+            round_label(s, r),
             kind in ("待补材料", "逾期跟进", "复查提醒"),
         )
 
@@ -215,12 +263,19 @@ def overview(ctx, *, include_report_checks=False):
                     "病例单",
                     "/patient/cases/" + c["id"],
                 )
+        repeated = Counter(
+            (r["target"]["label"], r["sequence"], r["plan"]["exam"])
+            for r in out["rounds"]
+            if r["status"] == "OPEN"
+        )
         for r in out["rounds"]:
             row = s.rounds[r["id"]]
             url = "/patient/followups/" + row.id
             detail = (
                 f"{r['target']['label']} · 第 {r['sequence']} 轮 · {r['plan']['exam']}"
             )
+            if repeated[r["target"]["label"], r["sequence"], r["plan"]["exam"]] > 1:
+                detail += " · " + r["target"]["identifier"]
             if r["published"] and not r["published"]["receivedAt"]:
                 add(row, "复查安排待确认", "回执", url, detail)
             if r["task"] and r["task"]["needsSupplement"]:
@@ -261,13 +316,14 @@ def overview(ctx, *, include_report_checks=False):
             out["anomalyStats"] = series(Counter(f.kind for f in issues))
             if only_todos and include_report_checks and "report.read" in grants:
                 out["reportChecks"] = recent_report_checks(s, issues)
+            labels = finding_labels(s, issues)
             for f in issues:
                 add(
                     f,
                     f.summary,
                     "核查",
                     "/doctor/audit/" + f.id,
-                    s.patients[f.patient_id].name,
+                    labels[f.id],
                     True,
                 )
         if "followup.read" in grants:
@@ -285,7 +341,7 @@ def overview(ctx, *, include_report_checks=False):
             for r in s.rounds.values():
                 t = s.task_for.get(r.id)
                 url = "/doctor/followups/" + r.id
-                detail = s.patients[r.patient_id].name
+                detail = round_label(s, r)
                 if r.status != "OPEN":
                     continue
                 if not t and r.id not in missing_rounds:
@@ -328,6 +384,7 @@ def overview(ctx, *, include_report_checks=False):
                             "下一轮建议",
                             "独立审核",
                             "/doctor/followups/" + rec.round_id,
+                            round_label(s, previous),
                         )
         out["metrics"] = [
             metric("医生待办", len(todos), "/doctor/todos"),
@@ -394,7 +451,7 @@ def overview(ctx, *, include_report_checks=False):
                         "材料待核对",
                         "核验",
                         "/nurse/reports/" + d.id,
-                        nurse_task_label(s, r) if r else "",
+                        round_label(s, r) if r else "",
                         high=True,
                     )
         if {"appointment.manage", "appointment.read"} <= grants:
@@ -407,7 +464,7 @@ def overview(ctx, *, include_report_checks=False):
                             "改期待协调",
                             "预约",
                             "/nurse/tasks/" + r.id,
-                            f"{nurse_task_label(s, r)} · 申请 {c.desired_date}",
+                            f"{round_label(s, r)} · 申请 {c.desired_date}",
                         )
         out["metrics"] = [
             metric("护士待办", len(todos), "/nurse/assistant"),
