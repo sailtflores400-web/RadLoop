@@ -4,7 +4,12 @@ from collections import defaultdict
 
 from backend.models.clinical import Recommendation
 
-from .assessment_text import TERMINATORS, assessment_supported, new_contradiction
+from .assessment_text import (
+    TERMINATORS,
+    OtherTargets,
+    assessment_supported,
+    new_contradiction,
+)
 from .core import digest, insert
 from .facts import exam_key
 
@@ -26,9 +31,10 @@ def supported(candidate, target):
     if fact.get("assessment") != "evaluated":
         return True
     old = fact.get("replaces", {}).get("quote", "").rstrip(TERMINATORS)
+    peers = OtherTargets.in_chart(target, candidate.targets)
     return any(
         assessment_supported(
-            target, candidate.version.content, q, replaced=old, peers=candidate.labels
+            target, candidate.version.content, q, replaced=old, peers=peers
         )
         for q in fact["evidence"]
         if candidate.job.mapping[q["ref"]] == candidate.version.id

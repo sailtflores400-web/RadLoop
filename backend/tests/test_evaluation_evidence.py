@@ -173,6 +173,11 @@ from .test_plans import setup, version
         ("右肺上叶结节：未复查。", False),
         ("右肺上叶结节：请三月复查及对照。", False),
         ("右肺上叶结节已完成复查。", False),
+        ("右肺上叶结节已预约复查。", False),
+        ("右肺上叶结节仅完成预约。", False),
+        ("右肺上叶结节已预约胸部CT。", False),
+        ("右肺上叶结节已登记检查。", False),
+        ("右肺上叶结节已预约复查，本次与前片对照缩小。", True),
         ("右肺上叶结节检查顺利完成。", False),
         ("右肺上叶结节已做胸部CT。", False),
         ("右肺上叶结节仅登记，待补充资料。", False),
@@ -288,6 +293,7 @@ def test_partial_or_contradicted_statement(
         "右肺上叶结节本次未予描述。",
         "右肺上叶结节无相关评价。",
         "右肺上叶结节下月复查。",
+        "右肺上叶结节已预约复查。",
         "右肺上叶结节不属于此次检查范围。",
         "右肺上叶结节，3个月后复查胸部 CT。",
     ],
@@ -526,3 +532,92 @@ def test_opposite_side_is_a_distinct_subject_in_one_sentence(flip):
         else "左上区观察灶未行比较，右上区观察灶对比后变化不明显。"
     )
     assert assessment_supported(target, line, {"start": 0, "end": len(line)}) is flip
+
+
+@pytest.mark.parametrize(
+    "label,peer",
+    [
+        ("甲状腺结节1", "甲状腺结节2"),
+        ("肝S6结节", "肝S7结节"),
+        ("左肾囊肿", "左肾结石"),
+    ],
+)
+def test_booking_is_not_the_next_registered_targets_finding(
+    doctor, nurse, bound, label, peer
+):
+    from .test_records import target
+
+    pid, patient = bound
+    target(doctor, pid, peer)
+    line = label + "已预约复查，" + peer
+    url, vid, citation = named_material(doctor, nurse, bound, label, line)
+    assert "评价" in verify(doctor, url, vid, **citation, status=409)["message"]
+    doctor.post(
+        url + "/completion-reviews", completion(doctor.get(url), vid), status=409
+    )
+    assert not patient.get(url)["result"]
+
+
+@pytest.mark.parametrize(
+    "template,valid",
+    [
+        ("{a}已预约，{b}大小稳定。", False),
+        ("{a}已预约，{code}大小稳定。", False),
+        ("{a}已预约，右肺上叶结节较前缩小。", False),
+        ("{a}较前缩小，{b}与四月片比较稳定。", True),
+        ("{a}较前缩小，{b}本次未评价。", True),
+        ("{a}与{b}均较前缩小。", True),
+    ],
+)
+def test_identifiers_must_resolve_the_observation_not_just_the_heading(
+    doctor, nurse, bound, template, valid
+):
+    from .test_records import target
+
+    pid, patient = bound
+    url, task = setup(doctor, pid, nurse)
+    a = doctor.get(url)["target"]
+    other = target(doctor, pid, a["label"], "另一定位")
+    (b,) = [
+        t
+        for t in doctor.get("/followup-targets", body={"patientId": pid})["items"]
+        if t["id"] == other["id"]
+    ]
+
+    def name(t):
+        return f"{t['label']}（{t['identifier']}）"
+
+    line = template.format(a=name(a), b=name(b), code=b["identifier"])
+    vid = deliver(nurse, url, task, submit(patient, url, line))
+    status = 200 if valid else 409
+    verify(doctor, url, vid, line, status=status)
+    doctor.post(
+        url + "/completion-reviews", completion(doctor.get(url), vid), status=status
+    )
+    assert bool(patient.get(url)["result"]) == valid
+
+
+@pytest.mark.parametrize(
+    "text,valid",
+    [
+        ("右肺上叶结节已预约，甲状腺结节与前片对照稳定。", False),
+        ("右肺上叶结节与右肺上叶结节乙中仅评价后者。", False),
+        ("右肺上叶结节已预约而右肺上叶结节乙与原片对照稳定。", False),
+        ("右肺上叶结节较前变小，甲状腺结节本次未评价。", True),
+        ("右肺上叶结节和右肺上叶结节乙均较前变小。", True),
+    ],
+)
+def test_worker_resolves_registered_subjects_before_accepting_an_evaluation(
+    doctor, nurse, bound, database, text, valid
+):
+    from .test_records import target
+
+    with context(doctor, nurse, bound, database) as (doc, pid, url, report, patient):
+        target(doc, pid, "甲状腺结节")
+        target(doc, pid, "右肺上叶结节乙")
+        vid = report(text, [fact(text, assessment="evaluated")], [])
+        assert [f["kind"] for f in findings(doc, pid)] == (
+            [] if valid else ["INSUFFICIENT"]
+        )
+        verify(doc, url, vid, text, status=200 if valid else 409)
+        assert doc.get(url)["status"] == "OPEN" and not patient.get(url)["result"]

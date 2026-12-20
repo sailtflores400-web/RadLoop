@@ -7,6 +7,7 @@ from backend.models.work import Finding
 
 from .assessment_text import (
     TERMINATORS,
+    OtherTargets,
     affects_parent,
     assessment_supported,
     comparison_dates,
@@ -102,7 +103,7 @@ def assessment_statement(ctx, target, v, q, statement, peers):
         prior = get(ctx.db, ReportVersion, v.parent_id)
         require(
             unique_text(prior.content, change[1])
-            and mentions(target, change[1], peers=peers),
+            and mentions(target, change[1], peers=peers.labels),
             "待替换原句无法唯一定位到本轮目标",
         )
         statement = statement[change.end() :]
@@ -160,7 +161,7 @@ def target_review(s, r, plan, active, b):
     )
     quotes = []
     comparisons = set()
-    peers = [t.label for t in s.targets.values() if t.id != target.id]
+    peers = OtherTargets.in_chart(target, s.targets)
     for q in spans:
         v = active[q["versionId"]]
         statement = checked_statement(v, q)
@@ -170,13 +171,13 @@ def target_review(s, r, plan, active, b):
             v = preserve(s, r, target, v, q)
             statement = checked_statement(v, q)
             quotes.append(dict(current, preservedVersionId=v.id))
-        statement = assessment_statement(ctx, target, v, q, statement, peers)
-        if target.label in peers:
+        if target.label in peers.labels:
             require(
                 contains_name(q["quote"], target.identifier),
                 "同部位多个目标，需补充唯一病灶标识后复核",
             )
-        comparisons.update(comparison_dates(target, statement))
+        statement = assessment_statement(ctx, target, v, q, statement, peers)
+        comparisons.update(comparison_dates(target, statement, peers))
         quotes.append(q)
     if plan.source_version_id:
         valid(

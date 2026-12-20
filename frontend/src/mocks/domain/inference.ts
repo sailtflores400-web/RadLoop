@@ -95,9 +95,27 @@ function onlyPartOfAnotherName(text: string, label: string, peers: string[]) {
   }
   return namePositions(text, label).every((i) => used.has(i))
 }
+// The demo has no signed attribution form. Still distinguish a booking for
+// this target from a separate, explicitly named target's observation.
+function bookingOnly(text: string, label: string, peers: string[]) {
+  const clauses = text.split(/[。；，,;！!？?]/).filter(Boolean)
+  const current = clauses.flatMap((clause, i) =>
+    clause.includes(label) && !onlyPartOfAnotherName(clause, label, peers) ? [i] : [],
+  )
+  return (
+    current.length > 0 &&
+    current.every((i) => {
+      const action = clauses[i].replace(label, '')
+      if (!/^仅?已?(?:完成)?(?:预约|登记)了?(?:检查|复查|随访|胸部CT)?$/.test(action)) return false
+      const next = clauses[i + 1]
+      return !next || peers.some((p) => p !== label && namePositions(next, p).length > 0)
+    })
+  )
+}
 export function deniesAssessment(v: Pick<ReportVersion, 'content'>, label: string, peers: string[] = []) {
   if (onlyPartOfAnotherName(v.content, label, peers)) return true
   const text = v.content.replace(/\s|本次|此次/g, '')
+  if (bookingOnly(text, label.replace(/\s/g, ''), peers)) return true
   if (
     /未(?:见明确|被|能|作出?)?(?:评价|评估|对照)|(?:没有|无法)(?:评价|评估)|(?:未|不)在(?:扫描|检查)范围|未(?:被|予)?(?:提及|描述)(?=$|[。；，])|仅列为复查对象/.test(
       text,

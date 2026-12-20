@@ -2,6 +2,7 @@
 
 import re
 from collections.abc import Iterable, Iterator
+from dataclasses import dataclass
 
 TERMINATORS = "。！？；\n"
 # Keep the stored quote offsets and selectable sentences unchanged. Pasted
@@ -70,8 +71,9 @@ _MENTION_ONLY = re.compile(
 _VISIT = r"(?:复查|再查|随访|复诊|复摄|复评)"
 _PROTOCOL = r"(?:[胸腹肺头颈腰上全身部双]{1,4}|低剂量|薄层|增强|平扫){0,3}"
 _MODALITY = r"(?:CT|MRI?|超声|磁共振|平片|X线|胸片)"
+_BOOKING = re.compile(r"^(?:患者)?仅?已?(?:完成)?(?:预约|登记)了?")
 _EXAM_STATUS = re.compile(
-    rf"(?:尚?未|已|待|已?顺利)?(?:完成|进行|行|做)?(?:{_EXAM}|{_PROTOCOL}{_MODALITY})"
+    rf"(?:尚?未|已|待|已?顺利)?(?:完成|进行|接受|行|做)?(?:{_EXAM}|{_PROTOCOL}{_MODALITY})"
     r"(?:(?:尚未|待|已|顺利)?完成)?",
     re.IGNORECASE,
 )
@@ -154,23 +156,62 @@ def _other_subject(target, text):
     )
 
 
-def _scope(target, line, peers=()):
+@dataclass(frozen=True)
+class OtherTargets:
+    """Target identities already loaded within the same patient chart."""
+
+    labels: frozenset[str] = frozenset()
+    identifiers: frozenset[str] = frozenset()
+
+    @classmethod
+    def in_chart(cls, target, targets):
+        others = [t for t in targets.values() if t.id != target.id]
+        return cls(
+            frozenset(t.label for t in others), frozenset(t.identifier for t in others)
+        )
+
+    def names_peer(self, text: str, *, excluding: str = "") -> bool:
+        # An occurrence entirely inside the current longer name is not a peer.
+        return any(
+            name != excluding
+            and name in text
+            and contains_name(text, name, peers=(excluding,))
+            for name in self.labels
+        )
+
+    def identifies_peer(self, text: str) -> bool:
+        return any(i in text and contains_name(text, i) for i in self.identifiers)
+
+
+_NO_PEERS = OtherTargets()
+_SHARED = re.compile(r"均(?!匀|一)|皆|都|两者|二者|两处|各自")
+
+
+def _scope(target, line, peers=_NO_PEERS, *, require_id=False):
     """A subject may return later in a compound sentence."""
     kept = []
     relevant = None
     # A pasted ASCII semicolon can separate targets within one selectable
     # quote. Keep its original span, including in previously signed reviews.
     for clause in re.split("[，,;]", line):
-        # A heading for A does not make a finding about A2 applicable to A.
-        other = any(contains_name(clause, p) for p in peers)
-        if mentions(target, clause) and (
-            not other or mentions(target, clause, peers=peers)
-        ):
+        # An explicit identifier can distinguish identical labels. A heading
+        # or an appointment for A cannot take the finding in B's clause.
+        other_id = peers.identifies_peer(clause)
+        other_label = peers.names_peer(clause)
+        if other_id or require_id:
+            here = contains_name(clause, target.identifier)
+        else:
+            here = mentions(target, clause) and (
+                not other_label or mentions(target, clause, peers=peers.labels)
+            )
+        if here:
             relevant = True
-        elif other or _other_subject(target, clause):
+        elif other_id or other_label or _other_subject(target, clause):
             # "A，与 B 均缩小" explicitly shares a predicate across the comma.
-            if relevant and re.match(
-                r"^(?:与|和|及).{1,24}(?:均|皆|都)", clause.strip()
+            if (
+                relevant
+                and clause.strip().startswith(("与", "和", "及"))
+                and _SHARED.search(clause)
             ):
                 kept.append(clause)
                 continue
@@ -182,8 +223,8 @@ def _scope(target, line, peers=()):
     return "，".join(kept) if relevant is not None else ""
 
 
-def current_clause(target, line, peers=()):
-    scoped = _scope(target, line, peers)
+def current_clause(target, line, peers=_NO_PEERS, *, require_id=False):
+    scoped = _scope(target, line, peers, require_id=require_id)
     current = scoped
     if future := _FUTURE.search(scoped):
         now = _CURRENT.search(scoped, future.end())
@@ -200,23 +241,38 @@ def current_clause(target, line, peers=()):
     return current
 
 
-def _present(target, line, peers=()):
-    current = current_clause(target, line, peers)
+def _predicate(target, current):
     predicate = current.replace(target.label, "").replace(target.identifier, "")
     return re.sub(r"[：:、“”（）()\s]|本次|此次|当次|本轮", "", predicate).strip("，")
 
 
 def _administrative(text):
-    return any(
-        pattern.fullmatch(text)
-        for pattern in (_MENTION_ONLY, _VISIT_ONLY, _EXAM_STATUS)
-    )
+    if _MENTION_ONLY.fullmatch(text):
+        return True
+    if match := _BOOKING.match(text):
+        text = text[match.end() :]
+        if not text or text in ("材料", "报告"):
+            return True
+    return bool(_VISIT_ONLY.fullmatch(text) or _EXAM_STATUS.fullmatch(text))
 
 
 def _has_statement(target, line, peers):
-    predicate = _present(target, line, peers)
-    if _other_subject(target, predicate) and re.search(
-        rf"(?:仅|只)(?:前者|后者|{_ACTION}|描述|提及|报告)", predicate
+    current = current_clause(
+        target, line, peers, require_id=target.label in peers.labels
+    )
+    if not current:
+        return False
+    predicate = _predicate(target, current)
+    # Look for the other name *before* stripping the current subject. In
+    # "A and A2, only the latter", removing A also destroys A2.
+    multiple = peers.identifies_peer(current) or peers.names_peer(
+        current, excluding=target.label
+    )
+    if multiple and not _SHARED.search(current):
+        return False
+    if (multiple or _other_subject(target, predicate)) and (
+        _BOOKING.match(predicate)
+        or re.search(rf"(?:仅|只)(?:前者|后者|{_ACTION}|描述|提及|报告)", predicate)
     ):
         return False
     # A date and an exam can straddle a comma. Conversely, multiple entries
@@ -226,9 +282,9 @@ def _has_statement(target, line, peers):
     return any(part and not _administrative(part) for part in predicate.split("，"))
 
 
-def _unresolved(target, line):
+def _unresolved(target, line, peers=_NO_PEERS):
     if mentions(target, line):
-        predicate = _present(target, line)
+        predicate = _predicate(target, current_clause(target, line, peers))
     elif _other_subject(target, line):
         return False
     else:
@@ -246,7 +302,7 @@ def _unresolved(target, line):
 def affects_parent(target, content):
     """Allow an explicit parent citation for a future-only or unrelated addendum."""
     return any(
-        _present(target, s[0]) or _unresolved(target, s[0])
+        _predicate(target, current_clause(target, s[0])) or _unresolved(target, s[0])
         for s in _SENTENCES.finditer(content)
     )
 
@@ -261,14 +317,13 @@ def new_contradiction(target, before, after):
     )
 
 
-def assessment_supported(target, content, quote, *, replaced=None, peers=()):
+def assessment_supported(target, content, quote, *, replaced=None, peers=_NO_PEERS):
     """Check the cited words and the signed context, including other assertions.
 
     A quoted, superseded clause may be omitted only with a matching direct
     parent. A model-supplied substring alone cannot remove a denial.
     """
     cited = False
-    longer = {p for p in peers if p != target.label and target.label in p}
     for match in _SENTENCES.finditer(content):
         line = match[0]
         start = match.start()
@@ -276,14 +331,17 @@ def assessment_supported(target, content, quote, *, replaced=None, peers=()):
         if change and change[1] == replaced and mentions(target, replaced):
             start += len(line) - len(line.lstrip()) + change.end()
             line = content[start : match.end()]
-        if _unresolved(target, line):
+        if _unresolved(target, line, peers):
             return False
         left, right = max(quote["start"], start), min(quote["end"], match.end())
         if (
             left < right
-            and _has_statement(target, line, longer)
-            and _has_statement(target, content[left:right], longer)
-            and (not longer or mentions(target, content, left, right, peers=longer))
+            and _has_statement(target, line, peers)
+            and _has_statement(target, content[left:right], peers)
+            and (
+                not peers.labels
+                or mentions(target, content, left, right, peers=peers.labels)
+            )
         ):
             cited = True
     return cited
@@ -310,10 +368,12 @@ def _part(value):
     return int(value)
 
 
-def comparison_dates(target, statement):
+def comparison_dates(target, statement, peers=_NO_PEERS):
     dates = set()
     for part in _SENTENCES.finditer(statement):
-        clause = re.sub(r"\s+", "", current_clause(target, part[0])).translate(_DIGITS)
+        clause = re.sub(r"\s+", "", current_clause(target, part[0], peers)).translate(
+            _DIGITS
+        )
         for match in _COMPARISON.finditer(clause):
             groups = match.groups()
             dates.add(tuple(map(_part, groups[:3] if match[2] else groups[3:])))

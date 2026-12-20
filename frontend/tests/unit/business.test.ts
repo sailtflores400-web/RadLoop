@@ -227,6 +227,14 @@ describe('业务一致性与人工闭环', () => {
   ] as const)('演示中的短名称不能借用另一目标的结论 %s', (content, blocked) => {
     expect(deniesAssessment({ content }, '结节', ['左侧结节', '结节乙', '结节2'])).toBe(blocked)
   })
+  it.each([
+    ['甲状腺结节1已预约复查。', true],
+    ['甲状腺结节1已完成预约，甲状腺结节2大小稳定。', true],
+    ['甲状腺结节1较前缩小，甲状腺结节2已预约。', false],
+    ['甲状腺结节1已预约，现与原片对照稳定。', false],
+  ] as const)('演示中登记预约不能借用下一目标的结果 %s', (content, blocked) => {
+    expect(deniesAssessment({ content }, '甲状腺结节1', ['甲状腺结节2'])).toBe(blocked)
+  })
   it('演示中的已关联材料和医生勾选也不能越过明确未评价', async () => {
     const d = await login('chen')
     const r = await ok('round', d, {}, 'round12')
