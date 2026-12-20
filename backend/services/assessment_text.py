@@ -49,7 +49,7 @@ _UNRESOLVED = re.compile(
     rf"|仅记录|(?:待|需|暂缓)(?:进一步)?(?:{_ACTION}|核实|补证)"
     r"|(?:无法|未能?|不能|难以)(?:作出)?(?:判定|判断|评判|确定|确认|明确是否|结论)"
     r"|未取得(?:影像|图像)|(?:无|缺少)(?:影像|图像)资料"
-    rf"|不确定|(?:资料|依据)不足|不具备{_ACTION}条件|不明确"
+    rf"|不确定|(?:资料|依据)不足|(?:缺少|缺乏)(?:资料|依据)|不具备{_ACTION}条件|不明确"
     rf"|(?:是否|能否).{{0,10}}{_ACTION}"
 )
 _REVOKED = re.compile(
@@ -90,26 +90,35 @@ _BOOKING_FIELD = re.compile(
     r"[\s:：]*+(?P<value>[^，]{1,80}?)(?=，|$|\s++(?:检查)?医院[:：\s])"
 )
 _STUDY = rf"(?:{_VISIT}|检查|扫描|{_MODALITY}|报告|结果)"
-_RESULT_VERB = rf"(?:{_STUDY}\s*(?:显示|提示|示|见)|(?:可|未能?)(?:见|显示))"
+_STUDY_RESULT = rf"{_STUDY}\s*(?:显示|提示|写明|示|见)"
+_DIMENSION = r"(?:[长短直]径|大小)\s*[约为]?\s*\d"
+_RESULT_VERB = rf"(?:{_STUDY_RESULT}|(?:可|未能?)(?:见|显示))"
 # Keep a result written immediately after the field. These are boundaries
 # for metadata removal, never sufficient evidence of an assessment.
 _RESULT_START = re.compile(
-    rf"{_RESULT_VERB}|较前|直径\s*[约为]?\s*\d",
+    rf"{_RESULT_VERB}|较前|{_DIMENSION}",
     re.IGNORECASE,
 )
 # Once a workflow event is present, unrecognized text (a facility, a
 # destination, a queue status, etc.) is not evidence. Look for a separate
 # assertion in the same target's scope, without consuming the signed text.
-_PROCESS = re.compile(
-    r"预约|登记|改期|安排|计划|取消|排期|赴约|时间|日期|时段"
-    r"|材料|资料|上传|提交|签收|审核|归档|补交|补证"
-    r"|领取|通知|排队|阅片|送检|[取出]片|等候|待"
+_PROCESS_SUBJECT = re.compile(
+    r"预约|登记|改期|安排|计划|排期|时间|日期|时段|间隔|排队|患者情况|层厚|待"
 )
-_EVENT = re.compile(rf"{_STUDY}|{_PROCESS.pattern}|补充", re.IGNORECASE)
+_EVENT = re.compile(
+    rf"{_STUDY}|{_PROCESS_SUBJECT.pattern}|取消|赴约|材料|资料|上传|提交|签收|审核|归档|开单"
+    r"|补充|补交|补证|领取|通知|阅片|送检|[取出]片|[挂叫]号|签到|候诊|正等|等候",
+    re.IGNORECASE,
+)
 # Distinguish dimensions from dates, and findings from the progress of a
 # booking. A result verb needs an object other than another workflow event.
 _MEASUREMENT = re.compile(
-    r"\d(?:[cm]m|[厘毫]米)|(?:[长短直]径|大小)[约为]?\d", re.IGNORECASE
+    rf"\d(?:[cm]m|[厘毫]米)(?!薄层|层厚|扫描|{_PROTOCOL}{_MODALITY})"
+    rf"|{_DIMENSION}",
+    re.IGNORECASE,
+)
+_NEW_ASSERTION = re.compile(
+    rf"{_STUDY_RESULT}|{_DIMENSION}|{_WITH}(?:{_ACTION}|相比)(?=.)", re.IGNORECASE
 )
 _DESCRIBED = re.compile(_RESULT_VERB, re.IGNORECASE)
 _OBSERVATION = re.compile(
@@ -294,27 +303,30 @@ def _predicate(target, current, *, omit_booking=False):
         # Only omit metadata when looking for positive support. Keep the
         # full signed wording for denials, withdrawals and addenda.
         predicate = _BOOKING_FIELD.sub(_booking_value, predicate)
+        # A new current assertion can follow a booking without punctuation.
+        predicate = _CURRENT.sub("，", predicate)
     return re.sub(r"[：:、“”（）()\s]|本次|此次|当次|本轮", "", predicate).strip("，")
 
 
 def _observation(clause):
     if re.search("是否|有无|^(?:请|拟|需)", clause):
         return False
-    if _MEASUREMENT.search(clause):
+    # A slot or scan parameter has its own subject. A study can introduce
+    # a new assertion even immediately after those fields.
+    if result := _NEW_ASSERTION.search(clause):
+        clause = clause[result.start() :]
+    description = _PROCESS_SUBJECT.split(clause, maxsplit=1)[0]
+    if _MEASUREMENT.search(description) or _OBSERVATION.search(description):
         return True
-    # A result can immediately follow a procedure. The object of 未见
-    # matters: 未见增大 and 未见复查报告 are different assertions.
-    if result := _DESCRIBED.search(clause):
-        finding = clause[result.end() :]
-        if (
+    # The object of 未见 matters: 未见增大 and 未见复查报告 are different.
+    if verb := _DESCRIBED.search(description):
+        finding = clause[verb.end() :]
+        return bool(
             finding
             and not _EVENT.search(finding)
             and not _MENTION_ONLY.fullmatch(finding)
-        ):
-            return True
-    # Keep observations before a workflow suffix. Changes to a slot or
-    # queue in the suffix do not describe the target.
-    return bool(_OBSERVATION.search(_PROCESS.split(clause, maxsplit=1)[0]))
+        )
+    return False
 
 
 def _has_statement(target, line, peers):

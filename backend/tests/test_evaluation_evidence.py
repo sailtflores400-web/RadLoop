@@ -291,6 +291,15 @@ PENDING_NOTICE = "右肺上叶结节复查已预约，等待医院通知。"
         ("右肺上叶结节复查报告显示已预约。", False),
         ("右肺上叶结节预约日期较前无变化。", False),
         ("右肺上叶结节复查已预约而左肺下叶结节稳定。", False),
+        ("右肺上叶结节已预约 1 mm 薄层胸部 CT。", False),
+        ("右肺上叶结节复查预约时间未见变化。", False),
+        ("右肺上叶结节复查已完成，患者情况稳定。", False),
+        ("右肺上叶结节待复查，本轮缺少依据。", False),
+        ("右肺上叶结节已开单，等医院来电。", False),
+        ("右肺上叶结节已预约复查本次较前未见增大。", True),
+        ("右肺上叶结节报告待领取但本次对照稳定。", True),
+        ("右肺上叶结节本次复查未见变化。", True),
+        ("右肺上叶结节复查报告写明实性成分减少。", True),
         ("右肺上叶结节复查未显示明确进展。", True),
         ("右肺上叶结节复查已预约，大小未变。", True),
         ("右肺上叶结节复查已预约，较前未见增大。", True),
@@ -666,6 +675,29 @@ def test_heading_does_not_assign_a_peers_assessment(doctor, nurse, bound, explic
         url + "/completion-reviews", completion(doctor.get(url), vid), status=expected
     )
     assert bool(patient.get(url)["result"]) == explicit
+
+
+@pytest.mark.parametrize(
+    "event",
+    [
+        "已挂号，等待叫号",
+        "已签到，正在候诊",
+        "正等门诊电话告知",
+        "已完成层厚 1 mm 的扫描",
+        "复查项目为 1 mm 薄层 CT",
+        "已预约，复查间隔未变",
+    ],
+)
+def test_workflow_needs_its_own_target_observation(event):
+    from types import SimpleNamespace
+
+    from backend.services.assessment_text import assessment_supported
+
+    target = SimpleNamespace(label="左下区观察灶", identifier="T-802")
+    for suffix in ("", "，与原片对照长径约 7 mm"):
+        text = f"{target.label}{event}{suffix}。"
+        quote = {"start": 0, "end": len(text)}
+        assert assessment_supported(target, text, quote) is bool(suffix)
 
 
 @pytest.mark.parametrize("finding", ["", "，本次与前片对照大小稳定"])
