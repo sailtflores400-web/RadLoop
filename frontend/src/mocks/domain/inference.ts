@@ -69,7 +69,16 @@ export function currentEvidence(db: DB, roundId: string) {
       ),
   )
 }
+// Only explicit contradictions in the local demo. Real verification also
+// checks the selected sentence, report history, ledger and task snapshot.
+export function deniesAssessment(v: ReportVersion) {
+  const text = v.content.replace(/\s|本次|此次/g, '')
+  return /未(?:见明确|被|能|作出?)?(?:评价|评估|对照)|(?:没有|无法)(?:评价|评估)|(?:未|不)在(?:扫描|检查)范围|仅列为复查对象|拟对照/.test(
+    text,
+  )
+}
 export function matchesTarget(db: DB, r: Round, v: ReportVersion) {
+  if (deniesAssessment(v)) return false
   if (
     db.reportLinks.some(
       (l) =>
@@ -84,11 +93,7 @@ export function matchesTarget(db: DB, r: Round, v: ReportVersion) {
   const target = requireRow(db.targets, r.targetId)
   const ambiguous =
     db.targets.filter((t) => t.patientId === r.patientId && t.label === target.label).length > 1
-  return (
-    !ambiguous &&
-    v.content.includes(target.label) &&
-    !/(未评价|未提及|没有评价|无法评价|未描述|缺少|未涉及)/.test(v.content)
-  )
+  return !ambiguous && v.content.includes(target.label) && !/(未提及|未描述|缺少|未涉及)/.test(v.content)
 }
 export function invalidateVersion(db: DB, id: string) {
   for (const f of db.findings.filter((f) => f.versionIds.includes(id) && f.status !== 'STALE')) {

@@ -7,8 +7,9 @@ TERMINATORS = "。！？；\n"
 # punctuation can still separate assertions within a quote. Preserve numeric
 # measurements and dates such as 5.2 mm or 2026.01.10.
 _SENTENCES = re.compile(rf"(?:[^{TERMINATORS}.．!?]|(?<=\d)[.．](?=\d))+")
+_ACTION = r"(?:影像(?:学)?)?(?:评价|评估|对照|比较|对比)"
 _FUTURE = re.compile(
-    r"建议|(?:拟|计划)(?=[在于行]|复查|随访)|请(?:患者)?[于在]|下次|下轮|日后"
+    rf"建议|(?:拟|计划)(?=[在于行]|复查|随访|{_ACTION})|请(?:患者)?[于在]|下次|下轮|日后"
     r"|待(?:复查|[^，,]{1,20}后再)"
     r"|(?:撤销|撤回|取消)(?=[^，,]*(?:复查|随访)[^，,]*(?:建议|计划|安排))"
 )
@@ -19,25 +20,28 @@ _HISTORY = re.compile(
 _CURRENT = re.compile(r"本次|此次|本轮|当次|现已")
 _SITE = re.compile(r"[左右双](?:侧?肺|侧.{0,8}结节)|[上下中]叶.{0,8}结节")
 _CORRECTION = re.compile(r"(?:补充)?更正(.+?)(?:一句|一处|为)[，,:：]?")
-_ACTION = r"(?:影像(?:学)?)?(?:评价|评估|对照|比较|对比)"
+_EXTENT = rf"(?:检查|扫描|摄片|成像|{_ACTION})"
 # Negation governs the act of evaluation, not findings such as 未见增大.
 _NEGATIVE = r"(?:未|没(?:有)?|无法|不能|难以|不|无)"
 _VERB = r"(?:进行|完成|作出?|做|行|予以?|实施|出具)"
-_MANNER = r"(?:单独|独立|分别|明确|正式)"
+_MANNER = r"(?:单独|独立|分别|明确|正式|任何|有效|充分)"
 _WITH = r"(?:与|同)(?:前片|原片|旧片|既往影像|上次|前次)"
 # Once the subject has been removed, 显示 with a finding as its object
 # negates that finding. A bare 未显示 or an image location is different.
-_NOT_SHOWN = re.compile(rf"{_NEGATIVE}显示(?=$|[，,在于])")
+_NOT_SHOWN = re.compile(
+    rf"{_NEGATIVE}能?(?:清晰|清楚|充分)?显示(?=$|[，,在于])"
+    rf"|未(?:见|显示)(?:明确|有效)?{_ACTION}(?=$|[，,]|资料|依据|记录|结果|结论)"
+)
 _UNRESOLVED = re.compile(
-    rf"{_NEGATIVE}能?(?:对|为|就|针对|{_WITH})?{_MANNER}?(?:{_VERB}{_MANNER}?)?{_ACTION}"
-    rf"|未(?:见|显示)(?:明确|有效)?{_ACTION}(?:资料|依据|记录|结果)"
-    rf"|{_NEGATIVE}(?:将|把|被)?(?:纳入|列入|包括在)(?:检查|{_ACTION})"
-    rf"|(?:检查|{_ACTION})(?:范围)?{_NEGATIVE}(?:覆盖|包括|包含|涉及|含)"
-    rf"|(?:检查|{_ACTION})范围以?外"
+    rf"{_NEGATIVE}[能可]?(?:对|为|就|被|针对|{_WITH})?{_MANNER}?(?:{_VERB}{_MANNER}?)?{_ACTION}"
+    rf"|{_NEGATIVE}(?:将|把|被)?(?:纳入|列入|包括在){_EXTENT}"
+    rf"|{_EXTENT}(?:范围)?{_NEGATIVE}能?(?:覆盖|包括|包含|涉及|含)"
+    rf"|{_EXTENT}范围以?外|{_NEGATIVE}在{_EXTENT}范围"
     rf"|{_ACTION}(?:工作)?{_NEGATIVE}能?{_VERB}"
     rf"|{_ACTION}(?:意见|结果|结论)?尚?待(?:补|定|确认|核实)"
-    rf"|不在(?:{_ACTION}|检查)范围|仅记录|(?:待|需|暂缓)(?:{_ACTION}|核实|补证)"
-    rf"|不确定|无法(?:判定|确定|确认)|(?:资料|依据)不足|不具备{_ACTION}条件|不明确"
+    rf"|仅记录|(?:待|需|暂缓)(?:进一步)?(?:{_ACTION}|核实|补证)"
+    r"|(?:无法|未能|不能|难以)(?:作出)?(?:判定|判断|确定|确认|明确是否)"
+    rf"|未取得(?:影像|图像)|不确定|(?:资料|依据)不足|不具备{_ACTION}条件|不明确"
     rf"|(?:是否|能否).{{0,10}}{_ACTION}"
 )
 _REVOKED = re.compile(
@@ -50,8 +54,18 @@ _REVOKED = re.compile(
 _EXAM = r"(?:检查|复查|随访)"
 _MENTION_ONLY = re.compile(
     r"(?:仅)?(?:检查|报告|材料)?(?:已)?(?:登记|上传|签收|提交|归档|完成检查)"
-    rf"|(?:仅)?(?:为|是)?(?:{_EXAM}(?:目的|对象)?|就诊原因)(?:为|是)?{_EXAM}?"
-    r"|(?:为|是|的)|.*仅(?:提及|记载)"
+    rf"|仅?(?:列为|作为|为|是)?(?:{_EXAM}(?:目的|对象|原因)?|就诊原因)(?:为|是)?{_EXAM}?"
+    r"|(?:为|是|的|仅作为)|.*仅(?:提及|记载)"
+)
+# After removing the target, an appointment alone (even with a date and
+# modality) is not a finding. Keep actual observations before or after it.
+_VISIT_ONLY = re.compile(
+    r"(?:计划|请|拟|需|应)?[于在]?"
+    r"[\d零〇一二三四五六七八九十两半年个月周天日号至到\-~～—/.]{0,32}(?:后|内|左右)?"
+    r"(?:复查|再查|随访|复诊|复摄|复评)"
+    r"(?:[胸腹肺头颈腰上全身部双]{1,4}|低剂量|薄层|增强|平扫){0,3}"
+    r"(?:CT|MRI?|超声|磁共振|平片|X线|胸片)?(?:增强|平扫)?(?:重点)?(?:对照|观察|追踪)?",
+    re.IGNORECASE,
 )
 
 
@@ -117,7 +131,11 @@ def _present(target, line):
 
 def _has_statement(target, line):
     predicate = _present(target, line).replace("，", "")
-    return bool(predicate and not _MENTION_ONLY.fullmatch(predicate))
+    return bool(
+        predicate
+        and not _MENTION_ONLY.fullmatch(predicate)
+        and not _VISIT_ONLY.fullmatch(predicate)
+    )
 
 
 def _unresolved(target, line):

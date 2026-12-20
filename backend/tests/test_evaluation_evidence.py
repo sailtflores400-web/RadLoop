@@ -89,6 +89,33 @@ from .test_plans import setup, version
         ("右肺上叶结节本次经影像复核，未见明显大小变化。", True),
         ("右肺上叶结节本次未显示，需补充资料。", False),
         ("右肺上叶结节未显示于本次检查图像中。", False),
+        ("右肺上叶结节未在本次扫描范围内。", False),
+        ("右肺上叶结节不在此次检查范围内。", False),
+        ("右肺上叶结节本次扫描未覆盖。", False),
+        ("右肺上叶结节本次未见明确评价。", False),
+        ("右肺上叶结节此次未被评价。", False),
+        ("右肺上叶结节未作出任何评价。", False),
+        ("右肺上叶结节未能明确是否有变化。", False),
+        ("本次拟对照右肺上叶结节。", False),
+        ("右肺上叶结节仅列为复查对象。", False),
+        ("针对右肺上叶结节，需进一步评估。", False),
+        ("右肺上叶结节与前片比较，未见明确增大。", True),
+        ("右肺上叶结节此次扫描范围内可见，较前缩小。", True),
+        ("左肺下叶结节不在扫描范围内，右肺上叶结节本次对照稳定。", True),
+        ("右肺上叶结节较前变小，拟对照下次影像。", True),
+        ("右肺上叶结节，3个月后复查胸部 CT。", False),
+        ("右肺上叶结节，2027年3月复查低剂量胸部 CT。", False),
+        ("2周后复查胸部 CT，对照右肺上叶结节。", False),
+        ("右肺上叶结节：计划三个月后再查。", False),
+        ("右肺上叶结节此次未能显示。", False),
+        ("未能显示右肺上叶结节。", False),
+        ("右肺上叶结节本次未见评价，需补充。", False),
+        ("右肺上叶结节未能判断有无变化。", False),
+        ("右肺上叶结节仅作为病史提及。", False),
+        ("此次复查原因为右肺上叶结节。", False),
+        ("右肺上叶结节稳定，3个月后复查。", True),
+        ("右肺上叶结节与3个月前复查片相比无明显变化。", True),
+        ("右肺上叶结节本次未能显示明显增大。", True),
     ],
 )
 def test_worker_and_medical_decision_use_signed_text(
@@ -186,7 +213,14 @@ def test_partial_or_contradicted_statement(
 
 @pytest.mark.parametrize(
     "line",
-    ["右肺上叶结节本次暂不作评价。", "复查目的：右肺上叶结节;左肺下叶结节较前缩小。"],
+    [
+        "右肺上叶结节本次暂不作评价。",
+        "复查目的：右肺上叶结节;左肺下叶结节较前缩小。",
+        "右肺上叶结节未在本次扫描范围内。",
+        "右肺上叶结节此次未被评价。",
+        "右肺上叶结节仅列为复查对象。",
+        "右肺上叶结节，3个月后复查胸部 CT。",
+    ],
 )
 def test_completion_rechecks_old_verification(doctor, nurse, bound, monkeypatch, line):
     """Simulate a pre-upgrade review via the old acceptance behavior, never edit the DB."""
@@ -227,6 +261,8 @@ def test_completion_rechecks_old_verification(doctor, nurse, bound, monkeypatch,
         ("撤回原评价结论，需重新核实。", True),
         ("右肺上叶结节原比较结论维持。", False),
         ("撤销左肺下叶结节对照结论。", False),
+        ("右肺上叶结节不在扫描范围内。", True),
+        ("左肺下叶结节未在扫描范围内。", False),
         ("仅建议下次复查右肺上叶结节。", False),
     ],
 )

@@ -33,7 +33,7 @@ import {
 } from './context'
 import { activeTask, auditReview, makePlan, makeTask, pendingFinding } from './followups'
 import { activePlan, currentTask, documentRounds, reportAllowed, reportView } from './views'
-import { currentEvidence, matchesTarget, resolveFindings } from './inference'
+import { currentEvidence, deniesAssessment, matchesTarget, resolveFindings } from './inference'
 import { pendingChange } from './coordination'
 import { linkEvidence, supersedeEvidence } from './evidence'
 import { checkFiles } from './cases'
@@ -116,6 +116,11 @@ export function latestVerified(db: DB, r: Round, ids: string[]) {
     'INVALID_EVIDENCE',
   )
   return reports.map((d) => requireRow(db.reportVersions, d.currentVersionId))
+}
+function medicalEvidence(db: DB, r: Round, ids: string[]) {
+  const versions = latestVerified(db, r, ids)
+  ensure(!versions.some(deniesAssessment), '原句不能支持本轮目标评价，请要求补证', 'TARGET_NOT_VERIFIED')
+  return versions
 }
 export const reportHandlers: Handlers<
   | 'linkEvidence'
@@ -337,7 +342,7 @@ export const reportHandlers: Handlers<
       r = accessRound(ctx, id)
     checkVersion(r, b.expectedVersion)
     ensure(r.status === 'OPEN' && currentTask(db, id)?.status === 'PENDING_REVIEW', '请先由护士提交审核')
-    latestVerified(db, r, b.evidenceIds)
+    medicalEvidence(db, r, b.evidenceIds)
     auditReview(ctx, r, 'CONFIRM_TARGET', b.comment, b.evidenceIds)
     event(ctx, id, '人工核实随访对象', b.comment)
     log(ctx, '核实目标关联', id)
@@ -353,7 +358,7 @@ export const reportHandlers: Handlers<
       '任务尚未提交医生审核或已结束',
     )
     ensure(!db.requests.some((x) => x.roundId === id && x.status === 'OPEN'), '补证要求尚未完成')
-    const versions = latestVerified(db, r, b.evidenceIds)
+    const versions = medicalEvidence(db, r, b.evidenceIds)
     const human = db.reviews.some(
       (x) =>
         x.roundId === id &&

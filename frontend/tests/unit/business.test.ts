@@ -181,6 +181,48 @@ describe('业务一致性与人工闭环', () => {
     expect(result.reviews).toHaveLength(0)
     expect((await send('download', admin, {}, file.id)).status).toBe(403)
   })
+  it('演示中的已关联材料和医生勾选也不能越过明确未评价', async () => {
+    const d = await login('chen')
+    const r = await ok('round', d, {}, 'round12')
+    const n = await login('li')
+    const old = r.reports.find((x) => x.kind === 'RECHECK')!
+    const amended = await ok(
+      'correctReport',
+      d,
+      {
+        expectedVersion: old.version,
+        targetIds: [r.targetId],
+        content: r.target.label + '未在本次扫描范围内。',
+        reason: '补充检查范围',
+      },
+      old.id,
+    )
+    await ok(
+      'verify',
+      n,
+      { expectedVersion: amended.version, matches: true, comment: '身份与项目相符' },
+      old.id,
+    )
+    const active = await ok('round', n, {}, r.id)
+    const evidenceIds = [active.reports.find((x) => x.id === old.id)!.current.id]
+    await ok(
+      'submitReview',
+      n,
+      {
+        expectedVersion: active.task!.version,
+        reportVersionIds: evidenceIds,
+        comment: '请核实检查范围',
+      },
+      active.task!.id,
+    )
+    const pending = await ok('round', d, {}, r.id)
+    const body = { expectedVersion: pending.version, evidenceIds, comment: '材料已收' }
+    expect((await send('confirmTarget', d, body, r.id)).code).toBe('TARGET_NOT_VERIFIED')
+    expect((await send('complete', d, { ...body, decision: 'CONFIRM_COMPLETE' }, r.id)).code).toBe(
+      'TARGET_NOT_VERIFIED',
+    )
+    expect((await ok('round', d, {}, r.id)).status).toBe('OPEN')
+  })
   it('旧版本证据和过时的审核决定不能完成本轮', async () => {
     const d = await login('chen')
     const r = await ok('round', d, {}, 'round12')
