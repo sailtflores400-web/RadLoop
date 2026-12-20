@@ -491,7 +491,7 @@ export function findingDetail(ctx: Context, f: Finding) {
   const reports = f.versionIds.map((id) => {
     const v = requireRow(db.reportVersions, id)
     const doc = requireRow(db.reports, v.reportId)
-    return reportView(db, { ...doc, currentVersionId: v.id }, f.roundId)
+    return reportView(ctx, { ...doc, currentVersionId: v.id }, f.roundId)
   })
   return {
     ...f,

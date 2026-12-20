@@ -1,4 +1,4 @@
-"""Preserve version-bound addenda as history after their exact parent is corrected."""
+"""Current material membership and the history of version-bound addenda."""
 
 from collections import defaultdict
 
@@ -8,6 +8,27 @@ from backend.models.clinical import Report, ReportVersion
 from backend.models.execution import Activity, Task
 
 from .core import rows
+
+
+def report_rounds(s, d):
+    """A shared link applies only to the exact current version."""
+    links = s.links.get(s.versions[d.id][0].id, ())
+    return {d.round_id, *(link.round_id for link in links)}
+
+
+def active_materials(s, documents):
+    """Resolve replacements within one round, never across a shared examination."""
+    versions = {
+        s.versions[d.id][0].id: d
+        for d in documents
+        if d.kind in ("RECHECK", "SUPPLEMENT") and d.status != "STALE"
+    }
+    replaced = {
+        s.versions[d.id][0].parent_id
+        for d in versions.values()
+        if d.kind == "SUPPLEMENT"
+    }
+    return {vid: d for vid, d in versions.items() if vid not in replaced}, versions
 
 
 def retire_addenda(ctx, patient_id, original_id):

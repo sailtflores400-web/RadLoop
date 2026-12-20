@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { RoundView } from '@/contracts/clinical'
-import { dateText } from './arrangement'
+import { dateText, receiptLabel } from './arrangement'
 
 export function useRoundChoice(rows: RoundView[] | undefined, requested?: string) {
   const choices = (rows ?? []).flatMap((r) =>
@@ -11,6 +11,7 @@ export function useRoundChoice(rows: RoundView[] | undefined, requested?: string
             roundId: r.id,
             status: r.task.status,
             needsSupplement: r.task.needsSupplement,
+            receipt: receiptLabel(r),
             patient: r.patient.name,
             identifier: r.target.identifier,
             title: r.target.label + ' · 第 ' + r.sequence + ' 轮',

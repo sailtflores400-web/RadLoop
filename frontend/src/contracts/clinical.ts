@@ -323,6 +323,10 @@ export const planPublication = z.strictObject({
 export const roundView = round.extend({
   published: planPublication.nullable().optional(),
   examinedAt: date.nullable().optional(),
+  materialReceipt: z
+    .enum(['NONE', 'PENDING_CHECK', 'VERIFIED'])
+    .describe('仅患者有材料读取权限时返回本轮有效材料收件状态。核对通过不表示已送审或医生已评价')
+    .optional(),
   patient: patientRef,
   target,
   plan,

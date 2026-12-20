@@ -23,7 +23,7 @@ import { Info, Blank, Status } from '@/components/common/Views'
 import { Command } from '@/components/forms/Command'
 import { Attachments } from '@/components/business/Attachments'
 import { fmt, periodText } from '@/utils/period'
-import { dateText, progressLabel, roundPath } from './arrangement'
+import { dateText, progressLabel, receiptLabel, receiptNotice, roundPath } from './arrangement'
 import { currentMaterials } from '@/utils/materials'
 import type { Appointment, RoundDetail } from '@/contracts/clinical'
 
@@ -107,13 +107,14 @@ function Progress({ r }: { r: RoundDetail }) {
       : mockEnabled
         ? r.receipt
         : null,
-    doc = currentMaterials(r.reports)[0]
+    doc = currentMaterials(r.reports)[0],
+    received = receiptLabel(r)
   const steps: [string, string | undefined | null][] = [
     ['医生发布计划', fmt(r.published?.createdAt ?? r.plan.createdAt)],
     ['安排回执', receipt?.receivedAt ? fmt(receipt.receivedAt) : receipt ? '等待确认' : '暂无本版回执'],
     ['预约登记', ap?.date],
     ['检查登记', r.examinedAt ?? (doc?.status === 'VERIFIED' ? doc.examDate : null)],
-    ['提交报告', doc ? fmt(doc.createdAt) : null],
+    ['提交报告', received ?? (doc ? fmt(doc.createdAt) : null)],
     [
       '医生审核',
       r.resultUnderReview
@@ -133,7 +134,7 @@ function Progress({ r }: { r: RoundDetail }) {
       ? 8
       : r.task?.status === 'PENDING_REVIEW' || r.resultUnderReview
         ? 6
-        : doc || r.examinedAt || r.task?.needsSupplement
+        : received || doc || r.examinedAt || r.task?.needsSupplement
           ? 5
           : ap
             ? 4
@@ -173,9 +174,7 @@ export function PatientRound() {
         const change = r.changes.find((c) => ['PENDING', 'PROCESSING'].includes(c.status))
         const active = r.task?.status === 'IN_PROGRESS'
         const open = r.requests.find((q) => q.status === 'OPEN')
-        const materials = currentMaterials(r.reports)
-        const checking = materials.some((d) => d.status === 'PENDING_CHECK' || d.status === 'SUBMITTED')
-        const submitted = r.requests.some((q) => q.status === 'SUBMITTED')
+        const received = receiptNotice(r)
         return (
           <div className="stack">
             <Card title={r.plan.exam} extra={<Tag>第 {r.sequence} 轮</Tag>}>
@@ -240,14 +239,9 @@ export function PatientRound() {
             {active &&
               !open &&
               canReport &&
-              (checking ? (
-                <Alert
-                  title={submitted ? '补充材料已提交' : '材料已提交'}
-                  content="请等待护士核对。如需补充，会在这里说明。"
-                />
-              ) : materials.length > 0 ? (
-                <Alert content="请等待医护人员处理已交材料，医生审核通过后才能完成本轮。" />
-              ) : r.examinedAt ? (
+              (received ? (
+                <Alert {...received} />
+              ) : r.examinedAt && r.materialReceipt === 'NONE' ? (
                 <Alert content="已登记检查日期，拿到报告后请上传本轮材料。" />
               ) : null)}
             {r.receipt?.status === 'PENDING' && r.caseId && (
@@ -279,12 +273,12 @@ export function PatientRound() {
                     <Button
                       size="large"
                       long
-                      type="primary"
+                      type={received ? 'secondary' : 'primary'}
                       icon={<IconUpload />}
                       disabled={!active}
                       onClick={() => navigate('/patient/upload?round=' + id)}
                     >
-                      上传报告
+                      {received ? '另交其他材料' : '上传报告'}
                     </Button>
                   )}
                 </div>
@@ -341,7 +335,6 @@ export function PatientRound() {
                   </p>
                   <div className="pre mb">{d.current.content}</div>
                   <Attachments files={d.files} />
-                  {d.checkNote && <p className="muted mt">核对意见　{d.checkNote}</p>}
                 </Card>
               ))}
           </div>

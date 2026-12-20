@@ -209,7 +209,7 @@ def round_view(s, r):
     plan = s.plans[r.id][0]
     t = s.task_for.get(r.id)
     pub = next((p for p in s.round_pubs[r.id] if p.status == "PUBLISHED"), None)
-    return dict(
+    data = dict(
         **round_data(s, r),
         patient=s.patient_ref(r.patient_id),
         target=s.target_view(s.targets[r.target_id]),
@@ -222,6 +222,9 @@ def round_view(s, r):
         if t and t.examination_id
         else None,
     )
+    if s.role == "PATIENT" and "report.read" in s.grants and r.id in s.rounds:
+        data["materialReceipt"] = s.material_receipts.get(r.id, "NONE")
+    return data
 
 
 def recommendation(s, rec):

@@ -10,21 +10,15 @@ from .core import get, one, rows
 from .documents import has_supplement, in_round, refresh_pending_suggestions
 from .inference_input import latest
 from .jobs import recheck
+from .material_lineage import active_materials
 from .plans import current_plan, decision
 from .scope import Scope
 
 
 def materials(s, r, ids):
-    docs = [
-        d
-        for d in s.reports.values()
-        if d.kind in ("RECHECK", "SUPPLEMENT")
-        and d.status != "STALE"
-        and in_round(s, d, r.id)
-    ]
-    versions = {s.versions[d.id][0].id: d for d in docs}
-    replaced = {s.versions[d.id][0].parent_id for d in docs if d.kind == "SUPPLEMENT"}
-    active = {vid: d for vid, d in versions.items() if vid not in replaced}
+    active, versions = active_materials(
+        s, (d for d in s.reports.values() if in_round(s, d, r.id))
+    )
     require(
         ids and len(ids) == len(set(ids)) and set(ids) == set(active),
         "材料集已变化，请重新核对全部当前版本",

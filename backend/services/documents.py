@@ -24,6 +24,7 @@ from .files import attach, file_view
 from .inference_input import latest
 from .jobs import enqueue, recheck, signed_candidates
 from .longitudinal import source_rounds, source_versions
+from .material_lineage import report_rounds
 from .query import match, page
 from .scope import Scope
 
@@ -75,9 +76,7 @@ def report_view(s, d, rid=None, version=None):
 
 
 def in_round(s, d, rid):
-    return d.round_id == rid or any(
-        link.round_id == rid for link in s.links.get(s.versions[d.id][0].id, [])
-    )
+    return d.round_id == rid or rid in report_rounds(s, d)
 
 
 def reports(ctx, q, key):

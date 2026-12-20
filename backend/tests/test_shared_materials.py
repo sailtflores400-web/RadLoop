@@ -37,10 +37,13 @@ def pair(doctor, nurse, bound):
 
 def test_shared_parent_supports_independent_supplements(doctor, nurse, bound):
     p, right, task, left, other, vid = pair(doctor, nurse, bound)
+    assert p.get(right)["materialReceipt"] == "VERIFIED"
+    assert p.get(left)["materialReceipt"] == "NONE"
     doctor.post(
         left + "/report-links",
         version(doctor.get(left), reportVersionId=vid, comment="共享同次检查"),
     )
+    assert p.get(left)["materialReceipt"] == "VERIFIED"
     for path in [right, left]:
         doctor.post(
             path + "/supplement-requests",
@@ -54,12 +57,17 @@ def test_shared_parent_supports_independent_supplements(doctor, nurse, bound):
         signed_at="2026-09-13T11:30:00+08:00",
     )
     assert p.get(left)["task"]["needsSupplement"]
+    assert p.get(left)["materialReceipt"] == "VERIFIED"
+    assert p.get(right)["materialReceipt"] == "PENDING_CHECK"
+    assert not p.get(right)["task"]["needsSupplement"]
     positive = "左肺下叶结节与原片对照稳定。"
     left_doc = submit(p, left, positive, vid, signed_at="2026-09-13T11:30:00+08:00")
     sid = deliver(nurse, left, other, left_doc)
     verify(doctor, left, sid, positive)
     doctor.post(left + "/completion-reviews", completion(doctor.get(left), sid))
     assert p.get(left)["result"] and not p.get(right)["result"]
+    assert p.get(left)["materialReceipt"] == "VERIFIED"
+    assert p.get(right)["materialReceipt"] == "PENDING_CHECK"
     assert nurse.get(task)["status"] == "IN_PROGRESS"
     assert doctor.get(right_doc)["status"] == "PENDING_CHECK"
     assert sid not in str(doctor.get(right))
@@ -76,6 +84,91 @@ def test_shared_parent_supports_independent_supplements(doctor, nurse, bound):
             == 1
         )
         assert len(list(db.scalars(select(Link)))) == 1
+
+
+def test_proxy_receipt_does_not_release_internal_materials(doctor, nurse, bound):
+    pid, patient = bound
+    url, task = setup(doctor, pid, nurse)
+    assert patient.get(url)["materialReceipt"] == "NONE"
+    text = "护士代交的院内原文，仅限医护核实。"
+    path = submit(nurse, url, text)
+    internal = nurse.get(path)
+    fid = internal["files"][0]["id"]
+    vid = internal["current"]["id"]
+    patient.get(path, status=403)
+    patient.get("/files/" + fid, status=403)
+    assert "materialReceipt" not in doctor.get(url)
+    assert "materialReceipt" not in nurse.get(url)
+
+    def check(expected):
+        detail = patient.get(url)
+        assert not detail["reports"] and not detail["result"]
+        for row in (
+            detail,
+            patient.get("/rounds")["items"][0],
+            patient.get("/dashboard")["rounds"][0],
+        ):
+            assert row["materialReceipt"] == expected
+            for private in (
+                text,
+                internal["code"],
+                internal["id"],
+                vid,
+                fid,
+                "院内核对意见",
+            ):
+                assert private not in str(row)
+
+    check("PENDING_CHECK")
+    nurse.post(
+        path + "/checks", version(internal, matches=True, comment="院内核对意见")
+    )
+    check("VERIFIED")
+    withdrawn = doctor.post(
+        url + "/withdraw", version(doctor.get(url), reason="重新核实")
+    )
+    patient.get(url, status=403)
+    assert (
+        not patient.get("/rounds")["items"] and not patient.get("/dashboard")["rounds"]
+    )
+    doctor.post(url + "/publications", version(withdrawn))
+    check("VERIFIED")
+    old = patient.get(url)["task"]
+    another = submit(patient, url, "本人另有一份独立材料。")
+    assert patient.get(url)["materialReceipt"] == "PENDING_CHECK"
+    assert len(patient.get(url)["reports"]) == 1
+    assert patient.get(url)["task"]["version"] > old["version"]
+    nurse.post(
+        task + "/submit-review",
+        version(nurse.get(task), reportVersionIds=[vid], comment="缺少新件"),
+        status=409,
+    )
+    nurse.post(
+        another + "/checks",
+        version(nurse.get(another), matches=True, comment="院内核对意见"),
+    )
+    assert patient.get(url)["materialReceipt"] == "VERIFIED"
+    assert "院内核对意见" not in str(patient.get(url))
+    patient.post(
+        "/patient-bindings/unbind", version(patient.get("/auth/me"), reason="本人申请")
+    )
+    patient.get(url, status=401)
+
+
+def test_correction_expires_only_the_link_to_the_previous_version(doctor, nurse, bound):
+    p, right, _, left, _, vid = pair(doctor, nurse, bound)
+    doctor.post(
+        left + "/report-links",
+        version(doctor.get(left), reportVersionId=vid, comment="同次检查"),
+    )
+    assert p.get(left)["materialReceipt"] == "VERIFIED"
+    doc = next(d for d in doctor.get(right)["reports"] if d["current"]["id"] == vid)
+    correct(doctor, doc, "院内更正后待重新核对。", [])
+    assert p.get(right)["materialReceipt"] == "PENDING_CHECK"
+    assert not p.get(right)["reports"]
+    assert p.get(left)["materialReceipt"] == "NONE"
+    assert p.get(left)["examinedAt"] == p.get(right)["examinedAt"]
+    assert "院内更正后" not in str(p.get("/dashboard"))
 
 
 def test_link_cannot_replace_recorded_exam(doctor, nurse, bound):

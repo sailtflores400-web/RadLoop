@@ -12,7 +12,7 @@ import { Blank, PageTitle } from '@/components/common/Views'
 import { useMe } from '@/stores/session'
 import type { RoundDetail } from '@/contracts/clinical'
 import { useRoundChoice } from './useRoundChoice'
-import { roundPath } from './arrangement'
+import { receiptNotice, roundPath } from './arrangement'
 import { fmt } from '@/utils/period'
 
 export function UploadReport() {
@@ -43,8 +43,9 @@ function ChooseRound({ initial }: { initial?: string }) {
                 dropdownMenuClassName="round-options"
                 onChange={choose}
                 options={options.map((c) => ({
-                  label:
-                    (nurse ? c.patient + ' · ' : '') + (c.needsSupplement ? '待补材料 · ' : '') + c.label,
+                  label: [nurse && c.patient, c.needsSupplement ? '待补材料' : c.receipt, c.label]
+                    .filter(Boolean)
+                    .join(' · '),
                   value: c.value,
                 }))}
               />
@@ -89,6 +90,7 @@ function UploadForm({ round: r, label }: { round: RoundDetail; label: string }) 
   )
   const parents = currentMaterials(r.reports)
   const request = r.requests.find((q) => q.status === 'OPEN')
+  const received = receiptNotice(r)
   const requested = request?.reportVersionId
   const initial = requested ?? (parents.length === 1 ? parents[0].current.id : undefined)
   const [parent, setParent] = useState<string | undefined>(initial ?? undefined)
@@ -99,6 +101,7 @@ function UploadForm({ round: r, label }: { round: RoundDetail; label: string }) 
     task.id,
     task.version,
     r.plan.id,
+    r.materialReceipt,
     request?.id,
     requested,
     ...parents.map((p) => p.current.id).sort(),
@@ -112,6 +115,7 @@ function UploadForm({ round: r, label }: { round: RoundDetail; label: string }) 
         {me.role === 'NURSE' && r.patient.name + ' · '}
         {label}
       </p>
+      {!request && received && <Alert className="mb" {...received} />}
       {request && (
         <Alert
           type="warning"
