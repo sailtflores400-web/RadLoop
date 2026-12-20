@@ -38,6 +38,8 @@ test('多条匹配预约必须可由主管选择，同一项目仅空格不同',
   })
   await click(doc, '仅确认计划')
   await click(doc, '登记任务')
+  await expect(m).toContainText('2 条匹配预约')
+  await expect(m).toContainText('核实匹配预约')
   const registration = doc.waitForResponse(
     (r) => r.request().method() === 'POST' && r.url().endsWith('/followup-tasks'),
   )
