@@ -56,7 +56,7 @@ def current_plan(ctx, r, active=True):
     return plan
 
 
-def check_source(ctx, pid, source):
+def check_source(ctx, pid, source, *, scope=None):
     if source:
         ctx.can("report.read")
         v = get(ctx.db, ReportVersion, source)
@@ -64,7 +64,9 @@ def check_source(ctx, pid, source):
         valid(
             d.patient_id == pid and d.status == "VERIFIED", "请选择当前档案的核验版本"
         )
-        require(latest(ctx.db, d).id == source, "依据已更正，请刷新")
+        # A review already loaded the authorized versions under this transaction.
+        current = scope.versions[d.id][0] if scope else latest(ctx.db, d)
+        require(current.id == source, "依据已更正，请刷新")
 
 
 def check_versions(ctx, pid, ids, *, verified=False):

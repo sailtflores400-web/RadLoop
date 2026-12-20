@@ -19,6 +19,7 @@ from .plans import (
     public_version,
 )
 from .responsibility import interval
+from .scope import Scope
 
 
 def review(ctx, b, key):
@@ -31,10 +32,11 @@ def review(ctx, b, key):
         "须先核对检查并递交医生",
     )
     clear_for_review(ctx, t)
-    active, versions = materials(ctx, r, b["evidenceIds"])
+    s = Scope(ctx, r.patient_id)
+    active, versions = materials(s, r, b["evidenceIds"])
     facts = review_facts(ctx, r, t)
     if ctx.operation == "confirmTarget":
-        quotes = target_review(ctx, r, plan, active, b)
+        quotes = target_review(s, r, plan, active, b)
         ctx.change(r)
         decision(
             ctx,
@@ -55,7 +57,7 @@ def review(ctx, b, key):
             Decision.round_id == r.id,
             Decision.decision == "CONFIRM_TARGET",
         )
-        require_verification(ctx, r, plan, t, active, versions, facts, verified)
+        require_verification(s, r, plan, t, active, versions, facts, verified)
         require(
             not one(
                 ctx.db,

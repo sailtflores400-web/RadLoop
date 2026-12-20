@@ -248,9 +248,9 @@ def verification(s, r, task, decisions):
     if not task or task.status != "PENDING_REVIEW" or not task.examination_id:
         return record
     try:
-        active, versions = materials(s.ctx, r, review.evidence_ids, scope=s)
+        active, versions = materials(s, r, review.evidence_ids)
         require_verification(
-            s.ctx,
+            s,
             r,
             s.plans[r.id][0],
             task,

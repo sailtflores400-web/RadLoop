@@ -46,13 +46,14 @@ def checked_statement(v, q):
     return q["quote"].strip()
 
 
-def preserve(ctx, r, target, supplement, parent):
+def preserve(s, r, target, supplement, parent):
+    ctx = s.ctx
     valid(
         supplement.parent_id == parent["versionId"]
         and get(ctx.db, Report, supplement.report_id).kind == "SUPPLEMENT",
         "只能引用该补充件直接关联的父版",
     )
-    check_source(ctx, r.patient_id, parent["versionId"])
+    check_source(ctx, r.patient_id, parent["versionId"], scope=s)
     # Never bypass a current statement about this target by selecting another
     # sentence in the supplement. A future instruction is not an assessment.
     require(
@@ -62,8 +63,9 @@ def preserve(ctx, r, target, supplement, parent):
     return get(ctx.db, ReportVersion, parent["versionId"])
 
 
-def reference(ctx, r, vid, quote, *, anchor=False):
-    check_source(ctx, r.patient_id, vid)
+def reference(s, r, vid, quote, *, anchor=False):
+    ctx = s.ctx
+    check_source(ctx, r.patient_id, vid, scope=s)
     v = get(ctx.db, ReportVersion, vid)
     d = get(ctx.db, Report, v.report_id)
     valid(unique_text(v.content, quote), "对照原句缺失或重复")
@@ -104,7 +106,7 @@ def assessment_statement(ctx, target, v, q, statement):
     return statement
 
 
-def recheck_assessments(ctx, r, plan, active, quotes):
+def recheck_assessments(s, r, plan, active, quotes):
     # Re-use the same review checks on the signed snapshot. Only the current
     # target set and evidence are authoritative for an unfinished round.
     stored = {q["versionId"]: q for q in quotes}
@@ -121,7 +123,7 @@ def recheck_assessments(ctx, r, plan, active, quotes):
     require(len(stored) <= 1, "请重新核实对照依据", "REVIEW_REQUIRED")
     bridge = next(iter(stored.values()), {})
     target_review(
-        ctx,
+        s,
         r,
         plan,
         active,
@@ -136,7 +138,8 @@ def recheck_assessments(ctx, r, plan, active, quotes):
     )
 
 
-def target_review(ctx, r, plan, active, b):
+def target_review(s, r, plan, active, b):
+    ctx = s.ctx
     target = get(ctx.db, Target, r.target_id)
     valid(b.get("targetId") == target.id, "请明确核实当前目标标识")
     spans = b.get("attribution", [])
@@ -157,7 +160,7 @@ def target_review(ctx, r, plan, active, b):
         if "preserved" in q:
             current = dict(q)
             q = current.pop("preserved")
-            v = preserve(ctx, r, target, v, q)
+            v = preserve(s, r, target, v, q)
             statement = checked_statement(v, q)
             quotes.append(dict(current, preservedVersionId=v.id))
         statement = assessment_statement(ctx, target, v, q, statement)
@@ -174,7 +177,7 @@ def target_review(ctx, r, plan, active, b):
             "请引用本轮计划的依据版本",
         )
         anchor = reference(
-            ctx, r, b["anchorVersionId"], b.get("anchorQuote"), anchor=True
+            s, r, b["anchorVersionId"], b.get("anchorQuote"), anchor=True
         )
         quotes.append(anchor)
         d = get(
@@ -184,7 +187,7 @@ def target_review(ctx, r, plan, active, b):
         comparisons = unmatched(comparisons, anchor_date)
     if comparisons or b.get("comparisonVersionId"):
         require(b.get("comparisonVersionId"), "对照时间不同，请提供同目标对照依据")
-        bridge = reference(ctx, r, b["comparisonVersionId"], b.get("comparisonQuote"))
+        bridge = reference(s, r, b["comparisonVersionId"], b.get("comparisonQuote"))
         bv = get(ctx.db, ReportVersion, bridge["versionId"])
         bd = get(ctx.db, Report, bv.report_id)
         day = get(ctx.db, Examination, bd.examination_id).exam_date
@@ -226,8 +229,9 @@ def review_facts(ctx, r, t):
     }
 
 
-def require_verification(ctx, r, plan, t, active, versions, facts, verified):
+def require_verification(s, r, plan, t, active, versions, facts, verified):
     """Same evidence check for the doctor’s review indicator and locked command."""
+    ctx = s.ctx
     require(
         verified
         and verified.doctor_id == ctx.actor
@@ -246,4 +250,4 @@ def require_verification(ctx, r, plan, t, active, versions, facts, verified):
         (span["versionId"] for span in verified.snapshot["quotes"]),
         verified=True,
     )
-    recheck_assessments(ctx, r, plan, active, verified.snapshot["quotes"])
+    recheck_assessments(s, r, plan, active, verified.snapshot["quotes"])
