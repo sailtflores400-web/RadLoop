@@ -10,6 +10,7 @@ from .assessment_text import (
     affects_parent,
     assessment_supported,
     comparison_dates,
+    contains_name,
     correction,
     mentions,
     unmatched,
@@ -72,7 +73,13 @@ def reference(s, r, vid, quote, *, anchor=False):
     at = v.content.index(quote)
     full_statement(v.content, at, at + len(quote))
     target = get(ctx.db, Target, r.target_id)
-    if mentions(target, v.content) or len(v.target_ids) > 1:
+    # A partial code in a linked document must not activate the fallback for
+    # a single linked target with *no* location text.
+    if (
+        target.label in v.content
+        or target.identifier in v.content
+        or len(v.target_ids) > 1
+    ):
         valid(mentions(target, quote), "请引用明确关联当前目标的原句")
     if anchor and not v.target_ids and not d.round_id:
         valid(
@@ -166,7 +173,7 @@ def target_review(s, r, plan, active, b):
         statement = assessment_statement(ctx, target, v, q, statement)
         if len(duplicates) > 1:
             require(
-                target.identifier in q["quote"],
+                contains_name(q["quote"], target.identifier),
                 "同部位多个目标，需补充唯一病灶标识后复核",
             )
         comparisons.update(comparison_dates(target, statement))

@@ -360,23 +360,11 @@ def test_omitted_addendum_reversal_requires_review(
         assert doc.get(url)["task"]["status"] == "PENDING_REVIEW"
 
 
-@pytest.mark.parametrize(
-    "site,valid",
-    [
-        ("右肺上叶后段结节", True),
-        ("右肺上叶前段结节", False),
-        ("左肺上叶后段结节", False),
-        ("右肺上叶结节", False),
-    ],
-)
-def test_specific_segment_in_anchor_and_current_material(
-    doctor, nurse, bound, site, valid
-):
+def named_material(doctor, nurse, bound, label, site):
     from .test_plans import plan, register
     from .test_records import sign, target
 
     pid, patient = bound
-    label = "右肺上叶后段结节"
     obj = target(doctor, pid, label)
     anchor = label + "，建议复查。"
     original = sign(doctor, pid, obj["id"], anchor)
@@ -394,13 +382,33 @@ def test_specific_segment_in_anchor_and_current_material(
     prefix = "虚构资料𠮷。"
     line = site + "与既往同层比较大小稳定。"
     vid = deliver(nurse, url, path, submit(patient, url, prefix + line))
+    return url, vid, {"quote": line, "start": len(prefix), "anchor": anchor}
+
+
+@pytest.mark.parametrize(
+    "label,site,valid",
+    [
+        ("右肺上叶后段结节", "右肺上叶后段结节", True),
+        ("右肺上叶后段结节", "右肺上叶前段结节", False),
+        ("右肺上叶后段结节", "左肺上叶后段结节", False),
+        ("右肺上叶后段结节", "右肺上叶结节", False),
+        ("右肺上叶结节1", "右肺上叶结节10", False),
+        ("右肺上叶结节１", "右肺上叶结节１０", False),
+        ("右肺上叶结节A", "右肺上叶结节AB", False),
+        ("右肺上叶结节1", "右肺上叶结节1", True),
+        ("右肺上叶结节A", "右肺上叶结节A", True),
+    ],
+)
+def test_specific_segment_in_anchor_and_current_material(
+    doctor, nurse, bound, label, site, valid
+):
+    _, patient = bound
+    url, vid, citation = named_material(doctor, nurse, bound, label, site)
     reply = verify(
         doctor,
         url,
         vid,
-        line,
-        start=len(prefix),
-        anchor=anchor,
+        **citation,
         status=200 if valid else 409,
     )
     if not valid:
@@ -411,6 +419,27 @@ def test_specific_segment_in_anchor_and_current_material(
         status=200 if valid else 409,
     )
     assert bool(patient.get(url)["result"]) is valid
+
+
+def test_old_prefix_review_cannot_complete_another_numbered_target(
+    doctor, nurse, bound, monkeypatch
+):
+    _, patient = bound
+    url, vid, citation = named_material(
+        doctor, nurse, bound, "右肺上叶结节1", "右肺上叶结节10"
+    )
+    with monkeypatch.context() as previous:
+        previous.setattr(
+            "backend.services.assessment_text.mentions",
+            lambda target, text: target.label in text,
+        )
+        verify(doctor, url, vid, **citation)
+    current = doctor.get(url)
+    assert not current["verification"]["current"]
+    assert current["verification"]["citations"]
+    doctor.post(url + "/completion-reviews", completion(current, vid), status=409)
+    assert doctor.get(url)["task"]["status"] == "PENDING_REVIEW"
+    assert not patient.get(url)["result"]
 
 
 @pytest.mark.parametrize("flip", [True, False])

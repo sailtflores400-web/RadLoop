@@ -69,11 +69,24 @@ export function currentEvidence(db: DB, roundId: string) {
       ),
   )
 }
-// Only explicit contradictions in the local demo. Real verification also
-// checks the selected sentence, report history, ledger and task snapshot.
-// The demo catches explicit denials and instruction-only examples. The server
-// validates the full signed sentence, current material set and attribution.
+// The demo catches explicit conflicts, including a longer code that only
+// looks like the intended target. The real server also verifies signed spans.
+function onlyPartialCode(text: string, label: string) {
+  if (!label) return false
+  const pair = /[0-9Ａ-Ｚａ-ｚ０-９A-Za-z_]{2}/
+  let index = text.indexOf(label)
+  if (index < 0) return false
+  while (index >= 0) {
+    const end = index + label.length
+    const left = index > 0 && pair.test(text.slice(index - 1, index + 1))
+    const right = pair.test(text.slice(end - 1, end + 1))
+    if (!left && !right) return false
+    index = text.indexOf(label, index + 1)
+  }
+  return true
+}
 export function deniesAssessment(v: Pick<ReportVersion, 'content'>, label: string) {
+  if (onlyPartialCode(v.content, label)) return true
   const text = v.content.replace(/\s|本次|此次/g, '')
   if (
     /未(?:见明确|被|能|作出?)?(?:评价|评估|对照)|(?:没有|无法)(?:评价|评估)|(?:未|不)在(?:扫描|检查)范围|未(?:被|予)?(?:提及|描述)(?=$|[。；，])|仅列为复查对象/.test(

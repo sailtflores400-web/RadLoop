@@ -40,9 +40,7 @@ def replacements(candidates, target):
         if c.cites_target(target, c.fact):
             for q in c.fact["evidence"]:
                 key = location(c, q)
-                if key[0] == c.version.id and (
-                    target.label in key[-1] or target.identifier in key[-1]
-                ):
+                if c.names_target(target, q):
                     sources[key].add(c.identity)
     retired = set()
     pending = set()
@@ -123,8 +121,7 @@ def reconcile_next(chart, r, groups, pending):
         for c, proposal in suggestions
         if c.cites_target(target, proposal)
         for q in proposal["evidence"]
-        if c.job.mapping[q["ref"]] == c.version.id
-        and (target.label in q["quote"] or target.identifier in q["quote"])
+        if c.names_target(target, q)
     }
     if withdrawals:
         matched = all(

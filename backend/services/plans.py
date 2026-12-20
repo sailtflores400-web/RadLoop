@@ -17,6 +17,7 @@ from backend.models.execution import Appointment, Reschedule, Task
 from backend.models.work import Finding
 
 from .archive import new_target
+from .assessment_text import contains_name
 from .cases import check_basis
 from .core import LIVE, coverage, get, one, rows
 from .facts import exam_key
@@ -110,8 +111,8 @@ def check_plan_source(ctx, pid, tid, vid, label):
     else:
         # Explicit human attribution is checked again against the anchor quote at review.
         valid(
-            label in v.content
-            or (tid and get(ctx.db, Target, tid).identifier in v.content),
+            contains_name(v.content, label)
+            or (tid and contains_name(v.content, get(ctx.db, Target, tid).identifier)),
             "未关联目标的原件须明确记载该目标或标识",
         )
 

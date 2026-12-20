@@ -129,6 +129,45 @@ def test_same_label_on_two_linked_targets_is_ambiguous(ai):
     assert not d["targetId"] and not d["planSuggestion"]
 
 
+@pytest.mark.parametrize("suffix", ("", "0", "0-truncated"))
+def test_numbered_subject_must_match_the_signed_instruction(ai, suffix):
+    from .test_records import target
+
+    pid, _ = record(ai)
+    label = "右肺上叶结节1"
+    item = target(ai, pid, label)
+    ledger(ai, item)
+    sentence = f"建议2026年9月复查胸部 CT，对照{label}"
+    full = sentence + ("0" if suffix else "") + "。"
+    sign(ai, pid, item["id"], full)
+    quote = sentence if suffix.endswith("truncated") else full
+    respond([candidate(quote, target=label)])
+    (issue,) = findings(ai, pid)
+    detail = ai.get("/audit-findings/" + issue["id"])
+    assert detail["kind"] == ("DATA_GAP" if suffix else "MISSING")
+    assert (detail["assessment"]["match"] == "MATCH") is (not suffix)
+    assert bool(detail["planSuggestion"]) is (not suffix)
+    assert calls(pid) == 1 and ai.get("/rounds")["total"] == 0
+
+
+@pytest.mark.parametrize("shared", [True, False])
+def test_number_before_a_date_remains_a_separate_subject(ai, shared):
+    from .test_records import target
+
+    pid, _ = record(ai)
+    first = target(ai, pid, "右肺上叶结节1")
+    label = "右肺上叶结节10"
+    other = target(ai, pid, label)
+    ledger(ai, other)
+    names = label + ("、右肺上叶结节1" if shared else "")
+    instruction = f"建议{names} 2026年9月复查胸部 CT。"
+    sign(ai, pid, None, instruction, targetIds=[first["id"], other["id"]])
+    respond([candidate(instruction, target=label)])
+    (issue,) = findings(ai, pid)
+    assert issue["kind"] == ("DATA_GAP" if shared else "MISSING")
+    assert calls(pid) == 1 and ai.get("/rounds")["total"] == 0
+
+
 def test_corrected_report_keeps_history_but_retires_target_advice(ai):
     from .test_target_integrity import correct
 

@@ -84,8 +84,32 @@ _VISIT_ONLY = re.compile(
 )
 
 
-def mentions(target, text):
-    return target.label in text or target.identifier in text
+_CODE_PAIR = re.compile(r"[\dA-Za-zＡ-Ｚａ-ｚ_]{2}")
+
+
+def contains_name(text: str, name: str, start: int = 0, end: int | None = None) -> bool:
+    """Do not read 结节1 out of 结节10, even when the citation cuts off the 0.
+
+    Use the original text on both sides of the cited span. A word boundary
+    would also reject ordinary Chinese predicates such as 结节1较前稳定.
+    """
+    if not name:
+        return False
+    at = text.find(name, start, end)
+    while at != -1:
+        stop = at + len(name)
+        left = at and _CODE_PAIR.fullmatch(text[at - 1 : at + 1])
+        right = _CODE_PAIR.fullmatch(text[stop - 1 : stop + 1])
+        if not left and not right:
+            return True
+        at = text.find(name, at + 1, end)
+    return False
+
+
+def mentions(target, text, start=0, end=None):
+    return contains_name(text, target.label, start, end) or contains_name(
+        text, target.identifier, start, end
+    )
 
 
 def correction(statement):

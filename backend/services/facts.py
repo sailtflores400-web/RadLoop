@@ -11,6 +11,7 @@ from backend.models.clinical import (
 )
 from backend.models.work import Job, Result
 
+from .assessment_text import contains_name, mentions
 from .core import digest
 
 
@@ -138,15 +139,21 @@ class Candidate:
             and self.targets[tid].label == self.fact.get("target")
         ]
 
+    def names_target(self, target, citation):
+        return self.job.mapping[citation["ref"]] == self.version.id and mentions(
+            target, self.version.content, citation["start"], citation["end"]
+        )
+
     def cites_target(self, target, fact):
         return fact.get("target") == target.label and any(
-            target.label in text or target.identifier in text
-            for text in self.current_quotes(fact)
+            self.names_target(target, q) for q in fact["evidence"]
         )
 
     def _named_subject(self, fact, target, statement, preceding):
-        if exam_key(fact["target"]) in statement or (
-            target and target.identifier in statement
+        if (
+            contains_name(statement, fact["target"])
+            or contains_name(exam_key(statement), exam_key(fact["target"]))
+            or (target and contains_name(statement, target.identifier))
         ):
             return True
         # A separate subject line is usable only when the report is linked
@@ -209,13 +216,20 @@ class Candidate:
                 # or cut an explicit condition out of a verbatim citation.
                 left = _BREAK.split(before)[-1]
                 right = _BREAK.split(after, maxsplit=1)[0]
-                statement = exam_key(left + timing["raw"] + right)
+                instruction = left + timing["raw"] + right
+                statement = exam_key(instruction)
                 if (
                     not self._named_subject(
-                        fact, target, statement, before[: len(before) - len(left)]
+                        fact, target, instruction, before[: len(before) - len(left)]
                     )
                     or not exam_present(exam, statement)
-                    or any(exam_key(t) in statement for t in peers)
+                    # Compacting "结节1 2026年" would join a peer's number
+                    # to the date. Check both the signed and compact forms.
+                    or any(
+                        contains_name(instruction, t)
+                        or contains_name(statement, exam_key(t))
+                        for t in peers
+                    )
                     or _QUALIFIED.search(statement)
                     or re.search(
                         r"\d{4}(?:年|-)[0-9]{1,2}", exam_key(left + "，" + right)
