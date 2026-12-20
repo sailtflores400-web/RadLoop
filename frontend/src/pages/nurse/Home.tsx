@@ -8,7 +8,6 @@ import { Async } from '@/pages/exception/Exception'
 import { Metrics, TodoRows, WorkTodos } from '@/components/business/Overview'
 import { Chart } from '@/components/charts/Charts'
 import { PageTitle, More, Status, Blank } from '@/components/common/Views'
-import { fmt } from '@/utils/period'
 export default function NurseHome() {
   const me = useMe(),
     query = useData('dashboard', () => dashboardService.getOverview())
@@ -29,11 +28,11 @@ export default function NurseHome() {
           <Metrics items={d.metrics} />
           <div className="section-grid wide-left">
             <WorkTodos data={d} />
-            <Card title="近期预约" extra={<More to="/nurse/appointments" />}>
+            <Card title="已预约的检查" extra={<More to="/nurse/appointments" />}>
               {d.appointments.slice(0, 5).map((a) => (
                 <Link key={a.id} to={'/nurse/tasks/' + a.roundId} className="appointment-row">
                   <span>
-                    <IconClockCircle /> {fmt(a.date, 'MM/DD')}　{a.slot}
+                    <IconClockCircle /> {a.date}　{a.slot}
                   </span>
                   <b>{a.patient.name}</b>
                   <small>{a.exam}</small>

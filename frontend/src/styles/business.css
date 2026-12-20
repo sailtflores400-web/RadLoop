@@ -184,7 +184,12 @@ button.metric:hover {
   color: var(--soft);
 }
 .appointment-row {
-  gap: 18px;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  overflow-wrap: anywhere;
+}
+.appointment-row b {
+  max-width: 100%;
 }
 .appointment-row > span {
   min-width: 130px;
