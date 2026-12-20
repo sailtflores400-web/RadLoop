@@ -94,6 +94,12 @@ test('T1 关闭推理 · 真实数据库四端从零建档到完成', async ({ p
   await expect(booked.locator('.appointment-row')).toContainText('2026-09-10')
   await expect(n.locator('main')).toContainText('申请 2026-09-12')
   await fit(n)
+  const desktop = n.viewportSize()!
+  await n.setViewportSize({ width: 320, height: 812 })
+  const request = n.locator('.todo-row').filter({ hasText: '改期待协调' })
+  await expect(request.getByText(/虚构林女士.*右肺上叶结节.*申请 2026-09-12/)).toBeVisible()
+  await fit(n)
+  await n.setViewportSize(desktop)
   await nav(n, '预约管理')
   await n.locator('.arco-tabs-header-title').filter({ hasText: '改期申请' }).click()
   await click(n, '协调详情')

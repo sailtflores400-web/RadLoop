@@ -165,7 +165,12 @@ button.metric:hover {
 .todo-row .grow {
   display: flex;
   align-items: center;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  overflow-wrap: anywhere;
+}
+.todo-row .grow b {
+  max-width: 100%;
 }
 .todo-row b,
 .appointment-row b {
@@ -405,9 +410,6 @@ button.metric:hover {
   .section-grid.wide-left {
     grid-template-columns: 1.2fr 1fr;
   }
-  .todo-row .grow span {
-    display: none;
-  }
   .ring-labels > div {
     font-size: 12px;
   }
@@ -433,9 +435,6 @@ button.metric:hover {
   .ring-chart {
     justify-content: center;
     gap: 20px;
-  }
-  .todo-row .grow span {
-    display: block;
   }
   .metric {
     padding: 12px 16px;
@@ -469,9 +468,6 @@ button.metric:hover {
   }
   .todo-row {
     gap: 8px;
-  }
-  .todo-row .grow span {
-    display: none;
   }
   .todo-row > .small {
     display: none;

@@ -90,9 +90,9 @@ export function TodoRows({
             >
               {t.kind}
             </Tag>
-            <div className="grow clip">
+            <div className="grow">
               <b>{t.title === t.kind && t.detail ? t.detail : t.title}</b>
-              {t.title !== t.kind && <span className="clip">{t.detail}</span>}
+              {t.title !== t.kind && t.detail && <span>{t.detail}</span>}
             </div>
             <span className="small soft">{fmt(t.at, 'MM-DD')}</span>
             <IconRight />
