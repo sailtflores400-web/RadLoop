@@ -139,9 +139,17 @@ class Candidate:
             and self.targets[tid].label == self.fact.get("target")
         ]
 
+    @property
+    def labels(self):
+        return {t.label for t in self.targets.values()}
+
     def names_target(self, target, citation):
         return self.job.mapping[citation["ref"]] == self.version.id and mentions(
-            target, self.version.content, citation["start"], citation["end"]
+            target,
+            self.version.content,
+            citation["start"],
+            citation["end"],
+            peers=self.labels,
         )
 
     def cites_target(self, target, fact):
@@ -150,9 +158,14 @@ class Candidate:
         )
 
     def _named_subject(self, fact, target, statement, preceding):
+        names = self.labels
         if (
-            contains_name(statement, fact["target"])
-            or contains_name(exam_key(statement), exam_key(fact["target"]))
+            contains_name(statement, fact["target"], peers=names)
+            or contains_name(
+                exam_key(statement),
+                exam_key(fact["target"]),
+                peers=map(exam_key, names),
+            )
             or (target and contains_name(statement, target.identifier))
         ):
             return True
@@ -165,11 +178,16 @@ class Candidate:
         ):
             return False
         previous = preceding.rstrip("。！？；;\n \t\r")
-        return previous.endswith(target.label) and any(
-            self.job.mapping[q["ref"]] == self.version.id
-            and q["start"] <= len(previous) - len(target.label)
-            and q["end"] >= len(previous)
-            for q in fact["evidence"]
+        start = len(previous) - len(target.label)
+        return (
+            start >= 0
+            and contains_name(previous, target.label, start, peers=names)
+            and any(
+                self.job.mapping[q["ref"]] == self.version.id
+                and q["start"] <= len(previous) - len(target.label)
+                and q["end"] >= len(previous)
+                for q in fact["evidence"]
+            )
         )
 
     def proposed_period(self, fact, target=None):

@@ -182,6 +182,19 @@ def test_plan_source_cannot_cross_explicit_target(doctor, bound):
     assert doctor.get("/rounds")["total"] == 0
 
 
+def test_unlinked_source_naming_only_a_more_specific_target(doctor, bound):
+    pid, _ = bound
+    t = target(doctor, pid)
+    target(doctor, pid, "右肺上叶结节乙")
+    d = sign(doctor, pid, None, "建议复查右肺上叶结节乙。")
+    vid = doctor.get("/reports/" + d["id"])["current"]["id"]
+    for suffix in ("", "/drafts"):
+        doctor.post(
+            "/followup-plans" + suffix, {"plan": plan(pid, t["id"], vid)}, status=422
+        )
+    assert doctor.get("/rounds")["total"] == 0
+
+
 def test_manual_attribution_of_unlinked_anchor(doctor, bound, nurse):
     pid, p = bound
     t = target(doctor, pid)

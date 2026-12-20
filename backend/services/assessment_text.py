@@ -1,6 +1,7 @@
 """Conservative exclusions for a cited assessment, never a clinical classifier."""
 
 import re
+from collections.abc import Iterable, Iterator
 
 TERMINATORS = "。！？；\n"
 # Keep the stored quote offsets and selectable sentences unchanged. Pasted
@@ -87,27 +88,54 @@ _VISIT_ONLY = re.compile(
 _CODE_PAIR = re.compile(r"[\dA-Za-zＡ-Ｚａ-ｚ_]{2}")
 
 
-def contains_name(text: str, name: str, start: int = 0, end: int | None = None) -> bool:
+def _name_positions(
+    text: str, name: str, start: int = 0, end: int | None = None
+) -> Iterator[int]:
     """Do not read 结节1 out of 结节10, even when the citation cuts off the 0.
 
     Use the original text on both sides of the cited span. A word boundary
     would also reject ordinary Chinese predicates such as 结节1较前稳定.
     """
     if not name:
-        return False
+        return
     at = text.find(name, start, end)
     while at != -1:
         stop = at + len(name)
         left = at and _CODE_PAIR.fullmatch(text[at - 1 : at + 1])
         right = _CODE_PAIR.fullmatch(text[stop - 1 : stop + 1])
         if not left and not right:
-            return True
+            yield at
         at = text.find(name, at + 1, end)
-    return False
 
 
-def mentions(target, text, start=0, end=None):
-    return contains_name(text, target.label, start, end) or contains_name(
+def contains_name(
+    text: str,
+    name: str,
+    start: int = 0,
+    end: int | None = None,
+    *,
+    peers: Iterable[str] = (),
+) -> bool:
+    """Exclude spans belonging to a different, more specific name in this chart.
+
+    Compare with registered names, never assume the digit after a label is an
+    identifier. '结节5.2mm' is still a measurement without a competing target.
+    Check the whole signed text even if a model cut its quote at '结节'.
+    """
+    longer = {p for p in peers if name != p and name in p}
+    positions = _name_positions(text, name, start, end)
+    if not longer:
+        return next(positions, None) is not None
+    occupied = set()
+    for peer in longer:
+        offsets = tuple(_name_positions(peer, name))
+        for at in _name_positions(text, peer):
+            occupied.update(at + i for i in offsets)
+    return any(i not in occupied for i in positions)
+
+
+def mentions(target, text, start=0, end=None, *, peers=()):
+    return contains_name(text, target.label, start, end, peers=peers) or contains_name(
         text, target.identifier, start, end
     )
 
@@ -126,16 +154,20 @@ def _other_subject(target, text):
     )
 
 
-def _scope(target, line):
+def _scope(target, line, peers=()):
     """A subject may return later in a compound sentence."""
     kept = []
     relevant = None
     # A pasted ASCII semicolon can separate targets within one selectable
     # quote. Keep its original span, including in previously signed reviews.
     for clause in re.split("[，,;]", line):
-        if mentions(target, clause):
+        # A heading for A does not make a finding about A2 applicable to A.
+        other = any(contains_name(clause, p) for p in peers)
+        if mentions(target, clause) and (
+            not other or mentions(target, clause, peers=peers)
+        ):
             relevant = True
-        elif _other_subject(target, clause):
+        elif other or _other_subject(target, clause):
             # "A，与 B 均缩小" explicitly shares a predicate across the comma.
             if relevant and re.match(
                 r"^(?:与|和|及).{1,24}(?:均|皆|都)", clause.strip()
@@ -150,8 +182,8 @@ def _scope(target, line):
     return "，".join(kept) if relevant is not None else ""
 
 
-def current_clause(target, line):
-    scoped = _scope(target, line)
+def current_clause(target, line, peers=()):
+    scoped = _scope(target, line, peers)
     current = scoped
     if future := _FUTURE.search(scoped):
         now = _CURRENT.search(scoped, future.end())
@@ -168,8 +200,8 @@ def current_clause(target, line):
     return current
 
 
-def _present(target, line):
-    current = current_clause(target, line)
+def _present(target, line, peers=()):
+    current = current_clause(target, line, peers)
     predicate = current.replace(target.label, "").replace(target.identifier, "")
     return re.sub(r"[：:、“”（）()\s]|本次|此次|当次|本轮", "", predicate).strip("，")
 
@@ -181,8 +213,8 @@ def _administrative(text):
     )
 
 
-def _has_statement(target, line):
-    predicate = _present(target, line)
+def _has_statement(target, line, peers):
+    predicate = _present(target, line, peers)
     if _other_subject(target, predicate) and re.search(
         rf"(?:仅|只)(?:前者|后者|{_ACTION}|描述|提及|报告)", predicate
     ):
@@ -229,13 +261,14 @@ def new_contradiction(target, before, after):
     )
 
 
-def assessment_supported(target, content, quote, *, replaced=None):
+def assessment_supported(target, content, quote, *, replaced=None, peers=()):
     """Check the cited words and the signed context, including other assertions.
 
     A quoted, superseded clause may be omitted only with a matching direct
     parent. A model-supplied substring alone cannot remove a denial.
     """
     cited = False
+    longer = {p for p in peers if p != target.label and target.label in p}
     for match in _SENTENCES.finditer(content):
         line = match[0]
         start = match.start()
@@ -248,8 +281,9 @@ def assessment_supported(target, content, quote, *, replaced=None):
         left, right = max(quote["start"], start), min(quote["end"], match.end())
         if (
             left < right
-            and _has_statement(target, line)
-            and _has_statement(target, content[left:right])
+            and _has_statement(target, line, longer)
+            and _has_statement(target, content[left:right], longer)
+            and (not longer or mentions(target, content, left, right, peers=longer))
         ):
             cited = True
     return cited

@@ -110,8 +110,9 @@ def check_plan_source(ctx, pid, tid, vid, label):
         valid(tid in v.target_ids, "计划依据与目标不符")
     else:
         # Explicit human attribution is checked again against the anchor quote at review.
+        peers = ctx.db.scalars(select(Target.label).where(Target.patient_id == pid))
         valid(
-            contains_name(v.content, label)
+            contains_name(v.content, label, peers=peers)
             or (tid and contains_name(v.content, get(ctx.db, Target, tid).identifier)),
             "未关联目标的原件须明确记载该目标或标识",
         )

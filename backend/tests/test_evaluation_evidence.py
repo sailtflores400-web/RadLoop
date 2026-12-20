@@ -442,6 +442,77 @@ def test_old_prefix_review_cannot_complete_another_numbered_target(
     assert not patient.get(url)["result"]
 
 
+@pytest.mark.parametrize(
+    "label,peer",
+    [
+        ("右肺上叶结节", "右肺上叶结节2"),
+        ("右肺上叶结节", "右肺上叶结节乙"),
+        ("肺上叶结节", "左肺上叶结节"),
+    ],
+)
+def test_citation_naming_only_a_more_specific_target_cannot_close(
+    doctor, nurse, bound, label, peer
+):
+    from .test_records import target
+
+    pid, patient = bound
+    target(doctor, pid, peer)
+    url, vid, citation = named_material(doctor, nurse, bound, label, peer)
+    assert "评价" in verify(doctor, url, vid, **citation, status=409)["message"]
+    doctor.post(
+        url + "/completion-reviews", completion(doctor.get(url), vid), status=409
+    )
+    assert doctor.get(url)["task"]["status"] == "PENDING_REVIEW"
+    assert not patient.get(url)["result"]
+
+
+def test_new_specific_target_invalidates_old_attribution(doctor, nurse, bound):
+    from .test_records import target
+
+    pid, patient = bound
+    label = "右肺上叶结节"
+    url, vid, citation = named_material(doctor, nurse, bound, label, label + "乙")
+    verify(doctor, url, vid, **citation)
+    assert doctor.get(url)["verification"]["current"]
+    target(doctor, pid, label + "乙")
+    current = doctor.get(url)
+    assert (
+        current["verification"]["citations"] and not current["verification"]["current"]
+    )
+    doctor.post(url + "/completion-reviews", completion(current, vid), status=409)
+    assert not patient.get(url)["result"]
+
+
+def test_independent_mention_beats_overlapping_labels_without_truncation():
+    from backend.services.assessment_text import contains_name
+
+    label = "结节"
+    peers = ["结节1", "结节10", "左侧结节"]
+    text = "结节10稳定，左侧结节增大，结节5.2mm。"
+    assert not contains_name(text, label, 0, 2, peers=peers)
+    assert not contains_name(text, label, 0, text.index("，结节5"), peers=peers)
+    assert contains_name(text, label, peers=peers)
+    assert contains_name("结节2026年9月复查", label, peers=["结节2"])
+    assert contains_name("结节1对比稳定", "结节1", peers=peers)
+
+
+@pytest.mark.parametrize("explicit", [True, False])
+def test_heading_does_not_assign_a_peers_assessment(doctor, nurse, bound, explicit):
+    from .test_records import target
+
+    pid, patient = bound
+    name = "右肺上叶结节"
+    target(doctor, pid, name + "乙")
+    line = name + ("较前缩小" if explicit else "") + "，" + name + "乙"
+    url, vid, citation = named_material(doctor, nurse, bound, name, line)
+    expected = 200 if explicit else 409
+    verify(doctor, url, vid, **citation, status=expected)
+    doctor.post(
+        url + "/completion-reviews", completion(doctor.get(url), vid), status=expected
+    )
+    assert bool(patient.get(url)["result"]) == explicit
+
+
 @pytest.mark.parametrize("flip", [True, False])
 def test_opposite_side_is_a_distinct_subject_in_one_sentence(flip):
     from types import SimpleNamespace

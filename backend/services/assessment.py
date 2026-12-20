@@ -27,7 +27,9 @@ def supported(candidate, target):
         return True
     old = fact.get("replaces", {}).get("quote", "").rstrip(TERMINATORS)
     return any(
-        assessment_supported(target, candidate.version.content, q, replaced=old)
+        assessment_supported(
+            target, candidate.version.content, q, replaced=old, peers=candidate.labels
+        )
         for q in fact["evidence"]
         if candidate.job.mapping[q["ref"]] == candidate.version.id
     )

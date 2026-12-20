@@ -42,7 +42,7 @@ import {
   roundSummary,
   sourceVersions,
 } from './views'
-import { currentEvidence, deniesAssessment, matchesTarget, resolveFindings } from './inference'
+import { currentEvidence, conflictingTarget, matchesTarget, resolveFindings } from './inference'
 import { pendingChange } from './coordination'
 import { linkEvidence, supersedeEvidence } from './evidence'
 import { checkFiles } from './cases'
@@ -163,9 +163,8 @@ export function latestVerified(db: DB, r: Round, ids: string[]) {
 }
 function medicalEvidence(db: DB, r: Round, ids: string[]) {
   const versions = latestVerified(db, r, ids)
-  const target = requireRow(db.targets, r.targetId)
   ensure(
-    !versions.some((v) => deniesAssessment(v, target.label)),
+    !versions.some((v) => conflictingTarget(db, r, v)),
     '原句不能支持本轮目标评价，请要求补证',
     'TARGET_NOT_VERIFIED',
   )

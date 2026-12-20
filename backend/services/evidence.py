@@ -72,7 +72,8 @@ def reference(s, r, vid, quote, *, anchor=False):
     valid(unique_text(v.content, quote), "对照原句缺失或重复")
     at = v.content.index(quote)
     full_statement(v.content, at, at + len(quote))
-    target = get(ctx.db, Target, r.target_id)
+    target = s.targets[r.target_id]
+    peers = [t.label for t in s.targets.values()]
     # A partial code in a linked document must not activate the fallback for
     # a single linked target with *no* location text.
     if (
@@ -80,10 +81,10 @@ def reference(s, r, vid, quote, *, anchor=False):
         or target.identifier in v.content
         or len(v.target_ids) > 1
     ):
-        valid(mentions(target, quote), "请引用明确关联当前目标的原句")
+        valid(mentions(target, quote, peers=peers), "请引用明确关联当前目标的原句")
     if anchor and not v.target_ids and not d.round_id:
         valid(
-            mentions(target, quote),
+            mentions(target, quote, peers=peers),
             "请在原件上核实目标原句",
         )
     else:
@@ -95,18 +96,19 @@ def reference(s, r, vid, quote, *, anchor=False):
     return {"versionId": vid, "quote": quote, "start": at, "end": at + len(quote)}
 
 
-def assessment_statement(ctx, target, v, q, statement):
+def assessment_statement(ctx, target, v, q, statement, peers):
     change = correction(statement) if v.parent_id else None
     if change:
         prior = get(ctx.db, ReportVersion, v.parent_id)
         require(
-            unique_text(prior.content, change[1]) and mentions(target, change[1]),
+            unique_text(prior.content, change[1])
+            and mentions(target, change[1], peers=peers),
             "待替换原句无法唯一定位到本轮目标",
         )
         statement = statement[change.end() :]
     require(
         assessment_supported(
-            target, v.content, q, replaced=change[1] if change else None
+            target, v.content, q, replaced=change[1] if change else None, peers=peers
         ),
         "原句不能支持本轮目标评价，或同版存在否定、撤回或冲突，请核实或补证",
     )
@@ -147,7 +149,7 @@ def recheck_assessments(s, r, plan, active, quotes):
 
 def target_review(s, r, plan, active, b):
     ctx = s.ctx
-    target = get(ctx.db, Target, r.target_id)
+    target = s.targets[r.target_id]
     valid(b.get("targetId") == target.id, "请明确核实当前目标标识")
     spans = b.get("attribution", [])
     valid(
@@ -158,9 +160,7 @@ def target_review(s, r, plan, active, b):
     )
     quotes = []
     comparisons = set()
-    duplicates = rows(
-        ctx.db, Target, Target.patient_id == r.patient_id, Target.label == target.label
-    )
+    peers = [t.label for t in s.targets.values() if t.id != target.id]
     for q in spans:
         v = active[q["versionId"]]
         statement = checked_statement(v, q)
@@ -170,8 +170,8 @@ def target_review(s, r, plan, active, b):
             v = preserve(s, r, target, v, q)
             statement = checked_statement(v, q)
             quotes.append(dict(current, preservedVersionId=v.id))
-        statement = assessment_statement(ctx, target, v, q, statement)
-        if len(duplicates) > 1:
+        statement = assessment_statement(ctx, target, v, q, statement, peers)
+        if target.label in peers:
             require(
                 contains_name(q["quote"], target.identifier),
                 "同部位多个目标，需补充唯一病灶标识后复核",

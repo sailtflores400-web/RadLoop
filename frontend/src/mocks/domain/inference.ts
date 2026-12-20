@@ -69,24 +69,34 @@ export function currentEvidence(db: DB, roundId: string) {
       ),
   )
 }
-// The demo catches explicit conflicts, including a longer code that only
-// looks like the intended target. The real server also verifies signed spans.
-function onlyPartialCode(text: string, label: string) {
-  if (!label) return false
+// The demo catches explicit conflicts. The real server also verifies signed spans.
+function namePositions(text: string, label: string) {
+  const positions: number[] = []
+  if (!label) return positions
   const pair = /[0-9Ａ-Ｚａ-ｚ０-９A-Za-z_]{2}/
   let index = text.indexOf(label)
-  if (index < 0) return false
   while (index >= 0) {
     const end = index + label.length
     const left = index > 0 && pair.test(text.slice(index - 1, index + 1))
     const right = pair.test(text.slice(end - 1, end + 1))
-    if (!left && !right) return false
+    if (!left && !right) positions.push(index)
     index = text.indexOf(label, index + 1)
   }
-  return true
+  return positions
 }
-export function deniesAssessment(v: Pick<ReportVersion, 'content'>, label: string) {
-  if (onlyPartialCode(v.content, label)) return true
+function onlyPartOfAnotherName(text: string, label: string, peers: string[]) {
+  if (!label || !text.includes(label)) return false
+  const used = new Set<number>()
+  for (const other of peers) {
+    if (other === label || !other.includes(label)) continue
+    const offsets = namePositions(other, label)
+    for (const position of namePositions(text, other))
+      for (const offset of offsets) used.add(position + offset)
+  }
+  return namePositions(text, label).every((i) => used.has(i))
+}
+export function deniesAssessment(v: Pick<ReportVersion, 'content'>, label: string, peers: string[] = []) {
+  if (onlyPartOfAnotherName(v.content, label, peers)) return true
   const text = v.content.replace(/\s|本次|此次/g, '')
   if (
     /未(?:见明确|被|能|作出?)?(?:评价|评估|对照)|(?:没有|无法)(?:评价|评估)|(?:未|不)在(?:扫描|检查)范围|未(?:被|予)?(?:提及|描述)(?=$|[。；，])|仅列为复查对象/.test(
@@ -97,9 +107,14 @@ export function deniesAssessment(v: Pick<ReportVersion, 'content'>, label: strin
   const statement = text.replaceAll(label.replace(/\s/g, ''), '').replace(/[。；，,]/g, '')
   return /^(?:拟对照|下月复查|需补证)/.test(statement)
 }
+export function conflictingTarget(db: DB, r: Round, v: ReportVersion) {
+  const target = requireRow(db.targets, r.targetId)
+  const peers = db.targets.filter((t) => t.patientId === r.patientId).map((t) => t.label)
+  return deniesAssessment(v, target.label, peers)
+}
 export function matchesTarget(db: DB, r: Round, v: ReportVersion) {
   const target = requireRow(db.targets, r.targetId)
-  if (deniesAssessment(v, target.label)) return false
+  if (conflictingTarget(db, r, v)) return false
   if (
     db.reportLinks.some(
       (l) =>

@@ -218,6 +218,15 @@ describe('业务一致性与人工闭环', () => {
   ] as const)('演示中的目标编号按完整标识核对 %s %s', (label, content, blocked) => {
     expect(deniesAssessment({ content }, label)).toBe(blocked)
   })
+  it.each([
+    ['左侧结节形态同前。', true],
+    ['结节乙稳定。', true],
+    ['结节2稳定。', true],
+    ['结节乙稳定。结节增大。', false],
+    ['结节2026年9月与原片对照稳定。', false],
+  ] as const)('演示中的短名称不能借用另一目标的结论 %s', (content, blocked) => {
+    expect(deniesAssessment({ content }, '结节', ['左侧结节', '结节乙', '结节2'])).toBe(blocked)
+  })
   it('演示中的已关联材料和医生勾选也不能越过明确未评价', async () => {
     const d = await login('chen')
     const r = await ok('round', d, {}, 'round12')

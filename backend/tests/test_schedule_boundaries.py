@@ -168,6 +168,23 @@ def test_number_before_a_date_remains_a_separate_subject(ai, shared):
     assert calls(pid) == 1 and ai.get("/rounds")["total"] == 0
 
 
+@pytest.mark.parametrize("suffix", ["", "乙"])
+def test_longer_registered_name_outside_the_quote_cannot_supply_a_target(ai, suffix):
+    from .test_records import target
+
+    pid, item = record(ai)
+    ledger(ai, item)
+    target(ai, pid, "右肺上叶结节乙")
+    quote = "建议2026年9月复查胸部 CT，对照右肺上叶结节"
+    sign(ai, pid, item["id"], quote + suffix + "。")
+    respond([candidate(quote)])
+    (issue,) = findings(ai, pid)
+    detail = ai.get("/audit-findings/" + issue["id"])
+    assert detail["kind"] == ("DATA_GAP" if suffix else "MISSING")
+    assert bool(detail["planSuggestion"]) is (not suffix)
+    assert calls(pid) == 1 and ai.get("/rounds")["total"] == 0
+
+
 def test_corrected_report_keeps_history_but_retires_target_advice(ai):
     from .test_target_integrity import correct
 
