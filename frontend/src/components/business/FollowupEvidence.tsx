@@ -16,11 +16,11 @@ function step(r: RoundSummary) {
 export function RoundLink({
   row,
   active,
-  historical,
+  source,
 }: {
   row: RoundSummary
   active?: boolean
-  historical?: boolean
+  source?: 'current' | 'historical'
 }) {
   return (
     <div className={'round-summary' + (active ? ' active' : '')}>
@@ -29,14 +29,14 @@ export function RoundLink({
           <b>第 {row.sequence} 轮 · 当前查看</b>
         ) : (
           <Link to={'/doctor/followups/' + row.id}>
-            {active === undefined && row.label + ' · '}第 {row.sequence} 轮
+            {source && row.label + ' · '}第 {row.sequence} 轮
           </Link>
         )}
         <Tag color={row.resultUnderReview ? 'orange' : active ? 'arcoblue' : undefined}>{step(row)}</Tag>
       </div>
-      {active === undefined && (
+      {source && (
         <div className="small muted">
-          {row.identifier} · {historical ? '仅历史计划引用' : '本轮最新计划引用'}
+          {row.identifier} · {source === 'historical' ? '仅历史计划引用' : '本轮最新计划引用'}
         </div>
       )}
       <div>

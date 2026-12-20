@@ -98,7 +98,7 @@ export function ReportRounds({ report: d }: { report: ReportDetail }) {
       }
     >
       {rounds.map((row) => (
-        <RoundLink key={row.id} row={row} historical={!row.currentSource} />
+        <RoundLink key={row.id} row={row} source={row.currentSource ? 'current' : 'historical'} />
       ))}
       {!rounds.length && <p>未见直接引用本版报告的计划。</p>}
       <p className="muted small mt">

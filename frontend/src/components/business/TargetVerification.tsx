@@ -44,6 +44,8 @@ export function TargetVerification({
   )
   const source = sources.data?.items.find((d) => d.current.id === snapshot?.plan.sourceVersionId)
   const bridge = sources.data?.items.find((d) => d.current.id === comparison)
+  const sourceChanged = !!snapshot?.plan.sourceVersionId && !!sources.data && source?.status !== 'VERIFIED'
+  const changed = !!snapshot && (snapshot.id !== r.id || snapshot.version !== r.version)
   const options =
     sources.data?.items.filter((d) => d.kind === 'CONSULT' && d.current.id !== source?.current.id) ?? []
   function citation(d: ReportView) {
@@ -78,6 +80,9 @@ export function TargetVerification({
     </div>
   )
   const valid =
+    !changed &&
+    !sourceChanged &&
+    !sources.error &&
     comment.trim() &&
     docs.every((d) => citation(d).quote && (!preserved[d.current.id] || attribution(d).preserved?.quote)) &&
     (!snapshot?.plan.sourceVersionId || (source && citation(source).quote)) &&
@@ -100,7 +105,7 @@ export function TargetVerification({
         visible={!!snapshot}
         title="核实原目标及评价原句"
         onCancel={() => setSnapshot(undefined)}
-        okButtonProps={{ disabled: !valid || snapshot?.version !== r.version }}
+        okButtonProps={{ disabled: !valid }}
         confirmLoading={action.busy}
         onOk={() =>
           action.run(
@@ -137,6 +142,12 @@ export function TargetVerification({
             />
           ) : !sources.data ? (
             <p>正在加载原件…</p>
+          ) : sourceChanged ? (
+            <Alert
+              type="warning"
+              title="计划依据已更正或不可用"
+              content="请关闭此窗口，核对原报告和最新版本。如需继续本轮，由主管医生在「变更计划」中选择新的依据版本，保存后重新发布安排。"
+            />
           ) : (
             <>
               {source && quoteField(source, '计划依据')}
@@ -178,9 +189,7 @@ export function TargetVerification({
               <Input.TextArea placeholder="填写同一目标关联依据" value={comment} onChange={setComment} />
             </>
           )}
-          {snapshot && snapshot.version !== r.version && (
-            <Alert type="warning" content="记录已更新，请重新打开并核对原文" />
-          )}
+          {changed && <Alert type="warning" content="记录已更新，请重新打开并核对原文" />}
           {action.error && <Alert type="error" content={action.error} />}
         </div>
       </Modal>
