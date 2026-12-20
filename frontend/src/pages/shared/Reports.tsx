@@ -1,6 +1,7 @@
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { mockEnabled } from '@/app/config'
 import { reportPlanPath } from '@/router/navigation'
+import { currentPlanSource } from '@/utils/evidence'
 import { Alert, Card, Tag, Timeline } from '@arco-design/web-react'
 import { useData, useList } from '@/hooks/data'
 import { documentService, followupPlanService, followupTargetService, reportService } from '@/services'
@@ -112,8 +113,7 @@ function ReportPage({ report: d }: { report: ReportWithReview }) {
         {!mockEnabled &&
           doctor &&
           me.permissions.includes('followup.plan') &&
-          d.status === 'VERIFIED' &&
-          ['ORIGINAL', 'CONSULT'].includes(d.kind) &&
+          currentPlanSource(d) &&
           !changed && <Link to={reportPlanPath(d.id, d.current.id)}>人工制定计划</Link>}
         {doctor && d.status !== 'STALE' && me.permissions.includes('report.medicalReview') && (
           <Command

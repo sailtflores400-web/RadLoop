@@ -68,6 +68,10 @@ def check_source(ctx, pid, source, *, scope=None):
         # A review already loaded the authorized versions under this transaction.
         current = scope.versions[d.id][0] if scope else latest(ctx.db, d)
         require(current.id == source, "依据已更正，请刷新")
+        # A consultation remains a historical document after its cited original
+        # is corrected. Direct plan entry must check the parent just like a finding.
+        if d.kind == "CONSULT" and v.parent_id:
+            check_versions(ctx, pid, [v.parent_id], verified=True)
 
 
 def check_versions(ctx, pid, ids, *, verified=False):

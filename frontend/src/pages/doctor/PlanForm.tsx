@@ -15,6 +15,9 @@ import { useMe } from '@/stores/session'
 import { usePatientOptions } from '@/hooks/patients'
 import { useAction, useData } from '@/hooks/data'
 import { periodText } from '@/utils/period'
+import { currentPlanSource, findingSources, initialFindingSource } from '@/utils/evidence'
+import { label } from '@/utils/labels'
+import { Highlight } from '@/components/business/EvidenceText'
 import { PeriodInput } from '@/components/forms/PeriodInput'
 import { PageTitle } from '@/components/common/Views'
 import { Async } from '@/pages/exception/Exception'
@@ -26,7 +29,12 @@ export function PlanForm() {
     fid = params.get('findingId'),
     rid = params.get('reportId'),
     vid = params.get('versionId')
-  const report = useData('report', () => reportService.getById(rid!), rid, !!rid && !cid && !fid)
+  const report = useData(
+    'report',
+    () => reportService.getById(rid!, { includeReview: '1' }),
+    [rid, 'review'],
+    !!rid && !cid && !fid,
+  )
   const sheet = useData('case', () => caseSheetService.getById(cid!), cid, !!cid)
   const finding = useData('finding', () => auditService.getFindingById(fid!), fid, !!fid)
   if (cid) return <Async query={sheet}>{(c) => <Editor key={c.id} sheet={c} />}</Async>
@@ -35,7 +43,7 @@ export function PlanForm() {
     return (
       <Async query={report}>
         {(d) =>
-          d.current.id === vid && d.status === 'VERIFIED' && ['ORIGINAL', 'CONSULT'].includes(d.kind) ? (
+          d.current.id === vid && currentPlanSource(d) ? (
             <Editor key={vid} source={d} />
           ) : (
             <Alert type="warning" content="报告依据已变化，请返回原件重新核实后再制定计划。" />
@@ -74,17 +82,17 @@ function Editor({
     'documents',
     () => documentService.forPatient(pid),
     pid,
-    !source && !!pid && me.permissions.includes('report.read'),
+    !source && !finding && !!pid && me.permissions.includes('report.read'),
   )
   const required = [{ required: true, message: '请填写此项' }]
-  const v = sheet?.current,
-    suggestion = finding?.planSuggestion,
-    origin =
-      source ||
-      (suggestion && finding?.reports.find((d) => d.current.id === suggestion.sourceVersionId)) ||
-      finding?.reports.find((d) => d.kind === 'ORIGINAL') ||
-      finding?.reports[0]
-  const targetId = source?.target?.id ?? v?.targetId ?? finding?.targetId ?? null
+  const choices = finding ? findingSources(finding) : []
+  const [selected, setSelected] = useState(() => finding && initialFindingSource(finding, choices))
+  const [drafts] = useState(() => new Map<string, { values: Partial<PlanInput>; note: string }>())
+  const v = sheet?.current
+  const origin = source ?? choices.find((d) => d.current.id === selected)
+  const proposal = finding?.planSuggestion
+  const suggestion = proposal?.sourceVersionId === selected ? proposal : undefined
+  const targetId = finding?.targetId ?? v?.targetId ?? origin?.target?.id ?? null
   const locked = !mockEnabled && !!targetId
   const targetLabel =
     v?.targetLabel ??
@@ -101,14 +109,36 @@ function Editor({
     patientId: pid || undefined,
     targetId,
     targetLabel,
-    exam: v?.exam ?? suggestion?.exam ?? (source ? undefined : origin?.exam),
+    exam: v?.exam ?? suggestion?.exam,
     period: v?.period ?? suggestion?.period,
     requirements: v?.requirements ?? '',
-    sourceVersionId: origin?.current.id ?? null,
+    sourceVersionId: origin?.current.id,
   }
   const canPublish = !mockEnabled && finding && me.permissions.includes('followup.register')
+  function chooseVersion(id: string) {
+    if (!finding || id === selected) return
+    // Unsubmitted edits belong to their exact version, including the private note.
+    if (selected) drafts.set(selected, { values: form.getFieldsValue(), note })
+    const saved = drafts.get(id)
+    const next = choices.find((d) => d.current.id === id)
+    const prefill = proposal?.sourceVersionId === id ? proposal : undefined
+    const nextTarget = finding.targetId ?? next?.target?.id ?? null
+    const nextLabel = targets.data?.items.find((t) => t.id === nextTarget)?.label
+    setSelected(id)
+    setNote(saved?.note ?? '')
+    form.setFieldsValue({
+      targetId: nextTarget,
+      targetLabel:
+        prefill?.targetLabel ?? nextLabel ?? (next?.target?.id === nextTarget ? next.target.label : ''),
+      exam: prefill?.exam ?? '',
+      period: prefill?.period,
+      requirements: '',
+      ...saved?.values,
+      sourceVersionId: id,
+    })
+  }
   function save(b: PlanInput, mode: 'draft' | 'confirm' | 'register') {
-    if (changed) return
+    if (changed || (finding && (!origin || b.sourceVersionId !== origin.current.id))) return
     const plan: PlanInput = {
       patientId: pid,
       targetId: b.targetId || null,
@@ -164,18 +194,15 @@ function Editor({
           <p className="pre mt">{sheet.current.opinion}</p>
         </Card>
       )}
-      {origin && (
-        <Card title={'原始证据 · ' + origin.code + (source ? ' · V' + source.current.version : '')}>
-          {source && (
-            <p className="small muted mb">
-              请核实建议的前提和时间，按目标分别判断。检查项目和计划时间由医生填写。
-            </p>
-          )}
-          <p className="pre">{origin.current.content}</p>
-          {suggestion && (
-            <p className="small mt">已按待核实建议填入目标、检查项目和时间。请对照原文确认或修正。</p>
-          )}
-        </Card>
+      {finding && !origin && !changed && (
+        <Alert
+          type={choices.length ? 'info' : 'warning'}
+          content={
+            choices.length
+              ? '有多份相关报告，请先选择计划依据，再按所选版本核实项目和时间。'
+              : '暂无可用的报告版本，请返回核查事项重新核实。'
+          }
+        />
       )}
       <Card title="医疗计划">
         <Form<PlanInput>
@@ -214,23 +241,68 @@ function Editor({
                 placeholder="选择患者"
               />
             </Form.Item>
-            <Form.Item field="sourceVersionId" label="关联报告版本">
+            <Form.Item
+              field="sourceVersionId"
+              label="关联报告版本"
+              rules={finding ? required : undefined}
+              extra={choices.length > 1 ? '每份依据分别填写。切换后请重新核对所选原文和引文。' : undefined}
+            >
               <Select
-                allowClear
-                disabled={!!finding || !!source}
-                options={(source ? [source] : docs.data?.items)?.map((d) => ({
+                allowClear={!finding}
+                disabled={!!source || (!!finding && (changed || choices.length < 2))}
+                onChange={chooseVersion}
+                options={(source ? [source] : finding ? choices : docs.data?.items)?.map((d) => ({
                   value: d.current.id,
-                  label: d.code + ' · V' + d.current.version + ' · ' + d.examDate,
+                  label: d.code + ' · V' + d.current.version + ' · ' + d.examDate + ' · ' + label(d.kind),
                 }))}
-                placeholder="选择证据，人工新建可不选"
+                placeholder={finding ? '请选择计划依据' : '选择证据，人工新建可不选'}
               />
             </Form.Item>
+          </div>
+          {origin && (
+            <article className="note-box mb">
+              <b>
+                {'原始证据 · ' + origin.code + ' · V' + origin.current.version + ' · ' + label(origin.kind)}
+              </b>
+              {source && (
+                <p className="small muted mb">
+                  请核实建议的前提和时间，按目标分别判断。检查项目和计划时间由医生填写。
+                </p>
+              )}
+              <Highlight
+                content={origin.current.content}
+                refs={finding?.evidence.filter((e) => e.documentVersionId === origin.current.id) ?? []}
+              />
+              {finding?.extractions
+                .filter((x) => x.versionId === origin.current.id)
+                .flatMap((x) => x.facts)
+                .map(
+                  (fact, i) =>
+                    fact.kind === 'SCHEDULE' && (
+                      <p className="small mt" key={i}>
+                        <b>待核实候选</b>
+                        {'　'}
+                        {[fact.target, fact.exam, fact.timingRaw, ...(fact.qualifiers ?? [])]
+                          .filter(Boolean)
+                          .join(' · ') || fact.value}
+                      </p>
+                    ),
+                )}
+              {origin.current.conclusion === 'DISCUSSION' && (
+                <p className="warning-text">仅讨论，未正式变更原建议。请核实原件及适用前提。</p>
+              )}
+              {suggestion && (
+                <p className="small mt">已按待核实建议填入目标、检查项目和时间。请对照原文确认或修正。</p>
+              )}
+            </article>
+          )}
+          <div className="two-fields">
             <Form.Item
               field="targetId"
-              rules={source?.current.targetIds.length ? required : undefined}
+              rules={origin?.current.targetIds.length ? required : undefined}
               label="已有随访对象"
               extra={
-                source?.current.targetIds.length && !locked
+                origin?.current.targetIds.length && !locked
                   ? '请选择本版原件已关联的具体目标。'
                   : locked
                     ? '已绑定本项依据的随访对象，请核对目标标识。'
@@ -241,7 +313,7 @@ function Editor({
                 allowClear
                 options={targets.data?.items
                   .filter(
-                    (t) => !source?.current.targetIds.length || source.current.targetIds.includes(t.id),
+                    (t) => !origin?.current.targetIds.length || origin.current.targetIds.includes(t.id),
                   )
                   .map((t) => ({
                     value: t.id,
@@ -264,7 +336,7 @@ function Editor({
               <Input placeholder="请输入复查项目" />
             </Form.Item>
             <Form.Item field="period" label="有效计划时间" rules={required}>
-              <PeriodInput />
+              <PeriodInput key={selected} />
             </Form.Item>
           </div>
           <Form.Item field="requirements" label="复查要求（发布后患者可见）" rules={required}>
@@ -290,6 +362,7 @@ function Editor({
                   <p className="pre">
                     {[
                       finding.patient.name,
+                      origin ? origin.code + ' · V' + origin.current.version : '待选依据',
                       values.targetLabel || '请选择目标',
                       values.exam || '待填项目',
                       periodText(values.period),

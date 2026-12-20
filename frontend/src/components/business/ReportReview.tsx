@@ -5,6 +5,7 @@ import type { ReportDetail } from '@/contracts/audit'
 import { useMe } from '@/stores/session'
 import { label, reportProgress } from '@/utils/labels'
 import { RoundLink } from './FollowupEvidence'
+import { EvidenceLink } from './EvidenceText'
 
 export function ReportReview({ report: d }: { report: ReportDetail }) {
   const me = useMe()
@@ -42,21 +43,10 @@ export function ReportReview({ report: d }: { report: ReportDetail }) {
                   .filter((e) => fact.evidenceIds.includes(e.id))
                   .map((e, index) =>
                     e.documentVersionId === d.current.id || e.documentVersionId === d.parentSource?.id ? (
-                      <a
-                        key={e.id}
-                        href={'#evidence-' + e.id}
-                        onClick={(event) => {
-                          const mark = document.getElementById('evidence-' + e.id)?.parentElement
-                          if (mark) {
-                            event.preventDefault()
-                            mark.scrollIntoView({ block: 'center' })
-                            mark.focus({ preventScroll: true })
-                          }
-                        }}
-                      >
+                      <EvidenceLink key={e.id} id={e.id}>
                         {e.documentVersionId === d.current.id ? '定位原句' : '定位原件引文'}
                         {index ? index + 1 : ''}
-                      </a>
+                      </EvidenceLink>
                     ) : (
                       <Link
                         key={e.id}
