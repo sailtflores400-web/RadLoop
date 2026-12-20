@@ -240,6 +240,8 @@ test('多份签署版需指定依据，切换时只带入各自原句和医生�
   const month = doc.getByPlaceholder('请选择复查月份')
   const note = doc.getByPlaceholder('可填写与原建议不同的原因或核实经过')
   const requirement = doc.getByPlaceholder('请填写正式复查要求')
+  for (const field of [exam, month, note, requirement]) await expect(field).toBeDisabled()
+  await expect(doc.getByRole('button', { name: '仅确认计划' })).toBeDisabled()
   await select(doc, source, 'R2 · V1')
   await expect(doc.locator('mark')).toContainText('10 月')
   await exam.fill('右侧复查 CT')

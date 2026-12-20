@@ -90,6 +90,7 @@ function Editor({
   const [drafts] = useState(() => new Map<string, { values: Partial<PlanInput>; note: string }>())
   const v = sheet?.current
   const origin = source ?? choices.find((d) => d.current.id === selected)
+  const needsSource = !!finding && !origin
   const proposal = finding?.planSuggestion
   const suggestion = proposal?.sourceVersionId === selected ? proposal : undefined
   const targetId = finding?.targetId ?? v?.targetId ?? origin?.target?.id ?? null
@@ -208,6 +209,7 @@ function Editor({
         <Form<PlanInput>
           layout="vertical"
           form={form}
+          disabled={needsSource}
           initialValues={initial}
           onSubmit={(b) => save(b, 'confirm')}
         >
@@ -319,7 +321,7 @@ function Editor({
                     value: t.id,
                     label: t.label + ' · ' + t.identifier,
                   }))}
-                disabled={locked}
+                disabled={locked || needsSource}
                 placeholder="选择具体目标"
                 onChange={(id) =>
                   form.setFieldValue(
@@ -389,13 +391,16 @@ function Editor({
               </Button>
             )}
             {canPublish && (
-              <Button disabled={changed || action.busy} onClick={() => validateAndSave('register')}>
+              <Button
+                disabled={needsSource || changed || action.busy}
+                onClick={() => validateAndSave('register')}
+              >
                 登记并发布给患者
               </Button>
             )}
             <Button
               type="primary"
-              disabled={changed || action.busy}
+              disabled={needsSource || changed || action.busy}
               htmlType="submit"
               loading={action.busy}
             >
