@@ -1,0 +1,102 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="384" viewBox="0 0 960 384" role="img" aria-labelledby="title desc">
+  <title id="title">影迹 · 一轮影像随访</title>
+  <desc id="desc">AI 提取文字候选，系统核对记录，主管医生定计划并登记分派。护士跟进患者复查，核对材料后送审。医生核实原病灶，依据不足则要求补证，患者补交后护士重新核对送审。依据充分时主管医生确认本轮完成。</desc>
+  <style>
+    text { font-family:"PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif }
+    .paper { fill:#f2faf9; stroke:#bcdcd8 }
+    .wire { fill:none; stroke:#35978f; stroke-width:2.5; stroke-linecap:round; stroke-linejoin:round }
+    .node { fill:#d9f2ee; color:#096e6b }
+    .active { fill:#0e736e; color:white }
+    .end { fill:#094553; color:#fff }
+    .label { fill:#103d49; font-weight:700 }
+    .detail { fill:#355964 }
+    .yes { fill:#096e68; font-weight:600 }
+    .return { fill:none; stroke:#bf761d; stroke-width:2.5; stroke-linecap:round; stroke-linejoin:round }
+    .caution { fill:#fff1d4; stroke:#e9b362 }
+    .note { fill:#884709; font-weight:600 }
+    @media (prefers-color-scheme:dark) {
+      .paper { fill:#0c2935; stroke:#2a5360 }
+      .node { fill:#164958; color:#8debd8 }
+      .active { fill:#0c736d; color:#e1fffa }
+      .end { fill:#6be6ca; color:#073940 }
+      .wire { stroke:#5cbdaf }
+      .label { fill:#f4fbfa }
+      .detail { fill:#bbdbde }
+      .yes { fill:#87edd3 }
+      .return { stroke:#ecb252 }
+      .caution { fill:#423221; stroke:#ad793d }
+      .note { fill:#ffd587 }
+    }
+  </style>
+  <rect class="paper" x="1" y="1" width="958" height="382" rx="22" stroke-width="1.5"/>
+  <defs>
+    <path id="arrow" d="M0 0h150m-9-7 9 7-9 7"/>
+  </defs>
+  <g class="wire">
+    <use href="#arrow" x="158" y="55"/>
+    <use href="#arrow" x="388" y="55"/>
+    <use href="#arrow" x="618" y="55"/>
+    <path d="M848 55h46q28 0 28 28v89q0 28-28 28h-46l9-7m-9 7 9 7"/>
+    <g transform="translate(0 200) scale(-1 1)">
+      <use href="#arrow" x="-772"/>
+      <use href="#arrow" x="-542"/>
+      <use href="#arrow" x="-312"/>
+    </g>
+  </g>
+  <g text-anchor="middle">
+    <g transform="translate(120 55)" class="node">
+      <circle r="30"/>
+      <g fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M1 0h-11a3 3 0 0 0-3 3v21a3 3 0 0 0 3 3H7a3 3 0 0 0 3-3v-9M-7 9h5M-7 15H4M-7 21h5" transform="translate(1 -13)"/><path d="M8-17C9-11 10-10 16-9 10-8 9-7 8-1 7-7 6-8 0-9 6-10 7-11 8-17Z"/></g>
+    </g>
+    <text class="label" x="120" y="116" font-size="24">AI 提取</text>
+    <text class="detail" x="120" y="145" font-size="19">目标、时间和原句</text>
+    <g transform="translate(350 55)" class="node">
+      <circle r="30"/>
+      <g fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><rect x="-14" y="-12" width="26" height="25" rx="4"/><path d="M-14-4h26M-7-15v6M5-15v6M-8 2h3M-8 7h3M0 5l4 4 7-8"/></g>
+    </g>
+    <text class="label" x="350" y="116" font-size="24">系统核对</text>
+    <text class="detail" x="350" y="145" font-size="19">台账、预约和任务</text>
+    <g transform="translate(580 55)" class="active">
+      <circle r="30"/>
+      <g fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M-6-12h-3a3 3 0 0 0-3 3v20a3 3 0 0 0 3 3H5M6-12h3a3 3 0 0 1 3 3v6M-6-2h7M-6 4h3M3 7l9-9 4 4-9 9-6 2z"/><rect x="-5" y="-15" width="10" height="6" rx="2"/></g>
+    </g>
+    <text class="label" x="580" y="116" font-size="24">医生定计划</text>
+    <text class="detail" x="580" y="145" font-size="19">登记任务并分派</text>
+    <g transform="translate(810 55)" class="node">
+      <circle r="30"/>
+      <g fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M-13-2c0-16 26-16 26 0v7a8 8 0 0 1-8 8H0"/><rect x="-15" y="-3" width="6" height="11" rx="3"/><rect x="9" y="-3" width="6" height="11" rx="3"/><path d="M0-4v8M-4 0h8"/></g>
+    </g>
+    <text class="label" x="810" y="116" font-size="24">护士跟进</text>
+    <text class="detail" x="810" y="145" font-size="19">签收并联系患者</text>
+    <g transform="translate(810 200)" class="node">
+      <circle r="30"/>
+      <g fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M-12 0v11a3 3 0 0 0 3 3H9a3 3 0 0 0 3-3V0M0 5v-19M-7-7l7-7 7 7M-6 9H6"/></g>
+    </g>
+    <text class="label" x="810" y="261" font-size="24">患者复查</text>
+    <text class="detail" x="810" y="290" font-size="19">上传本轮报告</text>
+    <g transform="translate(580 200)" class="node">
+      <circle r="30"/>
+      <g fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M-14-6a3 3 0 0 1 3-3h8l4 4h10a3 3 0 0 1 3 3v12a3 3 0 0 1-3 3h-22a3 3 0 0 1-3-3zM-5 4l4 4 7-8"/></g>
+    </g>
+    <text class="label" x="580" y="261" font-size="24">护士送审</text>
+    <text class="detail" x="580" y="290" font-size="19">核对材料与日期</text>
+    <g transform="translate(350 200)" class="active">
+      <circle r="30"/>
+      <g fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><circle r="11.5"/><path d="M0-16v8m0 16v8M-16 0h8m16 0h8"/><circle r="3" fill="#fac364" stroke="none"/></g>
+    </g>
+    <text class="label" x="350" y="261" font-size="24">医生核实</text>
+    <text class="detail" x="350" y="290" font-size="19">评价了原病灶吗？</text>
+    <g transform="translate(120 200)" class="end">
+      <circle r="30"/>
+      <g fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M-8 0l5 5L9-7" stroke-width="3.6"/><circle r="15" stroke-dasharray="63 6 19 6" transform="rotate(-13)" stroke-width="1.6"/></g>
+    </g>
+    <text class="label" x="120" y="261" font-size="24">医生结案</text>
+    <text class="detail" x="120" y="290" font-size="19">公开本轮结果</text>
+    <text class="yes" x="235" y="188" font-size="18">依据充分</text>
+    <path class="return" d="M350 304v16m-5-6 5 6 5-6M580 327v-23m-5 6 5-6 5 6"/>
+    <rect class="caution" x="259" y="326" width="412" height="42" rx="21"/>
+    <text class="note" x="388" y="354" font-size="19">依据不足，医生要求补证</text>
+    <path class="return" d="M508 347h28m-7-5 7 5-7 5"/>
+    <text class="note" x="601" y="354" font-size="19">患者补交</text>
+  </g>
+</svg>
