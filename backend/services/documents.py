@@ -291,6 +291,11 @@ def submit(ctx, b, key):
             "补充版本不属于本轮或已经失效",
         )
         require(old.status != "STALE", "原件已更正，请按最新版本补充")
+        # A valid document link does not authorize rebinding an execution task.
+        require(
+            t.examination_id == old.examination_id,
+            "补充原件与本轮登记的检查不一致，请联系主管医生核实",
+        )
         exam = get(ctx.db, Examination, old.examination_id)
         valid(
             exam.exam_date.isoformat() == b["examDate"]

@@ -20,7 +20,7 @@ import { caseSheetService, documentService, followupTargetService, followupPlanS
 import { Async, Exception } from '@/pages/exception/Exception'
 import { PageTitle, Info } from '@/components/common/Views'
 import { PeriodInput } from '@/components/forms/PeriodInput'
-import { useFiles } from '@/components/business/Attachments'
+import { useFiles } from '@/components/business/useFiles'
 import { caseInput, type CaseInput, type CaseView } from '@/contracts/clinical'
 import { periodText } from '@/utils/period'
 import { label } from '@/utils/labels'
@@ -42,23 +42,25 @@ export function CaseEditor({ correction = false }: { correction?: boolean }) {
     <Editor />
   )
 }
-type Fields = CaseInput & { reason?: string }
+const draftInput = caseInput.omit({ fileIds: true })
+type Draft = Omit<CaseInput, 'fileIds'>
+type Fields = Draft & { reason?: string }
 function Editor({ row, correction }: { row?: CaseView; correction?: boolean }) {
   const me = useMe(),
     navigate = useNavigate(),
     action = useAction(),
     [search] = useSearchParams()
   const [form] = Form.useForm<Fields>()
-  const [preview, setPreview] = useState<CaseInput>()
+  const [preview, setPreview] = useState<Draft>()
   const [publishing, setPublishing] = useState(false)
   const [pid, setPid] = useState(row?.patientId ?? search.get('patientId') ?? '')
   const [reportVersions, setReportVersions] = useState(row?.current.reportVersionIds ?? [])
   const [expectedVersion] = useState(row?.version ?? 0)
   const [targetId, setTargetId] = useState(row?.current.targetId ?? null)
-  const upload = useFiles(row?.files)
+  const upload = useFiles(action.busy, row?.files)
   const patients = usePatientOptions(pid)
   const current = patients.current ?? row?.patient
-  const hasAttachments = !!pid && (upload.busy || upload.ids.length > 0)
+  const hasAttachments = !!pid && (upload.busy || upload.files.length > 0)
   const reports = useData(
     'documents',
     () => documentService.forPatient(pid),
@@ -106,7 +108,7 @@ function Editor({ row, correction }: { row?: CaseView; correction?: boolean }) {
     const fields = await form.validate().catch(() => undefined)
     if (!fields) return
     const { patientId, exam, examDate, department, content, opinion } = fields
-    const parsed = caseInput.safeParse({
+    const parsed = draftInput.safeParse({
       patientId,
       exam,
       examDate,
@@ -119,7 +121,6 @@ function Editor({ row, correction }: { row?: CaseView; correction?: boolean }) {
       requirements: fields.requirements ?? '',
       reportIds: fields.reportIds ?? [],
       reportVersionIds: reportVersions,
-      fileIds: upload.ids,
     })
     if (!parsed.success) {
       Message.error('请检查必填项及复查时间范围')
@@ -128,10 +129,13 @@ function Editor({ row, correction }: { row?: CaseView; correction?: boolean }) {
     return parsed.data
   }
   async function save() {
-    const b = await read()
-    if (!b) return
+    const draft = await read()
+    if (!draft) return
     await action.run(
-      () => (row ? caseSheetService.update(row.id, { ...b, expectedVersion }) : caseSheetService.create(b)),
+      async () => {
+        const b = { ...draft, fileIds: await upload.fileIds() }
+        return row ? caseSheetService.update(row.id, { ...b, expectedVersion }) : caseSheetService.create(b)
+      },
       '草稿已保存',
       (c) => navigate('/doctor/cases/' + c.id),
     )
@@ -145,16 +149,16 @@ function Editor({ row, correction }: { row?: CaseView; correction?: boolean }) {
   async function publish() {
     if (!preview) return
     await action.run(
-      () =>
-        correction && row
+      async () => {
+        const draft = { ...preview, fileIds: await upload.fileIds() }
+        return correction && row
           ? caseSheetService.correct(row.id, {
-              ...preview,
+              ...draft,
               reason: String(form.getFieldValue('reason')),
               expectedVersion,
             })
-          : caseSheetService.publishForm(
-              row ? { caseId: row.id, expectedVersion, draft: preview } : { draft: preview },
-            ),
+          : caseSheetService.publishForm(row ? { caseId: row.id, expectedVersion, draft } : { draft })
+      },
       correction ? '更正已发布，患者需重新确认' : '病例单已发布',
       (c) => navigate('/doctor/cases/' + c.id),
     )
@@ -300,7 +304,7 @@ function Editor({ row, correction }: { row?: CaseView; correction?: boolean }) {
             保存草稿
           </Button>
         )}
-        <Button icon={<IconEye />} onClick={() => show(false)}>
+        <Button icon={<IconEye />} disabled={upload.busy} onClick={() => show(false)}>
           预览
         </Button>
         {(correction || me.permissions.includes('caseSheet.publish')) && (
@@ -327,6 +331,7 @@ function Editor({ row, correction }: { row?: CaseView; correction?: boolean }) {
                 ['检查信息', preview.exam + ' · ' + preview.examDate],
                 ['复查时间', periodText(preview.period)],
                 ['复查对象', preview.targetLabel],
+                ['附件', upload.files.map((f) => f.name).join('、') || '无'],
               ]}
             />
             <div className="note-box pre">{preview.content}</div>

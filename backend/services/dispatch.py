@@ -219,6 +219,7 @@ def replay(ctx, proof):
     if proof.get("temporary"):
         f = get(ctx.db, File, proof["temporary"])
         allow(f.owner_id == ctx.actor and not (f.case_id or f.report_id))
+        allow(not files.referenced(ctx.db, [f.id]))
     if proof.get("bound"):
         allow(ctx.bound == proof["bound"])
     if proof.get("binding"):

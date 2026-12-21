@@ -1,4 +1,4 @@
-import { arrangementService } from '@/services'
+import { arrangementService, feedbackService } from '@/services'
 import { mockEnabled } from '@/app/config'
 import { useState } from 'react'
 import { useCan } from '@/stores/session'
@@ -20,7 +20,7 @@ import { useAction, useData, useList } from '@/hooks/data'
 import { followupPlanService, appointmentService } from '@/services'
 import { Async } from '@/pages/exception/Exception'
 import { Info, Blank, Status } from '@/components/common/Views'
-import { Command } from '@/components/forms/Command'
+import { Command, reasonField } from '@/components/forms/Command'
 import { Attachments } from '@/components/business/Attachments'
 import { fmt, periodText } from '@/utils/period'
 import {
@@ -168,6 +168,37 @@ function Progress({ r }: { r: RoundDetail }) {
     </Steps>
   )
 }
+function RegistrationFeedback({ round }: { round: RoundDetail }) {
+  const { task, examinedAt } = round
+  const navigate = useNavigate()
+  if (!task || !examinedAt || round.status === 'CANCELLED') return null
+  const choices = ['医院或检查日期有误', '报告或附件传错', '关联了其他任务', '可能重复登记']
+  return (
+    <Command
+      key={task.id}
+      label="反馈登记或材料问题"
+      okText="发送给医护"
+      fields={[
+        { key: 'issue', label: '问题类型', options: choices.map((label) => ({ label, value: label })) },
+        reasonField('核实说明'),
+      ]}
+      submit={({ issue, reason }) =>
+        feedbackService.create({
+          taskId: task.id,
+          content: '【' + issue + '】登记检查日 ' + examinedAt + '。' + reason,
+        })
+      }
+      success="已发送核实请求"
+      done={() => navigate('/patient/feedback?round=' + round.id)}
+    >
+      <p>
+        {round.target.label} · 第 {round.sequence} 轮 · {round.plan.exam} · {examinedAt}
+      </p>
+      请对照原件说明差异，涉及多份材料时注明报告号。反馈不会修改检查或撤销报告，请等待医护答复。
+    </Command>
+  )
+}
+
 export function PatientRound() {
   const canBook = useCan('appointment.read'),
     canReport = useCan('report.read'),
@@ -316,6 +347,7 @@ export function PatientRound() {
                 就本轮联系医护
               </Link>
             )}
+            {canContact && <RegistrationFeedback round={r} />}
             {r.changes.map((c) => (
               <Card
                 key={c.id}
@@ -351,7 +383,7 @@ export function PatientRound() {
                   extra={<Status value={d.status} />}
                 >
                   <p className="muted mb">
-                    {d.hospital} · {d.examDate}
+                    {d.code} · V{d.current.version} · {d.hospital} · {d.examDate}
                   </p>
                   <div className="pre mb">{d.current.content}</div>
                   <Attachments files={d.files} />

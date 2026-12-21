@@ -265,7 +265,14 @@ export function Supplement({ r, reports, f }: { r: RoundView; reports: ReportVie
       status="warning"
       fields={[
         ...(options.length
-          ? [{ key: 'version', label: '需补充的报告', options, initial: options[0].value }]
+          ? [
+              {
+                key: 'version',
+                label: '需补充的报告',
+                options,
+                initial: options.length === 1 ? options[0].value : undefined,
+              },
+            ]
           : []),
         reasonField('补证要求'),
       ]}
@@ -278,7 +285,10 @@ export function Supplement({ r, reports, f }: { r: RoundView; reports: ReportVie
         })
       }
       success="补证要求已发送给患者和责任护士"
-    />
+    >
+      {options.length > 1 && <p>本轮有多份材料，请按报告号和版次选择需要补充的原件。</p>}
+      补证仅限同一次检查。医院、检查日期或任务关联有误时，请先核实登记。
+    </Command>
   )
 }
 export function EvidenceReview({ r }: { r: RoundDetail }) {

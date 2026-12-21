@@ -64,6 +64,19 @@ flowchart TD
 
 [护士工作台](docs/assets/readme/nurse-worklist.png) · [管理员推理监控](docs/assets/readme/admin-inference.png) · [医生查看历轮证据](docs/assets/readme/doctor-rounds.png) · [业务手册](docs/phase4-followup.md)
 
+### 登记后发现填错了怎么办？
+
+从患者「我的随访」进入对应轮次，选择「反馈登记或材料问题」。说明原件与登记的差异，有多份材料时写明报告号。医护核实后答复。若同一次检查缺页，可按要求补交。医生要求补证时遇到多份报告，须明确选择报告号和版次。
+
+新选附件可在本地预览。保存或提交前移除即可取消选择。如果上传中途失败，保留标为「已暂存」的文件，换掉出错的一份，在原表单重试。退出或刷新后需重新选择，已上传的内容仍在服务器。
+
+<p align="center">
+  <a href="docs/assets/readme/registration-feedback.png"><img src="docs/assets/readme/registration-feedback.png" width="38%" alt="患者在对应轮次反馈医院或检查日差异"></a>
+  <a href="docs/assets/readme/retry-files.png"><img src="docs/assets/readme/retry-files.png" width="38%" alt="第二份材料格式错误，第一份保留暂存状态"></a>
+</p>
+
+反馈和补交都不会改写已登记的医院、日期或任务归属。详见[纠错与材料核对](docs/phase4-followup.md#登记差异与附件重试)和[版本记录](CHANGELOG.md)。
+
 ## AI 与原文
 
 本机模型通过 SGLang 从报告文字里提取候选，包括复查目标、时间、条件和评价原句。系统回到对应的签署版本定位引文，再核对计划、执行台账和任务。**原句高亮只说明能定位这段文字。**
@@ -91,6 +104,8 @@ git clone https://github.com/sailtflores400-web/RadLoop.git
 cd RadLoop
 (cd frontend && npm ci)
 ```
+
+要复现 4.0.0，请在新的克隆中先执行 `git switch --detach v4.0.0` 再安装前端依赖。使用正式源码 ZIP 时，从解压目录执行 `(cd frontend && npm ci)` 即可继续。
 
 ### Mock 预览
 
