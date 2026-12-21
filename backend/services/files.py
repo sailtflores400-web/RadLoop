@@ -2,9 +2,10 @@ import base64
 from pathlib import Path
 
 from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import array
 
 from backend.errors import allow, current, require, valid
-from backend.models.clinical import Case, File, Report
+from backend.models.clinical import Case, CaseVersion, File, Report, ReportVersion
 
 from .core import get
 from .scope import Scope
@@ -44,6 +45,14 @@ def upload(ctx, b, key):
     return file_view(f)
 
 
+def referenced(db, ids):
+    """Check all historical versions in one query, even if a forward link is missing."""
+    keys = array(ids)
+    case = select(CaseVersion.id).where(CaseVersion.data["fileIds"].has_any(keys))
+    report = select(ReportVersion.id).where(ReportVersion.file_ids.has_any(keys))
+    return db.scalar(select(case.exists() | report.exists()))
+
+
 def attach(ctx, ids, *, case_id=None, report_id=None, inherited=()):
     valid(len(ids) == len(set(ids)) and len(ids) <= 10)
     if not ids:
@@ -54,6 +63,7 @@ def attach(ctx, ids, *, case_id=None, report_id=None, inherited=()):
         )
     )
     valid(len(files) == len(ids), "附件失效")
+    staged = []
     for f in files:
         if case_id and f.case_id == case_id and f.id in inherited:
             continue
@@ -61,6 +71,10 @@ def attach(ctx, ids, *, case_id=None, report_id=None, inherited=()):
             f.owner_id == ctx.actor and not f.case_id and not f.report_id,
             "附件已引用或不属于当前账号",
         )
+        staged.append(f)
+    if staged:
+        allow(not referenced(ctx.db, [f.id for f in staged]), "附件已被引用")
+    for f in staged:
         ctx.change(f, case_id=case_id, report_id=report_id)
 
 
@@ -70,6 +84,7 @@ def discard(ctx, b, key):
     allow(f.owner_id == ctx.actor)
     require(not f.case_id and not f.report_id, "仅限移除临时附件")
     current(f, b)
+    require(not referenced(ctx.db, [key]), "仅限移除临时附件")
     ctx.db.delete(f)
     return {"message": "已移除临时文件"}
 
@@ -91,7 +106,7 @@ def download(ctx, b, key):
         allow(d.id in s.reports)
         allow(ctx.role == "DOCTOR" or f.id in s.versions[d.id][0].file_ids)
     else:
-        allow(f.owner_id == ctx.actor)
+        allow(f.owner_id == ctx.actor and not referenced(ctx.db, [key]))
         if ctx.role == "PATIENT":
             ctx.can("patient.self", "followup.read", "report.read")
             allow(ctx.bound)
