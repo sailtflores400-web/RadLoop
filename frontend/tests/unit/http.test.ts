@@ -271,6 +271,51 @@ it('撤销阅读权限同时阻止从核查和轮次旁路访问报告', async (
   expect((await ok('round', d, {}, 'round0')).reports).toHaveLength(0)
   expect((await send('complete', d, {}, 'round12')).status).toBe(403)
 })
+it('科室协调、值守分别核验身份和权限，角色范围和管理员策略只读', async () => {
+  const a = await login('admin')
+  const members = await ok('departmentMembers', a, {}, 'dep0')
+  expect(members.find((m) => m.id === 'li')?.coverageRoles).toEqual(['NURSE'])
+  expect(members.find((m) => m.id === 'zhao')?.coverageRoles).toEqual(['DOCTOR', 'NURSE'])
+  const dept = (await ok('departments', a)).items.find((d) => d.id === 'dep0')!
+  const b = {
+    name: dept.name,
+    code: dept.code,
+    parentId: dept.parentId,
+    expectedVersion: dept.version,
+    managerIds: ['li'],
+    dutyIds: dept.dutyIds,
+  }
+  expect((await send('updateDepartment', a, b, dept.id)).status).toBe(403)
+  expect(
+    (await send('updateDepartment', a, { ...b, managerIds: dept.managerIds, dutyIds: ['chen'] }, dept.id))
+      .status,
+  ).toBe(403)
+  const policies = await ok('policies', a)
+  for (const p of policies.filter((p) => p.role === 'DOCTOR' || p.role === 'ADMIN')) {
+    const scope = p.role === 'ADMIN' ? p.scope : 'DEPARTMENT'
+    expect(
+      (
+        await send(
+          'updatePolicy',
+          a,
+          { expectedVersion: p.version, permissions: p.permissions, scope },
+          p.id,
+        )
+      ).status,
+    ).toBe(403)
+  }
+  const u = await ok('user', a, {}, 'zhao')
+  await ok(
+    'grant',
+    a,
+    { grants: [], denials: ['report.read'], managedDepartments: [], expectedVersion: u.version },
+    u.id,
+  )
+  expect((await ok('departmentMembers', a, {}, 'dep0')).find((m) => m.id === u.id)?.coverageRoles).toEqual(
+    [],
+  )
+})
+
 it('调科后注销原会话并原子收回科室管理、值守及患者访问范围', async () => {
   const admin = await login('admin')
   const dept = (await ok('departments', admin)).items.find((d) => d.id === 'dep0')!
@@ -278,7 +323,7 @@ it('调科后注销原会话并原子收回科室管理、值守及患者访问�
     account: 'rotation',
     name: '轮转护士',
     password: 'Start1234',
-    roles: ['NURSE'],
+    roles: ['NURSE', 'DOCTOR'],
     departmentId: dept.id,
     phone: null,
   })
@@ -302,7 +347,7 @@ it('调科后注销原会话并原子收回科室管理、值守及患者访问�
   await ok(
     'updateUser',
     admin,
-    { expectedVersion: 2, departmentId: 'dep1', phone: null, name: '轮转护士', roles: ['NURSE'] },
+    { expectedVersion: 2, departmentId: 'dep1', phone: null, name: '轮转护士', roles: ['NURSE', 'DOCTOR'] },
     u.id,
   )
   expect((await send('me', session)).status).toBe(401)

@@ -102,7 +102,7 @@ def permissions(db, user, role):
         allowed -= deny
 
 
-def eligible(db, person, role, dept):
+def eligible(db, person, role, dept, *, for_coverage=False):
     if not (
         person
         and person.enabled
@@ -111,32 +111,15 @@ def eligible(db, person, role, dept):
         and person.department_id == dept
     ):
         return False
-    essentials = {
-        "DOCTOR": {
-            "patient.read",
-            "followup.plan",
-            "followup.register",
-            "followup.complete",
-            "followup.assign",
-            "audit.review",
-            "feedback.manage",
-            "appointment.read",
-        },
-        "NURSE": {
-            "followup.accept",
-            "appointment.manage",
-            "contact.create",
-            "report.verifyMaterials",
-            "feedback.manage",
-            "handover.accept",
-        },
-    }
-    return permissions(db, person, role).issuperset(essentials[role])
+    rules = schema()["x-staff-requirements"][role]
+    grants = permissions(db, person, role)
+    return grants.issuperset(rules["required"]) and (
+        not for_coverage or rules["coverage"] in grants
+    )
 
 
 def can_cover(db, person, role, dept):
-    grant = "followup.duty" if role == "NURSE" else "patient.transfer"
-    return eligible(db, person, role, dept) and grant in permissions(db, person, role)
+    return eligible(db, person, role, dept, for_coverage=True)
 
 
 def authorized_coverage(db, department, role, members):

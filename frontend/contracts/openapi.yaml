@@ -112,6 +112,27 @@ x-role-ceilings:
     - admin.system.read
     - admin.audit
     - admin.settings
+x-staff-requirements:
+  DOCTOR:
+    required:
+      - patient.read
+      - followup.plan
+      - followup.register
+      - followup.complete
+      - followup.assign
+      - audit.review
+      - feedback.manage
+      - appointment.read
+    coverage: patient.transfer
+  NURSE:
+    required:
+      - followup.accept
+      - appointment.manage
+      - contact.create
+      - report.verifyMaterials
+      - feedback.manage
+      - handover.accept
+    coverage: followup.duty
 info:
   title: RadLoop 影迹 · 业务 API
   version: 1.1.0
@@ -10064,6 +10085,14 @@ components:
           $ref: "#/components/schemas/Name"
         enabled:
           type: boolean
+        coverageRoles:
+          description: 当前可在本科室承担协调或值守的身份，保存时重新核实
+          type: array
+          items:
+            type: string
+            enum:
+              - DOCTOR
+              - NURSE
       required:
         - id
         - name

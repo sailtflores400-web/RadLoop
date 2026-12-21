@@ -1,4 +1,4 @@
-import { ceilings, type User } from '@/contracts/access'
+import { ceilings, staff, hasCoveragePermissions, type User } from '@/contracts/access'
 import type { Role } from '@/contracts/base'
 import { demoInfo, samples } from '../fixtures/seed'
 import {
@@ -147,7 +147,15 @@ export const authHandlers: Handlers<
 function validateStaff(db: DB, phone: string | null, departmentId: string, roles: Role[], id?: string) {
   uniquePhone(db, phone, id)
   valid(new Set(roles).size === roles.length, '授权身份重复')
+  valid(!roles.includes('ADMIN') || roles.length === 1, '管理员不得兼任医疗身份')
   return requireRow(db.departments, departmentId)
+}
+function coverageRoles(db: DB, u: User) {
+  return staff.filter((role) => {
+    if (!u.enabled || u.forceChange || !u.roles.includes(role)) return false
+    const { permissions } = currentUser(db, u, role, '')
+    return hasCoveragePermissions(role, permissions)
+  })
 }
 function assertUnassigned(db: DB, id: string, remaining: Role[] = []) {
   const nurse =
@@ -160,17 +168,17 @@ function assertUnassigned(db: DB, id: string, remaining: Role[] = []) {
   ensure(!nurse && !doctor, '该员工仍有未移交的责任，请先处理患者或任务交接')
 }
 function updateMembership(ctx: Context, u: User, previousDepartment: string | null) {
-  const clinical = u.roles.includes('NURSE') || u.roles.includes('DOCTOR')
+  const eligible = coverageRoles(ctx.db, u)
   const available = u.roles.flatMap((role) => ceilings[role])
   u.grants = u.grants.filter((p) => available.includes(p))
   u.denials = u.denials.filter((p) => available.includes(p))
-  if (!clinical) u.managedDepartments = []
+  if (!eligible.includes('DOCTOR')) u.managedDepartments = []
   if (previousDepartment !== u.departmentId)
     u.managedDepartments = u.managedDepartments.filter((d) => d !== previousDepartment)
   for (const d of ctx.db.departments) {
     const member = u.enabled && d.id === u.departmentId
-    const revokeManager = d.managerIds.includes(u.id) && (!member || !clinical)
-    const revokeDuty = d.dutyIds.includes(u.id) && (!member || !u.roles.includes('NURSE'))
+    const revokeManager = d.managerIds.includes(u.id) && (!member || !eligible.includes('DOCTOR'))
+    const revokeDuty = d.dutyIds.includes(u.id) && (!member || !eligible.includes('NURSE'))
     if (!revokeManager && !revokeDuty) continue
     if (revokeManager) d.managerIds = d.managerIds.filter((id) => id !== u.id)
     if (revokeDuty) d.dutyIds = d.dutyIds.filter((id) => id !== u.id)
@@ -256,6 +264,7 @@ export const userHandlers: Handlers<
     allow(u.id !== me.id && !u.roles.includes('PATIENT'), '不能在此编辑本人或患者账号')
     ensure(expectedVersion === u.version, '员工记录已更新，请刷新', 'VERSION_CONFLICT')
     const d = validateStaff(db, fields.phone, fields.departmentId, fields.roles, id)
+    allow(u.roles.includes('ADMIN') === fields.roles.includes('ADMIN'), '禁止将管理账号与医疗账号互换')
     const previousDepartment = u.departmentId
     assertUnassigned(db, id, fields.departmentId === previousDepartment ? fields.roles : [])
     Object.assign(u, fields, { departmentName: d.name })
@@ -283,9 +292,11 @@ export const userHandlers: Handlers<
     const { db } = ctx,
       u = requireRow(db.users, id)
     allow(ctx.me.id !== id && !u.roles.includes('PATIENT'))
+    allow(!u.roles.includes('ADMIN'), '不得代其他管理员重置密码')
     ensure(u.version === b.expectedVersion, '账号已更新，请刷新', 'VERSION_CONFLICT')
     db.credentials[id] = b.password
     u.forceChange = true
+    updateMembership(ctx, u, u.departmentId)
     touch(u)
     revoke(db, id)
     log(ctx, '重置员工密码', id, 'ACCOUNT', u.name)
@@ -306,14 +317,17 @@ export const userHandlers: Handlers<
       ),
       '授权存在冲突',
     )
-    valid(
-      !b.managedDepartments.length || u.roles.includes('NURSE') || u.roles.includes('DOCTOR'),
-      '额外科室管理范围仅对医护身份生效',
+    allow(
+      !b.managedDepartments.length ||
+        (b.managedDepartments.length === 1 &&
+          b.managedDepartments[0] === u.departmentId &&
+          coverageRoles(db, { ...u, ...b }).includes('DOCTOR')),
+      '协调人必须具有同科室完整办理权限',
     )
-    b.managedDepartments.forEach((d) => requireRow(db.departments, d))
     u.grants = b.grants
     u.denials = b.denials
     u.managedDepartments = b.managedDepartments
+    updateMembership(ctx, u, u.departmentId)
     log(ctx, '调整员工权限', id, 'PERMISSION', u.name)
     return reference(touch(u))
   },
@@ -324,12 +338,13 @@ export const userHandlers: Handlers<
     const dept = requireRow(db.departments, id)
     return db.users
       .filter((u) => u.departmentId === id)
-      .map(({ id: uid, name, roles, enabled, account }) => ({
-        id: uid,
-        name,
-        roles,
-        account,
-        enabled,
+      .map((u) => ({
+        id: u.id,
+        name: u.name,
+        roles: u.roles,
+        account: u.account,
+        enabled: u.enabled,
+        coverageRoles: coverageRoles(db, u),
         departmentId: id,
         departmentName: dept.name,
       }))
@@ -363,11 +378,11 @@ export const userHandlers: Handlers<
     }
     for (const uid of [...b.managerIds, ...b.dutyIds]) {
       const u = requireRow(db.users, uid)
-      valid(
-        u.enabled &&
-          u.departmentId === id &&
-          u.roles.some((r) => r === 'DOCTOR' || r === 'NURSE') &&
-          (!b.dutyIds.includes(uid) || u.roles.includes('NURSE')),
+      const eligible = coverageRoles(db, u)
+      allow(
+        u.departmentId === id &&
+          (!b.managerIds.includes(uid) || eligible.includes('DOCTOR')) &&
+          (!b.dutyIds.includes(uid) || eligible.includes('NURSE')),
         '请选择当前科室的有效人员',
       )
     }
@@ -382,6 +397,7 @@ export const userHandlers: Handlers<
   updatePolicy(ctx, b, id) {
     const p = requireRow(ctx.db.policies, id)
     ensure(b.expectedVersion === p.version, '角色权限已变动，请刷新', 'VERSION_CONFLICT')
+    allow(p.role !== 'ADMIN' && b.scope === p.scope, '管理员策略和数据范围不可更改')
     valid(
       b.permissions.every((k) => ceilings[p.role].includes(k)),
       '不能越过身份权限上限',
@@ -391,25 +407,11 @@ export const userHandlers: Handlers<
         'home.read',
         'profile.read',
         'message.read',
-        ...(p.role === 'ADMIN'
-          ? ['admin.permission.manage']
-          : p.role === 'PATIENT'
-            ? ['patient.self']
-            : []),
+        ...(p.role === 'PATIENT' ? ['patient.self'] : []),
       ].every((k) => b.permissions.some((v) => v === k)),
       '请保留核心访问权限',
     )
-    valid(
-      {
-        PATIENT: ['SELF'],
-        ADMIN: ['ORGANIZATION'],
-        DOCTOR: ['PATIENTS', 'DEPARTMENT'],
-        NURSE: ['TASKS', 'DEPARTMENT'],
-      }[p.role].includes(b.scope),
-      '数据范围与身份不匹配',
-    )
     p.permissions = b.permissions
-    p.scope = b.scope
     touch(p)
     log(ctx, '修改角色权限', id, 'PERMISSION')
     return reference(p)

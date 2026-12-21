@@ -1,6 +1,60 @@
 import { expect, test } from '@playwright/test'
-import { click, confirm, select, nav, track, drawer, row } from '../e2e/actions'
+import { click, confirm, select, nav, track, drawer, modal, row } from '../e2e/actions'
 import { login, fit, newStaff } from './actions'
+
+test('协调与值守分开筛选，角色范围、管理员策略和互斥授权不能误选', async ({ page }) => {
+  test.skip(process.env.RADLOOP_TEST_MODE !== 'manual')
+  const errors = track(page)
+  await login(page, 'manager')
+  await nav(page, '科室管理')
+  await click(page, '编辑科室与值守')
+  const list = page.locator('.arco-select-option:visible')
+  for (const [index, include, exclude] of [
+    [1, '医生', '护士'],
+    [2, '护士', '医生'],
+  ] as const) {
+    // Avoid the remove icon of an already selected employee.
+    await modal(page)
+      .locator('.arco-select')
+      .nth(index)
+      .click({ position: { x: 5, y: 5 } })
+    await expect(list.filter({ hasText: '虚构甲' + include })).toHaveCount(1)
+    await expect(list.filter({ hasText: exclude })).toHaveCount(0)
+    await modal(page).locator('.arco-modal-title').click()
+    await expect(list).toHaveCount(0)
+  }
+  await click(modal(page), '取消')
+  await nav(page, '用户管理')
+  await click(row(page, '虚构甲护士'), '权限分配')
+  const fields = drawer(page).locator('.arco-select')
+  await expect(fields.last()).toHaveClass(/disabled/)
+  await select(page, fields.first(), '材料核对')
+  await drawer(page).locator('.arco-drawer-header').click()
+  await fields.nth(1).click()
+  await expect(list.filter({ hasText: '签收任务' })).toHaveCount(1)
+  await expect(list.filter({ hasText: '材料核对' })).toHaveCount(0)
+  await click(drawer(page), '取消')
+  await click(row(page, '虚构甲护士'), '编辑')
+  await fields.last().click()
+  await expect(list.filter({ hasText: '医生' })).toHaveCount(1)
+  await expect(list.filter({ hasText: '管理员' })).toHaveCount(0)
+  await click(drawer(page), '取消')
+  await click(row(page, '虚构乙医生'), '权限分配')
+  await expect(fields.last()).not.toHaveClass(/disabled/)
+  await select(page, fields.nth(1), '变更主管医生')
+  await expect(fields.last()).toHaveClass(/disabled/)
+  await click(drawer(page), '取消')
+  await nav(page, '角色权限')
+  const main = page.locator('main')
+  await expect(main).toContainText('负责患者')
+  await expect(main.locator('.arco-select')).toHaveCount(0)
+  await expect(main.getByRole('button', { name: '保存授权' })).toBeEnabled()
+  await click(main.locator('.arco-menu'), '管理员')
+  await expect(main).toContainText('管理员角色策略仅供查看')
+  await expect(main.getByRole('button', { name: '保存授权' })).toHaveCount(0)
+  await expect(main.locator('input[type="checkbox"]:enabled')).toHaveCount(0)
+  expect(errors).toEqual([])
+})
 
 test('T4 管理员创建员工、收回授权、强制改密、停用会话及脱敏审计', async ({ page: a, context }) => {
   test.skip(process.env.RADLOOP_TEST_MODE !== 'manual')
