@@ -2,8 +2,9 @@
 
 from datetime import date, datetime
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import aliased, defer
 
 from backend.errors import Rejected, allow, current, require, valid
 from backend.models.clinical import Report, ReportVersion, Target
@@ -21,11 +22,23 @@ from .query import in_period, match, page
 
 def list_batches(ctx, q, key):
     admin = ctx.role == "ADMIN"
-    conditions = [] if admin else [ImportBatch.actor_id == ctx.actor]
+    # A child may be on another page or excluded by the status filter. Do not
+    # fetch failed input rows (including original reports) for a summary.
+    child = aliased(ImportBatch)
+    stmt = (
+        select(ImportBatch, func.jsonb_array_length(ImportBatch.failed), child.id)
+        .outerjoin(child, child.retry_of == ImportBatch.id)
+        .options(defer(ImportBatch.failed))
+        .order_by(ImportBatch.created_at.desc(), ImportBatch.id)
+    )
+    if admin:
+        stmt = stmt.options(defer(ImportBatch.errors), defer(ImportBatch.file_name))
+    else:
+        stmt = stmt.where(ImportBatch.actor_id == ctx.actor)
     result = []
-    for item in rows(ctx.db, ImportBatch, *conditions):
+    for item, failed, retry in ctx.db.execute(stmt):
         name = "已隐藏" if admin else item.file_name
-        coverage = f"成功 {item.count - len(item.failed)} / {item.count} 行。不能据此认定台账完整"
+        coverage = f"成功 {item.count - failed} / {item.count} 行。不能据此认定台账完整"
         if match(
             q,
             name,
@@ -40,15 +53,50 @@ def list_batches(ctx, q, key):
                     coverage=coverage,
                     fileName=name,
                     errors=[] if admin else item.errors,
+                    canRetry=ctx.role == "DOCTOR"
+                    and "report.medicalReview" in ctx.grants
+                    and failed > 0
+                    and retry is None,
                 )
             )
     return page(q, result)
 
 
+class InvalidCell(ValueError):
+    """Only static field labels and format instructions may reach the batch log."""
+
+
+FIELDS = {
+    "number": "档案编号",
+    "parentCode": "原件编号",
+    "parentVersion": "原件版本号",
+    "code": "编号",
+    "date": "日期",
+    "slot": "预约时段",
+    "hospital": "医院",
+    "exam": "检查项目",
+    "content": "正文",
+}
+
+
 def cell(row, k, limit=80):
     value = row.get(k, "")
-    valid(value.strip() and len(value) <= limit)
+    if not value.strip():
+        raise InvalidCell(f"{FIELDS[k]}（{k}）不能为空")
+    if len(value) > limit:
+        raise InvalidCell(f"{FIELDS[k]}（{k}）不能超过 {limit} 个字符")
     return value if k == "content" else value.strip()
+
+
+def check_date(row):
+    raw = cell(row, "date")
+    try:
+        day = date.fromisoformat(raw)
+        if day.isoformat() == row["date"]:
+            return day
+    except ValueError:
+        pass
+    raise InvalidCell("日期（date）无效，请按 YYYY-MM-DD 填写有效日期")
 
 
 def reference_maps(db, data, people):
@@ -107,8 +155,7 @@ def apply_row(ctx, source, row, people, targets, parents):
         valid(r)
         register_task(ctx, r, "医生核实台账后补登记")
         return
-    day = date.fromisoformat(cell(row, "date"))
-    valid(day.isoformat() == row["date"])
+    day = check_date(row)
     if source == "APPOINTMENT":
         ctx.can("followup.plan")
         if not r:
@@ -147,9 +194,14 @@ def apply_row(ctx, source, row, people, targets, parents):
         return
     signed = row.get("signedAt") or None
     if signed:
-        valid(datetime.fromisoformat(signed).tzinfo is not None)
+        try:
+            if datetime.fromisoformat(signed).tzinfo is None:
+                raise ValueError
+        except ValueError:
+            raise InvalidCell("签发时间（signedAt）须为含时区的有效时间") from None
     consult = source == "CONSULT"
-    valid(row.get("confirmed", "") in (["", "true", "false"] if consult else [""]))
+    if row.get("confirmed", "") not in (["", "true", "false"] if consult else [""]):
+        raise InvalidCell("会诊确认（confirmed）仅会诊可填，限 true、false 或留空")
     conclusion = (
         "CONFIRMED"
         if row.get("confirmed") == "true"
@@ -221,7 +273,12 @@ def ingest(ctx, b, key):
                 else "INVALID_INPUT"
             )
             failed.append(row)
-            errors.append(f"第 {index} 行 · {code} · 请核对档案授权、内容及重复登记")
+            hint = (
+                str(exc)
+                if isinstance(exc, InvalidCell)
+                else "请核对档案授权、内容及重复登记"
+            )
+            errors.append(f"第 {index} 行 · {code} · {hint}")
         finally:
             ctx.proof = proof
     ctx.proof["patients"] = sorted(affected)

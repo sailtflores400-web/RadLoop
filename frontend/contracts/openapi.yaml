@@ -13992,6 +13992,9 @@ components:
           anyOf:
             - $ref: "#/components/schemas/Id"
             - type: "null"
+        canRetry:
+          type: boolean
+          description: 本人有重试权限，本批有失败行且未生成重试批次。提交时仍逐行核验授权。
       required:
         - id
         - version

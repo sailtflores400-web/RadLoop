@@ -1,7 +1,45 @@
 import { test, expect } from '@playwright/test'
 import { readFileSync } from 'node:fs'
-import { click, modal, confirm, select, date, nav, track } from '../e2e/actions'
+import { click, modal, drawer, row, confirm, select, date, nav, track } from '../e2e/actions'
 import { openRecord, login, fit } from './actions'
+
+test('跨行导入按记录提示字段，重试批次独立编号，旧批不再显示重试', async ({ page: doc }) => {
+  test.skip(process.env.RADLOOP_TEST_MODE !== 'manual')
+  const errors = track(doc)
+  await login(doc, 'docb')
+  const number = 'F-RETRY-CSV'
+  await openRecord(doc, { number, name: '虚构重试样例', phone: '139' + '0'.repeat(6) + '68' })
+  await nav(doc, '患者管理')
+  await click(doc, '数据导入')
+  await click(doc, '导入数据')
+  const csv = [
+    'number,code,exam,hospital,date,content',
+    number + ',V1,胸部 CT,虚构甲院,2026-02-05,"跨行\n正文"',
+    '',
+    number + ',V2,胸部 CT,,2026-02-06,隐藏原行',
+    number + ',V3,胸部 CT,虚构乙院,2026-02-31,隐藏原行',
+  ].join('\n')
+  await modal(doc).locator('textarea').fill(csv)
+  await click(modal(doc), '开始导入')
+  const original = row(doc, '成功 1 / 3 行')
+  await click(original, '批次详情')
+  const d = drawer(doc)
+  await expect(d).toContainText(/第 2 行.*医院/)
+  await expect(d).toContainText(/第 3 行.*日期/)
+  await expect(d).not.toContainText('隐藏原行')
+  await click(d, '重试失败记录')
+  await confirm(doc)
+  await expect(d).toBeHidden()
+  await click(row(doc, '成功 0 / 2 行'), '批次详情')
+  await expect(d).toContainText('重新编号')
+  await expect(d).toContainText(/第 1 行.*医院/)
+  await d.locator('.arco-drawer-close-icon').click()
+  await expect(d).toBeHidden()
+  await click(original, '批次详情')
+  await expect(d).toContainText('本批已重试')
+  await expect(d.getByRole('button', { name: '重试失败记录' })).toHaveCount(0)
+  expect(errors).toEqual([])
+})
 
 test('T2/T5 导入独立预约、跨行原文与明确版本的会诊，拒绝错版行', async ({ page: doc }) => {
   test.skip(process.env.RADLOOP_TEST_MODE !== 'fixture')
