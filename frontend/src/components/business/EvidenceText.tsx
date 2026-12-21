@@ -1,10 +1,29 @@
 import { Link } from 'react-router-dom'
+import type { ReactNode } from 'react'
 import { Tag } from '@arco-design/web-react'
 import type { ReportSource } from '@/contracts/clinical'
 import { evidenceSegments } from '@/utils/evidence'
 import { label } from '@/utils/labels'
 
 type References = Parameters<typeof evidenceSegments>[1]
+
+export function EvidenceLink({ id, children }: { id: string; children: ReactNode }) {
+  const anchor = 'evidence-' + id
+  return (
+    <a
+      href={'#' + anchor}
+      onClick={(event) => {
+        const mark = document.getElementById(anchor)?.closest('mark')
+        if (!mark) return
+        event.preventDefault()
+        mark.scrollIntoView({ block: mark.offsetHeight > window.innerHeight / 2 ? 'start' : 'center' })
+        mark.focus({ preventScroll: true })
+      }}
+    >
+      {children}
+    </a>
+  )
+}
 
 export function Highlight({ content, refs }: { content: string; refs: References }) {
   return (

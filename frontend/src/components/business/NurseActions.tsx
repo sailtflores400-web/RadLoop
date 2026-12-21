@@ -237,9 +237,11 @@ export function ChangeActions({
         }
       >
         {doctor
-          ? '批准后将更新本轮计划版本及预约日期。'
+          ? '批准后，本轮计划和预约日期将调整至 ' +
+            c.desiredDate +
+            '。原公开安排将暂停显示。请核对新计划并重新发布安排，患者需重新确认收到。'
           : coordinate
-            ? '申请超出原医疗计划，请提交主管医生审批。'
+            ? '申请日期 ' + c.desiredDate + ' 超出原医疗计划，需提交主管医生审批。批准前原预约仍有效。'
             : '原预约将调整至 ' + c.desiredDate + '。'}
       </Command>
       <Command

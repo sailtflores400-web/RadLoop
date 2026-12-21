@@ -146,9 +146,12 @@ def test_manual_closed_loop(doctor, bound, nurse):
         version(nurse.get(task), date="2026-09-12", hospital="虚构院外"),
     )
     assert not p.get(url)["reports"] and p.get(url)["examinedAt"] == "2026-09-12"
+    assert p.get(url)["materialReceipt"] == "NONE"
     negative = "右肺上叶结节本次未评价。"
     doc = submit(p, url, negative)
+    assert p.get(url)["materialReceipt"] == "PENDING_CHECK"
     vid = deliver(nurse, url, task, doc)
+    assert p.get(url)["materialReceipt"] == "VERIFIED"
     rejected = doctor.post(
         url + "/completion-reviews", completion(doctor.get(url), vid), status=409
     )

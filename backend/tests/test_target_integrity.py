@@ -74,6 +74,12 @@ def test_unscoped_amendment_can_reverse_a_preserved_quote(doctor, bound, nurse):
     assert patient.get(url)["resultUnderReview"] and not patient.get(url)["result"]
     (issue,) = findings(doctor, pid)
     assert vid in issue["versionIds"] and doctor.get(url)["status"] == "COMPLETED"
+    todo = next(
+        x for x in doctor.get("/todos")["items"] if x["route"].endswith(issue["id"])
+    )
+    assert doctor.get(path)["code"] + " · V2" in todo["detail"]
+    assert doctor.get(url)["target"]["identifier"] in todo["detail"]
+    assert "撤销前述" not in todo["detail"]
 
 
 def test_recommendation_alone_is_not_evaluation(doctor, bound, nurse):

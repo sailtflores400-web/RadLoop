@@ -491,12 +491,33 @@ export function findingDetail(ctx: Context, f: Finding) {
   const reports = f.versionIds.map((id) => {
     const v = requireRow(db.reportVersions, id)
     const doc = requireRow(db.reports, v.reportId)
-    return reportView(db, { ...doc, currentVersionId: v.id }, f.roundId)
+    return reportView(ctx, { ...doc, currentVersionId: v.id }, f.roundId)
   })
+  // A past exam alone is not a recommended exam. Require the same signed
+  // schedule quote to name both the target and the exam before prefilling.
+  let planSuggestion = null
+  if (f.status === 'PENDING_REVIEW' && f.kind === 'MISSING' && !r && reports.length === 1) {
+    const { current, target, exam, examDate, kind, status } = reports[0]
+    const quote = extractions
+      .find((x) => x.versionId === current.id)
+      ?.facts.find((x) => x.kind === 'SCHEDULE')?.value
+    const period = extractPeriod(current, examDate)
+    if (
+      kind === 'ORIGINAL' &&
+      status === 'VERIFIED' &&
+      target &&
+      target.id === f.targetId &&
+      quote?.includes(target.label) &&
+      quote.includes(exam) &&
+      period
+    )
+      planSuggestion = { sourceVersionId: current.id, targetLabel: target.label, exam, period }
+  }
   return {
     ...f,
     patient: patientRef(p),
     reports,
+    planSuggestion,
     extractions,
     assessment,
     changes,

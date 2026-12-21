@@ -51,7 +51,7 @@ function visibleReport(ctx: Context, d: Report, roundId?: string) {
   const rounds = documentRounds(ctx.db, d).filter((r) => roundAllowed(ctx, r))
   const selected =
     rounds.find((r) => r.id === roundId) ?? rounds.find((r) => r.id === d.roundId) ?? rounds[0]
-  return reportView(ctx.db, d, selected?.id ?? null)
+  return reportView(ctx, d, selected?.id ?? null)
 }
 
 function reportReview(ctx: Context, d: Report, view: ReportDetail) {

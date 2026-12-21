@@ -23,7 +23,15 @@ import { Info, Blank, Status } from '@/components/common/Views'
 import { Command } from '@/components/forms/Command'
 import { Attachments } from '@/components/business/Attachments'
 import { fmt, periodText } from '@/utils/period'
-import { dateText, progressLabel, roundPath } from './arrangement'
+import {
+  appointmentForDisplay,
+  dateText,
+  progressLabel,
+  receiptLabel,
+  receiptNotice,
+  roundPath,
+  targetText,
+} from './arrangement'
 import { currentMaterials } from '@/utils/materials'
 import type { Appointment, RoundDetail } from '@/contracts/clinical'
 
@@ -65,7 +73,7 @@ export function PatientFollowups() {
                   >
                     <Info
                       items={[
-                        ['关注对象', r.target.label],
+                        ['关注对象', targetText(r, d.items)],
                         ['复查安排', dateText(r)],
                         ['主管医生', r.patient.doctorName],
                         ['责任护士', r.task?.ownerName ?? '科室值守'],
@@ -101,19 +109,20 @@ export function PatientFollowups() {
   )
 }
 function Progress({ r }: { r: RoundDetail }) {
-  const ap = r.appointments.find((a) => a.status !== 'CANCELLED')
+  const ap = appointmentForDisplay(r)
   const receipt = r.published
       ? { receivedAt: r.published.receivedAt, status: r.published.receivedAt ? 'ACKNOWLEDGED' : 'PENDING' }
       : mockEnabled
         ? r.receipt
         : null,
-    doc = currentMaterials(r.reports)[0]
+    doc = currentMaterials(r.reports)[0],
+    received = receiptLabel(r)
   const steps: [string, string | undefined | null][] = [
     ['医生发布计划', fmt(r.published?.createdAt ?? r.plan.createdAt)],
     ['安排回执', receipt?.receivedAt ? fmt(receipt.receivedAt) : receipt ? '等待确认' : '暂无本版回执'],
-    ['预约登记', ap?.date],
+    ['预约登记', ap ? dateText(r) : r.appointments.length ? '原预约已取消' : null],
     ['检查登记', r.examinedAt ?? (doc?.status === 'VERIFIED' ? doc.examDate : null)],
-    ['提交报告', doc ? fmt(doc.createdAt) : null],
+    ['提交报告', received ?? (doc ? fmt(doc.createdAt) : null)],
     [
       '医生审核',
       r.resultUnderReview
@@ -133,7 +142,7 @@ function Progress({ r }: { r: RoundDetail }) {
       ? 8
       : r.task?.status === 'PENDING_REVIEW' || r.resultUnderReview
         ? 6
-        : doc || r.examinedAt || r.task?.needsSupplement
+        : received || doc || r.examinedAt || r.task?.needsSupplement
           ? 5
           : ap
             ? 4
@@ -169,13 +178,12 @@ export function PatientRound() {
   return (
     <Async query={query}>
       {(r) => {
-        const appointment = r.appointments.find((a) => a.status !== 'CANCELLED')
+        const appointment = appointmentForDisplay(r)
+        const cancelled = r.appointments.filter((a) => a.status === 'CANCELLED')
         const change = r.changes.find((c) => ['PENDING', 'PROCESSING'].includes(c.status))
         const active = r.task?.status === 'IN_PROGRESS'
         const open = r.requests.find((q) => q.status === 'OPEN')
-        const materials = currentMaterials(r.reports)
-        const checking = materials.some((d) => d.status === 'PENDING_CHECK' || d.status === 'SUBMITTED')
-        const submitted = r.requests.some((q) => q.status === 'SUBMITTED')
+        const received = receiptNotice(r)
         return (
           <div className="stack">
             <Card title={r.plan.exam} extra={<Tag>第 {r.sequence} 轮</Tag>}>
@@ -185,9 +193,20 @@ export function PatientRound() {
                   ['计划时间', periodText(r.plan.period)],
                   [
                     '预约日期',
-                    !canBook ? '—' : appointment ? appointment.date + ' ' + appointment.slot : '尚未预约',
+                    !canBook
+                      ? '—'
+                      : appointment
+                        ? dateText(r) + ' ' + appointment.slot
+                        : cancelled.length
+                          ? '原预约已取消'
+                          : '尚未预约',
                   ],
-                  ['检查医院', appointment?.hospital],
+                  ['预约医院', appointment?.hospital],
+                  ...cancelled.map((a): [string, string] => [
+                    '已取消预约',
+                    [a.date, a.slot, a.hospital].join(' · '),
+                  ]),
+                  ...(r.examinedAt ? [['实际检查日期', r.examinedAt] as [string, string]] : []),
                   ['主管医生', r.patient.doctorName],
                   ['责任护士', r.task?.ownerName ?? '科室值守'],
                   ['医生要求', r.plan.requirements],
@@ -240,15 +259,10 @@ export function PatientRound() {
             {active &&
               !open &&
               canReport &&
-              (checking ? (
-                <Alert
-                  title={submitted ? '补充材料已提交' : '材料已提交'}
-                  content="请等待护士核对。如需补充，会在这里说明。"
-                />
-              ) : materials.length > 0 ? (
-                <Alert content="请等待医护人员处理已交材料，医生审核通过后才能完成本轮。" />
-              ) : r.examinedAt ? (
-                <Alert content="已登记检查日期，拿到报告后请上传本轮材料。" />
+              (received ? (
+                <Alert {...received} />
+              ) : r.examinedAt && r.materialReceipt === 'NONE' ? (
+                <Alert content="已登记检查日期，本轮暂无有效材料。如已交件，请先联系医护核实。尚未交件的，请在拿到报告后上传。" />
               ) : null)}
             {r.receipt?.status === 'PENDING' && r.caseId && (
               <Link to={'/patient/cases/' + r.caseId}>
@@ -279,12 +293,12 @@ export function PatientRound() {
                     <Button
                       size="large"
                       long
-                      type="primary"
+                      type={received ? 'secondary' : 'primary'}
                       icon={<IconUpload />}
                       disabled={!active}
                       onClick={() => navigate('/patient/upload?round=' + id)}
                     >
-                      上传报告
+                      {received ? '另交其他材料' : '上传报告'}
                     </Button>
                   )}
                 </div>
@@ -341,7 +355,6 @@ export function PatientRound() {
                   </p>
                   <div className="pre mb">{d.current.content}</div>
                   <Attachments files={d.files} />
-                  {d.checkNote && <p className="muted mt">核对意见　{d.checkNote}</p>}
                 </Card>
               ))}
           </div>

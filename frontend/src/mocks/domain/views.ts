@@ -12,6 +12,7 @@ import type {
   CaseView,
 } from '@/contracts/clinical'
 import { endOf, today } from '@/utils/period'
+import { currentMaterials } from '@/utils/materials'
 import { ensure, find, requireRow, type DB, type Row } from '../repositories/schema'
 import { patientAllowed, roundAllowed, type Context } from './context'
 export function patientRef(p: Patient): PatientRef {
@@ -84,30 +85,29 @@ export function reportAllowed(ctx: Context, row: Report) {
   if (!patientAllowed(ctx, requireRow(db.patients, row.patientId))) return false
   if (me.role === 'PATIENT') {
     const submitted =
-      row.source === 'PATIENT' && !requireRow(db.reportVersions, row.currentVersionId).previousVersionId
+      row.source === 'PATIENT' &&
+      !!row.roundId &&
+      roundAllowed(ctx, requireRow(db.rounds, row.roundId)) &&
+      !requireRow(db.reportVersions, row.currentVersionId).previousVersionId
     const published = db.cases.some(
       (c) =>
         c.patientId === row.patientId &&
         c.status === 'PUBLISHED' &&
         requireRow(db.caseVersions, c.currentVersionId).reportVersionIds.includes(row.currentVersionId),
     )
-    const completed = db.reviews.some(
-      (x) =>
-        x.decision === 'CONFIRM_COMPLETE' &&
-        x.evidenceIds.includes(row.currentVersionId) &&
-        requireRow(db.rounds, x.roundId).status === 'COMPLETED',
-    )
-    return submitted || published || completed
+    return submitted || published
   }
   if (me.role === 'NURSE') return documentRounds(db, row).some((r) => roundAllowed(ctx, r))
   return me.role === 'DOCTOR'
 }
-export function reportView(db: DB, row: Report, roundId = row.roundId): ReportView {
+export function reportView(ctx: Context, row: Report, roundId = row.roundId): ReportView {
+  const { db, me } = ctx
   const current = requireRow(db.reportVersions, row.currentVersionId)
   const round = find(db.rounds, roundId)
   const task = round ? currentTask(db, round.id) : null
   return {
     ...row,
+    checkNote: me.role === 'PATIENT' ? '' : row.checkNote,
     roundId,
     shared: row.roundId !== roundId,
     patient: patientRef(requireRow(db.patients, row.patientId)),
@@ -151,8 +151,22 @@ export function taskView(ctx: Context, t: Task): TaskView {
 export function roundView(ctx: Context, r: Round): RoundView {
   const { db, me } = ctx
   const t = currentTask(db, r.id)
+  let materialReceipt: RoundView['materialReceipt']
+  if (me.role === 'PATIENT' && me.permissions.includes('report.read') && roundAllowed(ctx, r)) {
+    const active = currentMaterials(
+      db.reports
+        .filter((d) => d.patientId === r.patientId && reportInRound(db, d, r.id))
+        .map((d) => reportView(ctx, d, r.id)),
+    )
+    materialReceipt = !active.length
+      ? 'NONE'
+      : active.every((d) => d.status === 'VERIFIED')
+        ? 'VERIFIED'
+        : 'PENDING_CHECK'
+  }
   return {
     ...r,
+    ...(materialReceipt && { materialReceipt }),
     patient: patientRef(requireRow(db.patients, r.patientId)),
     target: requireRow(db.targets, r.targetId),
     plan: activePlan(db, r.id),
@@ -232,7 +246,7 @@ export function roundDetail(ctx: Context, r: Round): RoundDetail {
     reports: me.permissions.includes('report.read')
       ? db.reports
           .filter((x) => reportInRound(db, x, r.id) && reportAllowed(ctx, x))
-          .map((x) => reportView(db, x, r.id))
+          .map((x) => reportView(ctx, x, r.id))
       : [],
     contacts: isPatient ? [] : db.contacts.filter((c) => c.taskId === view.task?.id),
     changes: me.permissions.includes('appointment.read')

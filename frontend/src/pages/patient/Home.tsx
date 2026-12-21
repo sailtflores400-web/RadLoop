@@ -19,7 +19,7 @@ import { Command } from '@/components/forms/Command'
 import { CaseBody } from '@/pages/doctor/Cases'
 import { fmt } from '@/utils/period'
 import { eventTitle } from '@/utils/labels'
-import { currentRound, dateText, progressLabel, roundPath } from './arrangement'
+import { currentRound, dateText, progressLabel, roundPath, targetText } from './arrangement'
 
 function Latest({ id }: { id: string }) {
   const query = useData('round', () => followupPlanService.getById(id), id)
@@ -79,7 +79,11 @@ export default function PatientHome() {
                 </h2>
                 <p>
                   {current
-                    ? current.target.label + ' · 第 ' + current.sequence + ' 轮 · ' + current.plan.exam
+                    ? targetText(current, d.rounds) +
+                      ' · 第 ' +
+                      current.sequence +
+                      ' 轮 · ' +
+                      current.plan.exam
                     : '新的复查安排会显示在这里。'}
                 </p>
                 {current && (

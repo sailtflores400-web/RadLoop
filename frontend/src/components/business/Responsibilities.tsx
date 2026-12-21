@@ -11,7 +11,11 @@ export function Responsibilities({ patient: p }: { patient: Patient }) {
   const me = useMe()
   const canTransfer =
     me.permissions.includes('patient.transfer') && me.managedDepartments.includes(p.departmentId)
-  const history = useData('responsibilities', () => patientService.getResponsibilities(p.id), p.id)
+  const history = useData(
+    ['patient', 'responsibilities'],
+    () => patientService.getResponsibilities(p.id),
+    p.id,
+  )
   const doctors = useData('staff-doctors', () => userService.staffOptions('DOCTOR'), null, canTransfer)
   const options =
     doctors.data?.items

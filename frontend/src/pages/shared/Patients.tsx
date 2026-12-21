@@ -165,7 +165,9 @@ export function PatientDetail() {
                     ]}
                   />
                 </Card>
-                <Responsibilities patient={p} />
+                {has('patient.read') && (me.role === 'DOCTOR' || has('followup.read')) && (
+                  <Responsibilities patient={p} />
+                )}
                 {!mockEnabled && me.role === 'DOCTOR' && <RecordActions patient={p} />}
               </Tabs.TabPane>
               {has('caseSheet.read') && (

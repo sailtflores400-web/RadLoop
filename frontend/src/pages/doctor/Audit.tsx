@@ -1,4 +1,4 @@
-import { Highlight } from '@/components/business/EvidenceText'
+import { EvidenceLink, Highlight } from '@/components/business/EvidenceText'
 import { useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { Alert, Button, Card, DatePicker, Select, Tabs, Tag } from '@arco-design/web-react'
@@ -354,7 +354,9 @@ export function FindingPage() {
                         />
                         <div className="between">
                           <span className="small soft">{d.hospital}</span>
-                          <Link to={'/doctor/reports/' + d.id}>查看报告</Link>
+                          <Link to={'/doctor/reports/' + d.id + '?versionId=' + d.current.id}>
+                            查看报告 · V{d.current.version}
+                          </Link>
                         </div>
                       </article>
                     ))}
@@ -446,9 +448,9 @@ export function FindingPage() {
                       {x.facts.map((fact, i) => (
                         <div key={i}>
                           {fact.evidenceIds.map((id, index) => (
-                            <a className="mr" key={id} href={'#evidence-' + id}>
+                            <EvidenceLink key={id} id={id}>
                               定位原句{index ? index + 1 : ''}
-                            </a>
+                            </EvidenceLink>
                           ))}{' '}
                           <span className="small soft">
                             {

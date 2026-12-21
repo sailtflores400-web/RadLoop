@@ -4,9 +4,11 @@ import { useState } from 'react'
 export function PeriodInput({
   value,
   onChange,
+  disabled,
 }: {
   value?: Period | null
   onChange?: (p: Period | null) => void
+  disabled?: boolean
 }) {
   const [mode, setMode] = useState<Period['precision']>(value?.precision ?? 'MONTH')
   const precision = value?.precision ?? mode
@@ -14,6 +16,7 @@ export function PeriodInput({
     <div className="row period-input">
       <Select
         aria-label="时间精度"
+        disabled={disabled}
         style={{ width: 110, flexShrink: 0 }}
         value={precision}
         options={[
@@ -28,6 +31,7 @@ export function PeriodInput({
       />
       {precision === 'RANGE' ? (
         <DatePicker.RangePicker
+          disabled={disabled}
           className="grow"
           value={value?.precision === 'RANGE' ? [value.start, value.end] : []}
           onChange={(v) =>
@@ -36,12 +40,14 @@ export function PeriodInput({
         />
       ) : precision === 'DAY' ? (
         <DatePicker
+          disabled={disabled}
           className="grow"
           value={value?.precision === 'DAY' ? value.date : undefined}
           onChange={(v) => onChange?.(v ? { precision: 'DAY', date: v } : null)}
         />
       ) : (
         <DatePicker.MonthPicker
+          disabled={disabled}
           format="YYYY-MM"
           className="grow"
           placeholder="请选择复查月份"

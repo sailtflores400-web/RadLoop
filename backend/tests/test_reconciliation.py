@@ -232,3 +232,81 @@ def test_concurrent_acceptance_and_retry_do_not_duplicate_publication(ai, databa
             conflict["requestId"],
             different["requestId"],
         }
+
+
+def test_choice_is_the_plan_anchor_not_the_first_version_or_the_candidate(ai, database):
+    from backend.models.clinical import Plan
+    from backend.models.identity import Audit
+
+    pid, t = record(ai)
+    ledger(ai, t)
+    root = add_report(ai, pid, t)
+    opinion = consult(ai, pid, t, root)
+    selected = sign(
+        ai, pid, t["id"], sample("schedule")["documents"][0]["text"], code="R2"
+    )
+    vid = ai.get("/reports/" + selected["id"])["current"]["id"]
+    drain()
+    (issue,) = findings(ai, pid)
+    assert set(issue["versionIds"]) == {root, opinion, vid}
+    body = version(
+        issue,
+        findingId=issue["id"],
+        plan=plan(pid, t["id"], vid),
+        comment="独立原件已核实",
+    )
+    other, target = record(ai)
+    same_code = sign(ai, other, target["id"], code="R2")
+    foreign = ai.get("/reports/" + same_code["id"])["current"]["id"]
+    for invalid in (None, foreign):
+        ai.post(
+            "/followup-plans", dict(body, plan=plan(pid, t["id"], invalid)), status=422
+        )
+    ai.login("docb", database).post("/followup-plans", body, status=403)
+    assert ai.get("/rounds")["total"] == 0
+    r = ai.post("/followup-plans", body)
+    assert ai.get("/rounds/" + r["id"])["plan"]["sourceVersionId"] == vid
+    with Session(engine()) as db:
+        actual = db.scalars(select(Plan).filter_by(round_id=r["id"])).one()
+        choice = db.scalars(select(Decision).filter_by(round_id=r["id"])).one()
+        assert (
+            actual.source_version_id
+            == choice.snapshot["corrected"]["sourceVersionId"]
+            == vid
+        )
+        assert set(choice.evidence_ids) == {root, opinion, vid}
+        assert choice.snapshot["candidate"]["source"] == opinion
+        audit = db.scalars(
+            select(Audit).filter_by(resource=r["id"], category="CLINICAL")
+        ).one()
+        assert any(
+            change["id"] == actual.id and change["after"]["source_version_id"] == vid
+            for change in audit.changes
+        )
+
+
+def test_corrected_parent_retires_consultation_as_new_plan_basis(ai):
+    pid, t = record(ai)
+    root = add_report(ai, pid, t)
+    opinion = consult(ai, pid, t, root)
+    drain()
+    (issue,) = findings(ai, pid)
+    path = "/audit-findings/" + issue["id"]
+    original = next(x for x in ai.get(path)["reports"] if x["current"]["id"] == root)
+    ai.post(
+        "/documents/" + original["id"] + "/corrections",
+        version(
+            original,
+            reason="原建议更正",
+            content="右肺上叶结节原建议已撤销。",
+            targetIds=[t["id"]],
+        ),
+    )
+    old = plan(pid, t["id"], opinion)
+    ai.post(
+        path + "/registration",
+        version(issue, plan=old, comment="旧表单", publish=True, nurseId=None),
+        status=409,
+    )
+    ai.post("/followup-plans", {"plan": old}, status=409)
+    assert ai.get("/rounds")["total"] == 0

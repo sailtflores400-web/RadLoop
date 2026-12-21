@@ -1,18 +1,29 @@
 import { CodePointTextArea, lengthLimit } from '@/components/forms/CodePointTextArea'
 import { currentMaterials } from '@/utils/materials'
 import { useState } from 'react'
-import { Alert, Button, Card, DatePicker, Form, Input, Message, Select } from '@arco-design/web-react'
+import {
+  Alert,
+  Button,
+  Card,
+  DatePicker,
+  Form,
+  Input,
+  Message,
+  Modal,
+  Select,
+} from '@arco-design/web-react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useAction, useData } from '@/hooks/data'
 import { followupPlanService, reportService } from '@/services'
 import { mockEnabled } from '@/app/config'
 import { useFiles } from '@/components/business/Attachments'
 import { Async } from '@/pages/exception/Exception'
-import { Blank, PageTitle } from '@/components/common/Views'
+import { Blank, Info, More, PageTitle } from '@/components/common/Views'
 import { useMe } from '@/stores/session'
 import type { RoundDetail } from '@/contracts/clinical'
+import type { HttpInput } from '@/contracts/phase2'
 import { useRoundChoice } from './useRoundChoice'
-import { roundPath } from './arrangement'
+import { receiptNotice, roundPath } from './arrangement'
 import { fmt } from '@/utils/period'
 
 export function UploadReport() {
@@ -43,8 +54,9 @@ function ChooseRound({ initial }: { initial?: string }) {
                 dropdownMenuClassName="round-options"
                 onChange={choose}
                 options={options.map((c) => ({
-                  label:
-                    (nurse ? c.patient + ' · ' : '') + (c.needsSupplement ? '待补材料 · ' : '') + c.label,
+                  label: [nurse && c.patient, c.needsSupplement ? '待补材料' : c.receipt, c.label]
+                    .filter(Boolean)
+                    .join(' · '),
                   value: c.value,
                 }))}
               />
@@ -75,6 +87,8 @@ function ChooseRound({ initial }: { initial?: string }) {
     </div>
   )
 }
+type Submission = HttpInput<'submitReport'>
+
 function UploadForm({ round: r, label }: { round: RoundDetail; label: string }) {
   const [form] = Form.useForm(),
     navigate = useNavigate(),
@@ -89,9 +103,12 @@ function UploadForm({ round: r, label }: { round: RoundDetail; label: string }) 
   )
   const parents = currentMaterials(r.reports)
   const request = r.requests.find((q) => q.status === 'OPEN')
+  const received = receiptNotice(r)
   const requested = request?.reportVersionId
-  const initial = requested ?? (parents.length === 1 ? parents[0].current.id : undefined)
+  // An independent upload must not silently replace the only visible report.
+  const initial = requested ?? (request && parents.length === 1 ? parents[0].current.id : undefined)
   const [parent, setParent] = useState<string | undefined>(initial ?? undefined)
+  const [preview, setPreview] = useState<Submission>()
   const sourceId = requested || parent
   const source = parents.find((d) => d.current.id === sourceId)
   const task = r.task!
@@ -99,6 +116,8 @@ function UploadForm({ round: r, label }: { round: RoundDetail; label: string }) 
     task.id,
     task.version,
     r.plan.id,
+    r.examinedAt,
+    r.materialReceipt,
     request?.id,
     requested,
     ...parents.map((p) => p.current.id).sort(),
@@ -106,12 +125,22 @@ function UploadForm({ round: r, label }: { round: RoundDetail; label: string }) 
   const [reviewed, setReviewed] = useState(basis)
   const stale = basis !== reviewed
   const required = [{ required: true, message: '请填写此项' }]
+  function submit(body: Submission) {
+    if (stale || upload.busy || action.busy) return
+    setPreview(undefined)
+    void action.run(
+      () => reportService.submit(body),
+      '材料已提交，等待护士核对',
+      () => navigate(me.role === 'PATIENT' ? roundPath(r.id) : '/nurse/tasks/' + r.id, { replace: true }),
+    )
+  }
   return (
     <Card title="检查材料">
       <p className="small muted mb">
         {me.role === 'NURSE' && r.patient.name + ' · '}
         {label}
       </p>
+      {!request && received && <Alert className="mb" {...received} />}
       {request && (
         <Alert
           type="warning"
@@ -147,7 +176,7 @@ function UploadForm({ round: r, label }: { round: RoundDetail; label: string }) 
           <div className="between wrap">
             <span className="small muted">仅供本地演示</span>
             {sample.data
-              .filter((s) => s.kind === (requested || parents.length ? 'SUPPLEMENT' : 'RECHECK'))
+              .filter((s) => s.kind === (sourceId ? 'SUPPLEMENT' : 'RECHECK'))
               .map((s) => (
                 <Button
                   key={s.kind}
@@ -163,7 +192,6 @@ function UploadForm({ round: r, label }: { round: RoundDetail; label: string }) 
                     })
                     if (!upload.files.some((f) => f.name === s.code + '.txt'))
                       upload.add(new File([s.content], s.code + '.txt', { type: 'text/plain' }))
-                    if (s.kind === 'SUPPLEMENT') setParent(initial)
                   }}
                 >
                   填入 {s.code} 样本
@@ -174,7 +202,7 @@ function UploadForm({ round: r, label }: { round: RoundDetail; label: string }) 
       )}
       {parents.length > 0 && !requested && (
         <div className="mb">
-          <p className="mb">补充哪份原始报告</p>
+          <p className="mb">补充哪份原始报告（独立报告请留空）</p>
           <Select
             value={parent}
             onChange={setParent}
@@ -187,32 +215,37 @@ function UploadForm({ round: r, label }: { round: RoundDetail; label: string }) 
       <Form
         form={form}
         layout="vertical"
+        initialValues={{ examDate: r.examinedAt ?? undefined }}
         onSubmit={(b) => {
-          if (stale || upload.busy) return
+          if (stale || upload.busy || action.busy || preview) return
           if (!upload.ids.length) {
             Message.error('请先上传报告附件')
             return
           }
-          void action.run(
-            () =>
-              reportService.submit({
-                expectedVersion: task.version,
-                taskId: task.id,
-                hospital: source?.hospital ?? b.hospital,
-                examDate: source?.examDate ?? b.examDate,
-                signedAt: b.signedAt ? b.signedAt.replace(' ', 'T') + '+08:00' : null,
-                content: b.content,
-                fileIds: upload.ids,
-                supplementsVersionId: sourceId ?? null,
-              }),
-            '材料已提交，等待护士核对',
-            () =>
-              navigate(me.role === 'PATIENT' ? roundPath(r.id) : '/nurse/tasks/' + r.id, { replace: true }),
-          )
+          const body: Submission = {
+            expectedVersion: task.version,
+            taskId: task.id,
+            hospital: source?.hospital ?? b.hospital,
+            examDate: source?.examDate ?? b.examDate,
+            signedAt: b.signedAt ? b.signedAt.replace(' ', 'T') + '+08:00' : null,
+            content: b.content,
+            fileIds: upload.ids,
+            supplementsVersionId: sourceId ?? null,
+          }
+          if (!r.examinedAt && !sourceId) setPreview(body)
+          else submit(body)
         }}
       >
         {sourceId && !source && (
           <Alert className="mb" content="请按原检查填写医院和检查日期，补充报告签发时间另填。" />
+        )}
+        {r.examinedAt && !source && (
+          <div className="note-box mb">
+            <b>本轮已登记检查 · {r.examinedAt}</b>
+            <p>
+              请按本次检查的原件填写。补交材料不能改动已登记的医院或日期。如有出入，请先联系医护人员核实。
+            </p>
+          </div>
         )}
         {source ? (
           <div className="note-box mb">
@@ -226,10 +259,29 @@ function UploadForm({ round: r, label }: { round: RoundDetail; label: string }) 
             <Form.Item field="hospital" label="检查医院" rules={required}>
               <Input placeholder="请输入检查医院" />
             </Form.Item>
-            <Form.Item field="examDate" label="检查日期" rules={required}>
+            <Form.Item
+              field="examDate"
+              label="检查日期"
+              rules={[
+                ...required,
+                {
+                  validator: (day, done) =>
+                    done(
+                      r.examinedAt && day && day !== r.examinedAt
+                        ? '日期与本轮已登记检查不符，请核对原件。'
+                        : undefined,
+                    ),
+                },
+              ]}
+            >
               <DatePicker style={{ width: '100%' }} placeholder="请选择检查日期" />
             </Form.Item>
           </>
+        )}
+        {(source || r.examinedAt) && me.role === 'PATIENT' && (
+          <div className="mb">
+            <More to={'/patient/feedback?round=' + r.id}>就本轮联系医护</More>
+          </div>
         )}
         <Form.Item field="signedAt" label="报告签发时间（可选）">
           <DatePicker
@@ -261,6 +313,40 @@ function UploadForm({ round: r, label }: { round: RoundDetail; label: string }) 
           提交材料
         </Button>
       </Form>
+      <Modal
+        title="请核实本次检查"
+        visible={!!preview}
+        maskClosable={false}
+        unmountOnExit
+        okText="确认登记并提交"
+        cancelText="返回修改"
+        okButtonProps={{ disabled: stale || upload.busy || action.busy }}
+        onCancel={() => setPreview(undefined)}
+        onOk={() => preview && submit(preview)}
+      >
+        {preview && (
+          <>
+            <Info
+              items={[
+                ['患者', r.patient.name],
+                ['复查对象', r.target.label + ' · ' + r.target.identifier + ' · 第 ' + r.sequence + ' 轮'],
+                ['检查项目', r.plan.exam],
+                ['检查医院', preview.hospital],
+                ['检查日期', preview.examDate],
+              ]}
+            />
+            <Alert
+              type="warning"
+              className="mt"
+              content={
+                stale
+                  ? '任务或材料已更新，请返回重新核实。'
+                  : '提交后将登记本次检查，补交材料不能修改医院和检查日期。请对照原件，勿把预约日或签发日当作检查日。'
+              }
+            />
+          </>
+        )}
+      </Modal>
     </Card>
   )
 }

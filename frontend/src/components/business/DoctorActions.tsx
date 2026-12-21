@@ -21,19 +21,69 @@ import { useAction, useData } from '@/hooks/data'
 import { useCan, useMe } from '@/stores/session'
 import { periodText } from '@/utils/period'
 import type { Period } from '@/contracts/base'
+
+type RegistrationRound = RoundView & Pick<RoundDetail, 'bookingChoices'>
+
+function BookingHint({ round: r }: { round: RegistrationRound }) {
+  const me = useMe()
+  const readable = me.permissions.includes('appointment.read')
+  const selected = r.appointments.find((a) => a.status === 'BOOKED')
+  // Detail already has matching choices. The compact list and finding load
+  // only the open dialog's round, without fetching an appointments page.
+  const lookup = useData(
+    'round',
+    () => followupPlanService.getById(r.id, { includeBookingChoices: '1' }),
+    [r.id, 'bookingChoices'],
+    !mockEnabled &&
+      readable &&
+      me.permissions.includes('followup.plan') &&
+      me.permissions.includes('followup.read') &&
+      !selected &&
+      !r.bookingChoices,
+  )
+  if (!readable) return <>登记时由系统核对预约，请与有权查看的医护人员核实。</>
+  const booked = selected ?? lookup.data?.appointments.find((a) => a.status === 'BOOKED')
+  if (booked)
+    return (
+      <>
+        已选定 {booked.date} {booked.slot} · {booked.hospital}
+      </>
+    )
+  const choices = r.bookingChoices ?? lookup.data?.bookingChoices
+  if (!choices) return <>{lookup.isFetching ? '正在核对预约…' : '登记时由系统重新核对匹配预约'}</>
+  if (!choices.length) return <>暂无匹配预约，可先登记任务。提交时将重新核对。</>
+  if (choices.length > 1)
+    return (
+      <span className="warning-text">
+        有 {choices.length} 条匹配预约，请先
+        {r.bookingChoices ? (
+          '关闭本窗口，在本轮详情'
+        ) : (
+          <Link to={'/doctor/followups/' + r.id}>打开本轮详情</Link>
+        )}
+        选择“核实匹配预约”，选定后再登记。
+      </span>
+    )
+  const [only] = choices
+  return (
+    <>
+      唯一匹配 · {only.date} {only.slot} · {only.hospital}。登记时重新核实，仍唯一匹配则自动关联。
+    </>
+  )
+}
+
 export function Register({
   round: r,
   finding: f,
   compact,
 }: {
-  round: RoundView
+  round: RegistrationRound
   finding?: Finding
   compact?: boolean
 }) {
   const navigate = useNavigate(),
     can = useCan('followup.register')
   if (!can || r.task || r.status !== 'OPEN' || r.plan.status !== 'ACTIVE') return null
-  const a = r.appointments.find((x) => x.status === 'BOOKED')
   return (
     <Command
       type={compact ? 'text' : 'primary'}
@@ -59,7 +109,7 @@ export function Register({
           ['患者', r.patient.name],
           ['复查对象', r.target.label + ' · ' + r.target.identifier],
           ['有效计划', periodText(r.plan.period) + ' · ' + r.plan.exam],
-          ['既有预约', a ? '已选定 ' + a.date + ' ' + a.slot : '尚未关联，登记时核对匹配预约'],
+          ['既有预约', <BookingHint round={r} />],
           ...(!mockEnabled
             ? [['登记后', '由科室值守，需另行分派护士和发布给患者'] as [string, string]]
             : []),

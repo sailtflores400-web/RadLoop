@@ -9,7 +9,7 @@ import { Metrics, RecentCases, Stats, WorkTodos } from '@/components/business/Ov
 import { ReportFilters } from '@/components/business/JobQueue'
 import { reportPlanPath } from '@/router/navigation'
 import { Chart } from '@/components/charts/Charts'
-import { PageTitle, More, DataTable, col, Status, Ellipsis } from '@/components/common/Views'
+import { PageTitle, More, DataTable, col, Status } from '@/components/common/Views'
 import { options, reportProgress } from '@/utils/labels'
 import { fmt } from '@/utils/period'
 import { mockEnabled } from '@/app/config'
@@ -154,7 +154,7 @@ export function Todos() {
           col('优先级', (r) => <Status value={r.priority} />, 90),
           col('事项', (r) => <Link to={r.route}>{r.title}</Link>, 210),
           col('分类', (r) => r.kind, 120),
-          col('说明', (r) => <Ellipsis text={r.detail} />),
+          col('说明', (r) => <span className="pre">{r.detail}</span>),
           col('更新时间', (r) => fmt(r.at), 164),
           col('操作', (r) => <Link to={r.route}>去处理</Link>, 84),
         ]}

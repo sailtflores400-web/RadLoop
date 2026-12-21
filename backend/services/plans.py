@@ -1,7 +1,6 @@
 """Medical decisions, plan versions and execution registration."""
 
 from sqlalchemy import func, select
-from sqlalchemy.orm import aliased
 
 from backend.errors import current, require, valid
 from backend.models.clinical import (
@@ -23,6 +22,7 @@ from .core import LIVE, coverage, get, one, rows
 from .facts import exam_key
 from .inference_input import latest
 from .jobs import recheck
+from .material_lineage import latest_report_version
 from .query import bounds, in_period
 
 
@@ -68,6 +68,10 @@ def check_source(ctx, pid, source, *, scope=None):
         # A review already loaded the authorized versions under this transaction.
         current = scope.versions[d.id][0] if scope else latest(ctx.db, d)
         require(current.id == source, "依据已更正，请刷新")
+        # A consultation remains a historical document after its cited original
+        # is corrected. Direct plan entry must check the parent just like a finding.
+        if d.kind == "CONSULT" and v.parent_id:
+            check_versions(ctx, pid, [v.parent_id], verified=True)
 
 
 def check_versions(ctx, pid, ids, *, verified=False):
@@ -76,18 +80,13 @@ def check_versions(ctx, pid, ids, *, verified=False):
     if not ids:
         return
     ctx.can("report.read")
-    newer = aliased(ReportVersion)
-    following = select(newer.id).where(
-        newer.report_id == ReportVersion.report_id,
-        newer.version > ReportVersion.version,
-    )
     statement = (
         select(ReportVersion.id)
         .join(Report, Report.id == ReportVersion.report_id)
         .where(
             Report.patient_id == pid,
             ReportVersion.id.in_(ids),
-            ~following.exists(),
+            latest_report_version(ReportVersion),
         )
     )
     if verified:

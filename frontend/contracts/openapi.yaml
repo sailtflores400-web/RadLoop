@@ -12286,6 +12286,13 @@ components:
           anyOf:
             - $ref: "#/components/schemas/Date"
             - type: "null"
+        materialReceipt:
+          type: string
+          enum:
+            - NONE
+            - PENDING_CHECK
+            - VERIFIED
+          description: 仅患者有材料读取权限时返回本轮有效材料收件状态。核对通过不表示已送审或医生已评价
         patient:
           $ref: "#/components/schemas/PatientRef"
         target:
@@ -12567,6 +12574,13 @@ components:
           anyOf:
             - $ref: "#/components/schemas/Date"
             - type: "null"
+        materialReceipt:
+          type: string
+          enum:
+            - NONE
+            - PENDING_CHECK
+            - VERIFIED
+          description: 仅患者有材料读取权限时返回本轮有效材料收件状态。核对通过不表示已送审或医生已评价
         patient:
           $ref: "#/components/schemas/PatientRef"
         target:

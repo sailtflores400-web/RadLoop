@@ -263,7 +263,14 @@ export function Profile() {
                     items={[
                       ['主管医生', p.doctorName],
                       ['科室', p.departmentName],
-                      ['责任护士', p.nurseNames.join('、') || '待签收'],
+                      [
+                        '责任护士',
+                        routeGranted(me, '/patient/followups') ? (
+                          <Link to="/patient/followups">按随访安排查看</Link>
+                        ) : (
+                          '请联系科室核实'
+                        ),
+                      ],
                     ]}
                   />
                 ) : (

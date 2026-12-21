@@ -546,6 +546,12 @@ describe('核查任务与人工处置衔接', () => {
     const f = (await ok('findings', d, { patientId: 'patient14', kind: 'MISSING' })).items[0]
     const initial = await ok('finding', d, {}, f.id)
     expect(initial.round).toBeNull()
+    expect(initial.planSuggestion).toEqual({
+      sourceVersionId: initial.reports[0].current.id,
+      targetLabel: initial.reports[0].target?.label,
+      exam: '胸部 CT',
+      period: expect.objectContaining({ precision: 'MONTH' }),
+    })
     const plan = await ok('createPlan', d, {
       findingId: f.id,
       expectedVersion: f.version,
@@ -832,6 +838,7 @@ it('否定随访和仅描述既往复查不判漏登，未确认会诊不会改�
   expect(standalone).toHaveLength(1)
   const detail = await ok('finding', d, {}, standalone[0].id)
   expect(detail.reports[0].code).toBe('POS')
+  expect(detail.planSuggestion).toBeNull()
   expect(detail.evidence).toHaveLength(2)
   expect(detail.extractions[0].facts.map((x) => x.kind)).toEqual(['SCHEDULE', 'TARGET'])
   const change = await ok('finding', d, {}, all.find((x) => x.kind === 'PLAN_CHANGE')!.id)

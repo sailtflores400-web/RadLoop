@@ -32,6 +32,7 @@ from backend.models.execution import (
 from backend.models.identity import Account, Department, Patient
 
 from .core import ACTIVE, rows
+from .material_lineage import material_receipts
 
 
 def by_id(items):
@@ -318,6 +319,10 @@ class Scope:
             rows(self.db, ReportVersion, ReportVersion.report_id.in_(documents)),
             "report_id",
         )
+
+    @cached_property
+    def material_receipts(self):
+        return material_receipts(self)
 
     @cached_property
     def reports(self):

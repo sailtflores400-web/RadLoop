@@ -17,6 +17,7 @@ from inference.contract import FORMATS
 from .core import LIVE, digest, get, modify
 from .facts import extract_fact
 from .inference_input import fresh, latest, model_input
+from .material_lineage import latest_report_version
 from .query import match
 from .scope import Scope, patient_filter
 
@@ -259,16 +260,6 @@ def show_extraction(ctx, views):
         for job_id, status in ctx.db.execute(statuses):
             if status:
                 done[job_id]["diagnostics"]["extraction"] = status
-
-
-def latest_report_version(version):
-    """A missing parent satisfies this check for standalone originals."""
-    newer = aliased(ReportVersion)
-    return (
-        ~select(newer.id)
-        .where(newer.report_id == version.report_id, newer.version > version.version)
-        .exists()
-    )
 
 
 def report_state(status, parent_current, job, enabled):

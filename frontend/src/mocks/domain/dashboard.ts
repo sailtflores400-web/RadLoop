@@ -102,7 +102,10 @@ function overview(ctx: Context): Dashboard {
           '/doctor/followups/' + requireRow(db.tasks, c.taskId).roundId,
           'HIGH',
         )
-    for (const f of pending)
+    for (const f of pending) {
+      const target =
+        permitted('followup.read') &&
+        db.targets.find((t) => t.id === f.targetId && t.patientId === f.patientId)
       add(
         f,
         requireRow(db.patients, f.patientId).name +
@@ -115,10 +118,11 @@ function overview(ctx: Context): Dashboard {
             NEXT_ROUND: '下一轮建议',
           }[f.kind],
         '智能核查',
-        f.summary,
+        target ? [f.summary, target.label, target.identifier].join(' · ') : f.summary,
         '/doctor/audit/' + f.id,
         f.kind === 'INSUFFICIENT' ? 'HIGH' : 'NORMAL',
       )
+    }
     for (const f of feedback.filter(
       (f) => f.status === 'ESCALATED' || (f.status === 'OPEN' && !requireRow(db.tasks, f.taskId).ownerId),
     ))
@@ -201,13 +205,27 @@ function overview(ctx: Context): Dashboard {
         'HIGH',
       )
     if (permitted('report.read'))
-      for (const t of tasks.filter((t) => t.status === 'IN_PROGRESS')) {
-        const detail = t.target.label + ' · 第 ' + t.round.sequence + ' 轮 · ' + t.plan.exam
+      for (const r of rounds) {
+        const t = r.task
+        if (t?.status !== 'IN_PROGRESS') continue
+        const repeated = tasks.some(
+          (other) =>
+            other.id !== t.id &&
+            other.status === 'IN_PROGRESS' &&
+            other.target.label === t.target.label &&
+            other.round.sequence === t.round.sequence &&
+            other.plan.exam === t.plan.exam,
+        )
+        const detail =
+          t.target.label +
+          ' · 第 ' +
+          t.round.sequence +
+          ' 轮 · ' +
+          t.plan.exam +
+          (repeated ? ' · ' + t.target.identifier : '')
         if (t.needsSupplement)
           add(t, '请补充复查材料', '待补材料', detail, '/patient/upload?round=' + t.roundId, 'HIGH')
-        else if (
-          !db.reports.some((d) => d.roundId === t.roundId && ['RECHECK', 'SUPPLEMENT'].includes(d.kind))
-        )
+        else if (r.materialReceipt === 'NONE')
           add(t, '检查后请上传报告', '报告提交', detail, '/patient/upload?round=' + t.roundId)
       }
   }
