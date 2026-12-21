@@ -107,7 +107,9 @@ cd RadLoop
 (cd frontend && npm ci)
 ```
 
-当前 main 的业务修复需要迁移到 `0010`，既有库请先[在备份副本验证升级](docs/database.md)。要复现 4.0.0，请在新的克隆中先执行 `git switch --detach v4.0.0` 再安装前端依赖。使用正式源码 ZIP 时，从解压目录执行 `(cd frontend && npm ci)` 即可继续。
+[4.0.1](CHANGELOG.md) 使用数据库迁移 `0010`。从 4.0.0（`0009`）升级前，请先[在备份副本验证迁移和恢复](docs/database.md)，配套更新服务端、Worker 和前端。API 版本仍为 `1.1.0`。
+
+复现指定版本时，可在新克隆中先执行 `git switch --detach v4.0.1` 或 `git switch --detach v4.0.0`，再安装前端依赖。使用正式源码 ZIP 时，从解压目录执行 `(cd frontend && npm ci)` 即可继续。
 
 ### Mock 预览
 
