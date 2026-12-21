@@ -179,7 +179,13 @@ class Scope:
     @cached_property
     def activities(self):
         return grouped(
-            rows(self.db, Activity, Activity.task_id.in_(self.tasks)), "task_id"
+            rows(
+                self.db,
+                Activity,
+                Activity.task_id.in_(self.tasks),
+                Activity.kind != "REVIEW_SUBMISSION",
+            ),
+            "task_id",
         )
 
     @cached_property
@@ -348,6 +354,18 @@ class Scope:
             ):
                 visible[d.id] = d
         return visible
+
+    @cached_property
+    def feedback_reports(self):
+        return {
+            v.id: f"{d.code} · V{v.version}"
+            for d in self.reports.values()
+            for v in (
+                self.versions[d.id]
+                if self.role == "DOCTOR"
+                else self.versions[d.id][:1]
+            )
+        }
 
     @cached_property
     def files(self):

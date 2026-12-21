@@ -10,6 +10,7 @@ from backend.models.execution import Activity, Appointment, Task
 from backend.models.work import Finding
 
 from .core import get, one, rows
+from .disputes import current_disputes
 from .evidence import require_verification, review_facts, target_review
 from .jobs import recheck
 from .materials import clear_for_review, materials
@@ -59,14 +60,8 @@ def review(ctx, b, key):
         )
         require_verification(s, r, plan, t, active, versions, facts, verified)
         require(
-            not one(
-                ctx.db,
-                Activity,
-                Activity.task_id == t.id,
-                Activity.kind == "FEEDBACK",
-                Activity.status.in_(["OPEN", "ESCALATED"]),
-            ),
-            "请先处理未结患者反馈",
+            not current_disputes(s, r, t, active, verified.snapshot["quotes"]),
+            "请先处理影响本轮依据的未结患者反馈",
         )
         for a in rows(
             ctx.db,
@@ -109,6 +104,7 @@ def review(ctx, b, key):
             versions=versions,
             facts=facts,
             verification=verified.id,
+            reviewer=ctx.user.name,
             reconciliation=[f.basis for f in issues],
         )
         for f in issues:

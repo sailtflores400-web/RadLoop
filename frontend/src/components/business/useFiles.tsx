@@ -69,10 +69,25 @@ export function useFiles(locked: boolean, initial: FileRecord[] = []) {
         ids.push(item.stagedId ?? item.id)
         continue
       }
-      const { id } = await fileService.upload({ file: item.local })
-      checkSession()
-      setFiles((list) => list.map((f) => (f.id === item.id ? { ...f, stagedId: id } : f)))
-      ids.push(id)
+      try {
+        const { id } = await fileService.upload({ file: item.local })
+        checkSession()
+        setFiles((list) =>
+          list.map((f) => (f.id === item.id ? { ...f, stagedId: id, failure: undefined } : f)),
+        )
+        ids.push(id)
+      } catch (cause) {
+        checkSession()
+        const reason = cause instanceof ApiError ? cause.message : '未收到服务器确认'
+        const next =
+          cause instanceof ApiError && cause.status === 422
+            ? '请移除这份文件，修正后重新选择。'
+            : '请检查连接或按提示处理后在本页重试。'
+        setFiles((list) =>
+          list.map((f) => (f.id === item.id ? { ...f, failure: reason + '。' + next } : f)),
+        )
+        throw cause
+      }
     }
     return ids
   }
@@ -95,7 +110,7 @@ export function useFiles(locked: boolean, initial: FileRecord[] = []) {
       <div className="small soft">
         {mockEnabled ? '支持 PDF、JPG、PNG、TXT' : '仅接受虚构 UTF-8 TXT 资料'}，点击文件名预览。
         {files.some((f) => f.stagedId)
-          ? '已有附件上传到服务器。请在本页重试，移除只取消本次选择。'
+          ? '已有附件上传到服务器。保留已暂存件，在原表单重试会复用成功件，仅上传其余文件。移除只取消本次选择，刷新后需重选。'
           : '新选文件在保存或提交时上传，离开本页后需重新选择。'}
       </div>
       {error && <div className="danger">{error}</div>}

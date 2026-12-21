@@ -312,12 +312,16 @@ export const coordinationHandlers: Handlers<
   feedback(ctx, q) {
     can(ctx, ctx.me.role === 'PATIENT' ? 'patient.self' : 'feedback.manage')
     return paginate(
-      ctx.db.feedback.filter(
-        (f) =>
-          myFeedback(ctx, f) &&
-          filters(q, { ...f, roundId: requireRow(ctx.db.tasks, f.taskId).roundId }) &&
-          matches(q, f.patientName, f.content),
-      ),
+      ctx.db.feedback
+        .filter(
+          (f) =>
+            myFeedback(ctx, f) &&
+            filters(q, { ...f, roundId: requireRow(ctx.db.tasks, f.taskId).roundId }) &&
+            matches(q, f.patientName, f.content),
+        )
+        .map((f) =>
+          ctx.me.role === 'PATIENT' ? { ...f, replies: f.replies.filter((r) => !r.internal) } : f,
+        ),
       q,
     )
   },
@@ -353,10 +357,12 @@ export const coordinationHandlers: Handlers<
       f = requireRow(db.feedback, id)
     allow(myFeedback(ctx, f))
     checkVersion(f, b.expectedVersion)
-    ensure(f.status !== 'REPLIED', '反馈已回复')
+    ensure(f.status !== 'RESOLVED', '反馈已解决')
+    if (b.dispute) f.dispute = b.dispute
+    if (b.resolve && f.dispute) allow(me.role === 'DOCTOR')
     if (f.status === 'ESCALATED') allow(me.role === 'DOCTOR')
     f.replies.push({ at: now(), content: b.content, author: me.name })
-    f.status = 'REPLIED'
+    f.status = b.resolve ? 'RESOLVED' : f.dispute || f.status === 'ESCALATED' ? 'ESCALATED' : 'REPLIED'
     touch(f)
     toPatient(db, f.patientId, '医护回复', me.name + '：' + b.content, '/patient/feedback')
     log(ctx, '回复患者', id)
@@ -367,9 +373,10 @@ export const coordinationHandlers: Handlers<
       f = requireRow(db.feedback, id)
     allow(myFeedback(ctx, f))
     checkVersion(f, b.expectedVersion)
-    ensure(f.status === 'OPEN', '反馈已处理')
+    ensure(f.status === 'OPEN' || f.status === 'REPLIED', '反馈已处理')
+    if (b.dispute) f.dispute = b.dispute
     f.status = 'ESCALATED'
-    f.replies.push({ at: now(), content: b.comment, author: me.name })
+    f.replies.push({ at: now(), content: b.comment, author: me.name, internal: true })
     touch(f)
     const p = requireRow(db.patients, f.patientId)
     notify(

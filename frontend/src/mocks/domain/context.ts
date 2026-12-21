@@ -204,6 +204,6 @@ export function validNurse(db: DB, id: string, deptId: string) {
 export function myFeedback(ctx: Context, f: Row<'feedback'>) {
   const task = requireRow(ctx.db.tasks, f.taskId)
   return ctx.me.role === 'NURSE'
-    ? task.ownerId === ctx.me.id
+    ? task.ownerId === ctx.me.id && ['IN_PROGRESS', 'PENDING_REVIEW'].includes(task.status)
     : patientAllowed(ctx, requireRow(ctx.db.patients, f.patientId))
 }

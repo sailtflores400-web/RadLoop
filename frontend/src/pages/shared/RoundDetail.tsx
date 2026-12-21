@@ -7,6 +7,7 @@ import { useData } from '@/hooks/data'
 import { useMe } from '@/stores/session'
 import { followupPlanService } from '@/services'
 import { Info, PageTitle, Status, Blank } from '@/components/common/Views'
+import { DisputedEvidence } from '@/components/business/FeedbackReview'
 import { LinkEvidence } from '@/components/business/LinkEvidence'
 import {
   PlanChanges,
@@ -199,6 +200,7 @@ export function RoundPage() {
                     )}
                   </Card>
                 )}
+                {doctor && <DisputedEvidence r={r} />}
                 {me.permissions.includes('report.medicalReview') && <EvidenceReview r={r} />}
                 {doctor && r.recommendations.length > 0 && (
                   <Card id="next-review" tabIndex={-1} title="下一轮建议 · 独立审核">

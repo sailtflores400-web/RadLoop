@@ -113,7 +113,12 @@ def test_unresolved_registration_feedback_blocks_completion(doctor, nurse, bound
     verify(doctor, url, vid, text)
     before = doctor.get(url)
     problem = patient.post(
-        "/feedback", {"taskId": before["task"]["id"], "content": "请核实登记日期"}
+        "/feedback",
+        {
+            "taskId": before["task"]["id"],
+            "content": "请核实登记日期",
+            "dispute": "EXAM",
+        },
     )
     path = "/feedback/" + problem["id"]
     for status in ("OPEN", "ESCALATED"):
@@ -131,8 +136,14 @@ def test_unresolved_registration_feedback_blocks_completion(doctor, nurse, bound
             escalated = nurse.post(
                 path + "/escalate", version(problem, comment="院内核对经过")
             )
-    doctor.post(
+    answered = doctor.post(
         path + "/replies", version(escalated, content="已核实原件，登记日期正确")
+    )
+    doctor.post(
+        url + "/completion-reviews", completion(doctor.get(url), vid), status=409
+    )
+    doctor.post(
+        path + "/replies", version(answered, content="已复核原件", resolve=True)
     )
     assert "院内核对经过" not in str(patient.get("/feedback"))
     assert doctor.get(url)["examinedAt"] == before["examinedAt"]

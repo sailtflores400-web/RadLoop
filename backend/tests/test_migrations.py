@@ -138,7 +138,7 @@ def test_0008_business_history_through_upgrade_and_recovery(database):
                 )
             }
 
-    history = snapshot("0009")
+    history = snapshot("0010")
     assert all(history.values())
     print("populated", {key: len(value) for key, value in history.items()})
     # The disposable fixture starts at head. 0009 only adds nullable telemetry.
@@ -146,7 +146,9 @@ def test_0008_business_history_through_upgrade_and_recovery(database):
         command.downgrade(migration, "0008")
         assert not ready() and snapshot("0008") == history
         command.upgrade(migration, "0009")
-        assert ready() and snapshot("0009") == history
+        assert not ready() and snapshot("0009") == history
+        command.upgrade(migration, "head")
+        assert ready() and snapshot("0010") == history
         command.check(migration)
 
     with TestClient(create_app()) as http:

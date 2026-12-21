@@ -3,10 +3,12 @@
 from backend.errors import Rejected, allow
 from backend.models.base import value
 from backend.models.clinical import Decision, Recommendation, Round
-from backend.models.execution import Task
+from backend.models.execution import Activity, Task
+from backend.models.work import Finding
 
 from .cases import case_view
 from .core import LIVE, get, rows
+from .disputes import current_disputes
 from .documents import in_round, report_view
 from .evidence import require_verification, review_facts
 from .external_receipt import pending as receipt_pending
@@ -93,11 +95,27 @@ def changes(s, q):
 
 def feedback_view(s, t, a):
     replies = [
-        {k: v for k, v in rep.items() if k != "internal"}
+        rep if s.role != "PATIENT" else {k: rep[k] for k in ("author", "at", "content")}
         for rep in a.replies
         if s.role != "PATIENT" or not rep.get("internal")
     ]
+    info = {}
+    if a.dispute:
+        info["dispute"] = a.dispute
+        if s.role == "DOCTOR" and t.round_id in s.rounds:
+            r = s.rounds[t.round_id]
+            target = s.targets[r.target_id]
+            info["origin"] = (
+                f"{target.label} · {target.identifier} · 第 {r.sequence} 轮"
+            )
+    if (
+        a.report_version_id
+        and "report.read" in s.grants
+        and (label := s.feedback_reports.get(a.report_version_id))
+    ):
+        info.update(reportVersionId=a.report_version_id, reportLabel=label)
     return dict(
+        **info,
         **a.view("task_id content status"),
         patientId=t.patient_id,
         patientName=s.patients[t.patient_id].name,
@@ -268,11 +286,90 @@ def verification(s, r, task, decisions):
     return record
 
 
+def result_review(s, r):
+    """Only the effective formal decision can attribute the public result."""
+    choices = rows(
+        s.db,
+        Decision,
+        Decision.patient_id == r.patient_id,
+        Decision.round_id == r.id,
+        Decision.decision.in_(["CONFIRM_COMPLETE", "REVIEW_CORRECTION"]),
+    )
+    # Use the signed round sequence even if the wall clock went backwards.
+    if not choices or any(
+        not isinstance(d.snapshot.get("roundVersion"), int) for d in choices
+    ):
+        return None
+    last = max(d.snapshot["roundVersion"] for d in choices)
+    latest = [d for d in choices if d.snapshot["roundVersion"] == last]
+    if len(latest) != 1:
+        return None
+    d = latest[0]
+    result = (
+        d.comment
+        if d.decision == "CONFIRM_COMPLETE"
+        else d.snapshot.get("publicResult")
+    )
+    name = d.snapshot.get("reviewer") or s.names.get(d.doctor_id)
+    if name and result == r.result and d.snapshot.get("target") == r.target_id:
+        return {"name": name, "at": value(d.created_at)}
+    return None
+
+
+def review_context(s, r, t, data):
+    if t.status == "PENDING_REVIEW":
+        submissions = rows(
+            s.db,
+            Activity,
+            Activity.task_id == t.id,
+            Activity.kind == "REVIEW_SUBMISSION",
+        )
+        if submissions:
+            a = max(submissions, key=lambda a: a.submission["taskVersion"])
+            data["submission"] = {
+                "author": a.submission["author"],
+                "at": value(a.created_at),
+                "versionIds": a.submission["versionIds"],
+                "comment": a.content,
+            }
+    if "feedback.manage" not in s.grants:
+        return
+    if r.status == "COMPLETED":
+        pending = {
+            f.basis["feedback"]
+            for f in rows(
+                s.db,
+                Finding,
+                Finding.round_id == r.id,
+                Finding.status == "PENDING_REVIEW",
+            )
+            if f.basis.get("feedback")
+        }
+        items = [
+            a
+            for acts in s.activities.values()
+            for a in acts
+            if a.id in pending and a.status != "RESOLVED"
+        ]
+    else:
+        check = data.get("verification")
+        quotes = check["citations"] if check and check["current"] else []
+        items = current_disputes(s, r, t, quotes=quotes)
+    data["disputes"] = [feedback_view(s, s.tasks[a.task_id], a) for a in items]
+
+
 def round_detail(s, r, *, include_booking_choices=False):
     if include_booking_choices:
         allow(s.role == "DOCTOR")
         s.ctx.can("followup.plan", "appointment.read")
     data = round_view(s, r)
+    if (
+        s.role == "PATIENT"
+        and r.status == "COMPLETED"
+        and data["result"]
+        and (review := result_review(s, r))
+    ):
+        data["resultReview"] = review
     t = s.task_for.get(r.id)
     if include_booking_choices:
         # Reuse the registration match, independent of the appointments list page.
@@ -352,6 +449,8 @@ def round_detail(s, r, *, include_booking_choices=False):
             data["sources"] = source_versions(s, sources) if sources else []
             if staff:
                 data["verification"] = verification(s, r, t, decisions)
+                if t:
+                    review_context(s, r, t, data)
     if staff:
         for d in decisions:
             if d.decision in (

@@ -186,14 +186,21 @@ export const contact = z.strictObject({
   kind: z.enum(['PHONE', 'REMINDER', 'EXCEPTION', 'VISIT']),
   content: text,
 })
+export const disputeScope = z.enum(['EXAM', 'REPORT', 'TASK', 'TARGET'])
 export const feedback = z.strictObject({
   ...entity,
   patientId: id,
   taskId: id,
   patientName: name,
   content: text,
-  status: z.enum(['OPEN', 'ESCALATED', 'REPLIED']),
-  replies: z.array(z.strictObject({ at: time, author: name, content: text })),
+  status: z.enum(['OPEN', 'ESCALATED', 'REPLIED', 'RESOLVED']),
+  dispute: disputeScope.optional(),
+  reportVersionId: id.optional(),
+  reportLabel: z.string().optional(),
+  origin: z.string().describe('争议来源目标与轮次，仅主管医生').optional(),
+  replies: z.array(
+    z.strictObject({ at: time, author: name, content: text, internal: z.boolean().optional() }),
+  ),
 })
 export const reportKind = z.enum(['ORIGINAL', 'CONSULT', 'RECHECK', 'SUPPLEMENT'])
 export const reportVersion = z.strictObject({
@@ -381,6 +388,15 @@ export const roundDetail = roundView.extend({
     .array(reportSource)
     .describe('历次计划及指定对照所引原件，仅有报告阅读权的主管医生')
     .optional(),
+  resultReview: z
+    .strictObject({ name, at: time })
+    .describe('公开结果对应的正式决定签署人及签署时间')
+    .optional(),
+  submission: z
+    .strictObject({ author: name, at: time, versionIds: z.array(id), comment: text })
+    .describe('当前送审批次的院内说明，仅授权审核医生')
+    .optional(),
+  disputes: z.array(feedback).describe('影响本轮依据的未决差异，仅获授权的主管').optional(),
   verification: verification.nullable().optional(),
   matchedBooking: appointment.nullable().optional(),
   bookingChoices: z

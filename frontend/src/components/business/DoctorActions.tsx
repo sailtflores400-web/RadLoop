@@ -1,3 +1,4 @@
+import { SubmissionNote } from './FeedbackReview'
 import { currentMaterials } from '@/utils/materials'
 import { mockEnabled } from '@/app/config'
 import { TargetVerification } from './TargetVerification'
@@ -314,6 +315,7 @@ export function EvidenceReview({ r }: { r: RoundDetail }) {
   if (r.task?.status !== 'PENDING_REVIEW' || me.role !== 'DOCTOR') return null
   return (
     <Card title="本轮医疗审核" extra={<Status value={r.task.status}>待医生审核</Status>}>
+      <SubmissionNote r={r} />
       <Alert
         type="warning"
         content="核对原随访对象、报告版本和补充关系后，勾选本轮完成依据。部位不明时需要补证或人工核实。"
@@ -363,7 +365,7 @@ export function EvidenceReview({ r }: { r: RoundDetail }) {
             <Command
               label="确认本轮完成"
               type="primary"
-              disabled={!checked || (!mockEnabled && !human)}
+              disabled={!checked || (!mockEnabled && !human) || !!r.disputes?.length}
               title="完成审核并发布结果"
               fields={[commentField('审核结论（患者可见）')]}
               okText="确认完成并发布"

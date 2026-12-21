@@ -135,6 +135,8 @@ class Activity(Row):
     content: Mapped[str]
     status: Mapped[str] = col(default="OPEN")
     report_version_id: Mapped[str | None] = col(ForeignKey("report_version.id"))
+    dispute: Mapped[str | None]
+    submission: Mapped[dict | None]
     replies: Mapped[list] = col(default=list)
     __table_args__ = (
         Index(

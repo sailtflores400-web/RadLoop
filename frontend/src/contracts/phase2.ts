@@ -259,7 +259,7 @@ const extra = {
     'POST',
     '/audit-findings/{id}/correction-reviews',
     'followup.complete',
-    decision.extend({ roundVersion: ref.shape.version, versionIds: z.array(id).min(2), result: text }),
+    decision.extend({ roundVersion: ref.shape.version, versionIds: z.array(id).nonempty(), result: text }),
     ref,
     '复核已结案依据的更正并确认公开结论',
   ),

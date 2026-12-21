@@ -16,6 +16,7 @@ from backend.models.work import Finding
 
 from .assessment_text import new_contradiction
 from .core import digest, get, one, rows
+from .disputes import require_resolved
 from .inference_input import latest
 from .issue_history import retire
 from .jobs import enqueue, recheck
@@ -80,7 +81,9 @@ def correct(ctx, b, key):
         Finding.patient_id == d.patient_id,
         Finding.status == "PENDING_REVIEW",
     ):
-        if retired.intersection(f.basis.get("versionIds", [])):
+        if not f.basis.get("feedback") and retired.intersection(
+            f.basis.get("versionIds", [])
+        ):
             if f.basis.get("decision"):
                 superseded.add(f.round_id)
             invalidated.append(f)
@@ -181,11 +184,14 @@ def review(ctx, b, key):
     )
     ids = item.basis["versionIds"]
     require(b["versionIds"] == ids, "请核实更正前后全部版本")
-    v = get(ctx.db, ReportVersion, ids[-1])
-    require(
-        latest(ctx.db, get(ctx.db, Report, v.report_id)).id == v.id,
-        "原件再次更正，请重新核实",
-    )
+    if item.basis.get("feedback"):
+        require_resolved(ctx, item)
+    else:
+        v = get(ctx.db, ReportVersion, ids[-1])
+        require(
+            latest(ctx.db, get(ctx.db, Report, v.report_id)).id == v.id,
+            "原件再次更正，请重新核实",
+        )
     ctx.change(item, status="CONFIRMED", note=b["comment"])
     others = rows(
         ctx.db, Finding, Finding.round_id == r.id, Finding.status == "PENDING_REVIEW"
@@ -202,6 +208,8 @@ def review(ctx, b, key):
         snapshot={
             "finding": key,
             "original": item.basis["decision"],
+            "reviewer": ctx.user.name,
+            "feedback": item.basis.get("feedback"),
             "versions": ids,
             "roundVersion": r.version,
             "previous": r.result,
