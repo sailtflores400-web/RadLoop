@@ -1,7 +1,16 @@
 import { useState } from 'react'
 import { Alert, Button, Drawer, Form, Input, Select, Tag } from '@arco-design/web-react'
+import type { SelectProps } from '@arco-design/web-react'
 import { IconPlus } from '@arco-design/web-react/icon'
-import { ceilings, permissions, type User, type DepartmentOption } from '@/contracts/access'
+import {
+  ceilings,
+  permissions,
+  effectivePermissions,
+  hasCoveragePermissions,
+  type Permission,
+  type User,
+  type DepartmentOption,
+} from '@/contracts/access'
 import type { Input as Request } from '@/contracts/api'
 import { roleNames } from '@/contracts/base'
 import { useAction, useData, useList } from '@/hooks/data'
@@ -24,6 +33,16 @@ function EmployeeForm({
   const [form] = Form.useForm<Request<'createUser'>>(),
     action = useAction()
   const roles = item?.roles.filter((r) => r !== 'PATIENT')
+  const selected = Form.useWatch('roles', form) ?? roles ?? []
+  const department = Form.useWatch('departmentId', form) ?? item?.departmentId
+  const changedRole =
+    roles && (selected.length !== roles.length || roles.some((r) => !selected.includes(r)))
+  const identity = item ? roles : selected
+  const roleOptions = identity?.includes('ADMIN')
+    ? options('ADMIN')
+    : identity?.length
+      ? options('DOCTOR', 'NURSE')
+      : options('DOCTOR', 'NURSE', 'ADMIN')
   return (
     <Drawer
       title={item ? '编辑员工' : '新建员工账号'}
@@ -41,7 +60,7 @@ function EmployeeForm({
         initialValues={{
           name: item?.name,
           account: item?.account,
-          phone: item?.phone,
+          phone: item?.phone ?? undefined,
           roles,
           departmentId: item?.departmentId ?? undefined,
         }}
@@ -75,7 +94,7 @@ function EmployeeForm({
         <Form.Item
           label="手机号"
           field="phone"
-          rules={[{ match: /^1[3-9]\d{9}$/, message: '请输入 11 位手机号' }]}
+          rules={[{ match: /^(?:1[3-9]\d{9})?$/, message: '请输入 11 位手机号' }]}
         >
           <Input placeholder="请输入手机号（选填）" />
         </Form.Item>
@@ -86,13 +105,27 @@ function EmployeeForm({
             options={depts.map((d) => ({ value: d.id, label: d.name }))}
           />
         </Form.Item>
-        <Form.Item label="授权身份" field="roles" rules={required} extra="第一个身份为默认登录身份。">
-          <Select
-            mode="multiple"
-            placeholder="请选择授权身份"
-            options={options('DOCTOR', 'NURSE', 'ADMIN')}
-          />
+        <Form.Item
+          label="授权身份"
+          field="roles"
+          rules={required}
+          extra="第一个身份为默认登录身份。管理员须单独建号，不能与医护身份互换。"
+        >
+          <Select mode="multiple" placeholder="请选择授权身份" options={roleOptions} />
         </Form.Item>
+        {item &&
+          (item.grants.length > 0 || item.denials.length > 0) &&
+          (department !== item.departmentId || changedRole) && (
+            <Alert
+              className="mb"
+              type="warning"
+              content={
+                department !== item.departmentId
+                  ? '调科会清除原有个人授权、撤销项和额外科室管理范围。'
+                  : '本科室换岗会保留个人授权和撤销项。恢复原身份时相关权限可能重新生效，请核对权限分配。'
+              }
+            />
+          )}
         {!item && (
           <Form.Item
             label="临时密码"
@@ -110,18 +143,38 @@ function EmployeeForm({
 function Grants({ u, depts, close }: { u: User; depts: DepartmentOption[]; close: () => void }) {
   const [form] = Form.useForm<Request<'grant'>>(),
     action = useAction()
-  const choices = [...new Set(u.roles.flatMap((r) => ceilings[r]))].map((value) => ({
+  const grants = Form.useWatch('grants', form) ?? u.grants
+  const denials = Form.useWatch('denials', form) ?? u.denials
+  const managed = Form.useWatch('managedDepartments', form) ?? u.managedDepartments
+  const doctor = u.roles.includes('DOCTOR') && u.enabled && !u.forceChange
+  const policies = useData('policies', () => permissionService.list(), null, doctor)
+  const policy = policies.data?.find((p) => p.role === 'DOCTOR')
+  const coordinator =
+    doctor &&
+    !!policy &&
+    hasCoveragePermissions(
+      'DOCTOR',
+      effectivePermissions('DOCTOR', [...policy.permissions, ...grants], denials),
+    )
+  const coverageConflict = managed.length > 0 && !coordinator
+  const allowed = new Set(u.roles.flatMap((r) => ceilings[r]))
+  const outsideRole = [...grants, ...denials].some((p) => !allowed.has(p))
+  const conflict = coverageConflict || outsideRole
+  const choices = [...allowed].map((value) => ({
     value,
     label: permissions[value],
   }))
+  const showPermission: SelectProps['renderFormat'] = (option, id) =>
+    option?.children ?? (permissions[id as Permission] ?? '原权限') + '（不适用）'
   return (
     <Drawer
       visible
-      title={'权限分配 · ' + u.name}
+      title={'权限分配 · ' + u.name + ' · ' + u.account}
       width={530}
       onCancel={close}
       onOk={() => form.submit()}
       confirmLoading={action.busy}
+      okButtonProps={{ disabled: conflict }}
     >
       <Form
         form={form}
@@ -129,6 +182,7 @@ function Grants({ u, depts, close }: { u: User; depts: DepartmentOption[]; close
         className="drawer-form"
         initialValues={{ grants: u.grants, denials: u.denials, managedDepartments: u.managedDepartments }}
         onSubmit={(v) =>
+          !conflict &&
           action.run(
             () =>
               permissionService.grant(u.id, {
@@ -142,32 +196,61 @@ function Grants({ u, depts, close }: { u: User; depts: DepartmentOption[]; close
           )
         }
       >
-        <Alert
-          className="mb"
-          content="个人权限在基础身份的上限内生效。撤销项优先，不会授予管理员医疗数据权限。"
-        />
+        <Alert className="mb" content="个人权限在基础身份的上限内生效。同一项不能同时授权和撤销。" />
+        {outsideRole && (
+          <Alert
+            className="mb"
+            type="warning"
+            content="原配置中有当前身份不适用的权限。请逐项核对，移除标记的授权或撤销项后再保存。"
+          />
+        )}
         <Form.Item label="额外授权" field="grants">
-          <Select mode="multiple" allowClear options={choices} placeholder="选择允许的权限" />
+          <Select
+            mode="multiple"
+            allowClear
+            options={choices.filter((x) => !denials.includes(x.value))}
+            renderFormat={showPermission}
+            placeholder="选择允许的权限"
+          />
         </Form.Item>
         <Form.Item label="撤销权限" field="denials">
           <Select
             mode="multiple"
             allowClear
+            renderFormat={showPermission}
             options={choices.filter(
-              (x) => !['home.read', 'profile.read', 'message.read'].includes(x.value),
+              (x) =>
+                !grants.includes(x.value) &&
+                !['home.read', 'profile.read', 'message.read'].includes(x.value),
             )}
             placeholder="选择需限制的权限"
           />
         </Form.Item>
-        <Form.Item label="额外科室管理范围" field="managedDepartments">
+        <Form.Item
+          label="额外科室管理范围"
+          field="managedDepartments"
+          extra="仅限已激活且有完整承接权限的本科室医生。"
+        >
           <Select
             mode="multiple"
             allowClear
-            disabled={!u.roles.some((r) => r === 'DOCTOR' || r === 'NURSE')}
-            options={depts.map((d) => ({ value: d.id, label: d.name }))}
-            placeholder="按科室授权"
+            disabled={!coordinator && !managed.length}
+            options={depts
+              .filter((d) => d.id === u.departmentId)
+              .map((d) => ({ value: d.id, label: d.name }))}
+            placeholder={coordinator ? '按本科室授权' : '当前账号不适用'}
           />
         </Form.Item>
+        {coverageConflict && (
+          <Alert
+            type="warning"
+            content={
+              policies.isPending && doctor
+                ? '正在核对协调资格'
+                : '当前授权无法承接科室协调，请恢复相关权限或移除额外科室管理范围。'
+            }
+          />
+        )}
         {action.error && <Alert type="error" content={action.error} />}
       </Form>
     </Drawer>
@@ -233,19 +316,21 @@ export default function Users() {
                           权限分配
                         </Button>
                       )}
-                      <Command
-                        type="text"
-                        label="重置密码"
-                        fields={[{ key: 'password', label: '临时密码', type: 'password' }]}
-                        submit={(v) =>
-                          userService.resetPassword(u.id, {
-                            expectedVersion: u.version,
-                            password: v.password,
-                          })
-                        }
-                      >
-                        重置后会注销员工现有会话，并要求下次登录更改密码。
-                      </Command>
+                      {!u.roles.includes('ADMIN') && (
+                        <Command
+                          type="text"
+                          label="重置密码"
+                          fields={[{ key: 'password', label: '临时密码', type: 'password' }]}
+                          submit={(v) =>
+                            userService.resetPassword(u.id, {
+                              expectedVersion: u.version,
+                              password: v.password,
+                            })
+                          }
+                        >
+                          重置后会注销员工现有会话，并要求下次登录更改密码。
+                        </Command>
+                      )}
                     </>
                   )}
                   <Command

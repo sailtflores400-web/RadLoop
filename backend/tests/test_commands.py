@@ -17,7 +17,7 @@ from .test_plans import setup, version
 from .test_records import file, sign, target
 
 
-def test_profile_switch_reset_and_department(api, admin):
+def test_profile_switch_reset_and_department(api, admin, bound):
     new = employee(admin, api)
     me = new.get("/auth/me")
     phone = person()["phone"]
@@ -51,13 +51,33 @@ def test_profile_switch_reset_and_department(api, admin):
             newPassword=secrets.token_urlsafe(16),
         ),
     )
+    # A double listing confers only the coverage of the active role. Neither
+    # assignment makes this account responsible for another doctor's chart.
+    pid, _ = bound
+    url = "/departments/" + dept
+    d = next(d for d in admin.get("/departments")["items"] if d["id"] == dept)
+    admin.request(
+        "PATCH",
+        url,
+        version(
+            d,
+            **{k: d[k] for k in ("name", "code", "parentId")},
+            managerIds=[*d["managerIds"], u["id"]],
+            dutyIds=[*d["dutyIds"], u["id"]],
+        ),
+    )
+    manager = first.get("/auth/me")
+    assert manager["managedDepartments"] == [dept] and not manager["dutyDepartments"]
+    first.get("/patients/" + pid, status=403)
     switched = Client(
         api.api, first.post("/auth/switch-role", {"role": "NURSE"})["token"]
     )
     first.get("/auth/me", status=401)
-    assert switched.get("/auth/me")["role"] == "NURSE"
+    nurse = switched.get("/auth/me")
+    assert nurse["role"] == "NURSE"
+    assert nurse["dutyDepartments"] == [dept] and not nurse["managedDepartments"]
+    switched.get("/patients/" + pid, status=403)
     d = next(d for d in admin.get("/departments")["items"] if d["id"] == dept)
-    url = "/departments/" + dept
     members = admin.get(url + "/members")
     assert any(
         member["id"] == u["id"] and member["name"] == "虚构双岗" for member in members

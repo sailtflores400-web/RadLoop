@@ -47,6 +47,11 @@ def staff(ctx, q, key):
         row = dict(**u.fields("id name department_id roles"), departmentName=dept.name)
         if members:
             row.update(u.fields("account enabled"))
+            row["coverageRoles"] = [
+                role
+                for role in ("DOCTOR", "NURSE")
+                if can_cover(ctx.db, u, role, dept.id)
+            ]
         output.append(row)
     return output if members else page(q, output)
 

@@ -11,17 +11,7 @@ import {
   touch,
   valid,
 } from '../repositories/schema'
-import {
-  accessPatient,
-  can,
-  doctorPatient,
-  event,
-  log,
-  notify,
-  taskAllowed,
-  toPatient,
-  type Handlers,
-} from './context'
+import { accessPatient, can, event, log, notify, taskAllowed, toPatient, type Handlers } from './context'
 
 export const responsibilityHandlers: Handlers<'responsibilities' | 'transferDoctor'> = {
   responsibilities(ctx, _, id) {
@@ -41,10 +31,14 @@ export const responsibilityHandlers: Handlers<'responsibilities' | 'transferDoct
       .sort((a, b) => Date.parse(b.validFrom) - Date.parse(a.validFrom))
   },
   transferDoctor(ctx, b, id) {
-    const { db, me } = ctx,
-      p = doctorPatient(ctx, id)
+    const { db, me } = ctx
     can(ctx, 'patient.read')
-    allow(me.managedDepartments.includes(p.departmentId), '仅获本科室管理授权的医生可以变更主管医生')
+    // Coordination permits assigning a doctor, without granting chart access.
+    const p = requireRow(db.patients, id)
+    allow(
+      me.role === 'DOCTOR' && me.managedDepartments.includes(p.departmentId),
+      '仅获本科室管理授权的医生可以变更主管医生',
+    )
     checkVersion(p, b.expectedVersion)
     const next = requireRow(db.users, b.newDoctorId)
     valid(

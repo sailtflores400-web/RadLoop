@@ -361,7 +361,8 @@ def monitor(ctx, q, key):
         .order_by(Heartbeat.updated_at.desc())
         .limit(1)
     )
-    alive = heartbeat and heartbeat.updated_at > now() - timedelta(seconds=30)
+    observed = now()
+    alive = heartbeat and heartbeat.updated_at > observed - timedelta(seconds=30)
     model_status = heartbeat.model_status if alive and ctx.ai else None
     last = db.scalar(
         select(Attempt)
@@ -382,8 +383,10 @@ def monitor(ctx, q, key):
     service = "DEGRADED"
     if ctx.config.provider == "off":
         state = "未配置 · 可继续人工随访"
+        service = "INACTIVE"
     elif not ctx.ai:
         state = f"{inference_mode} · 已由管理员关闭"
+        service = "INACTIVE"
     elif not alive:
         state = f"{inference_mode} · 无匹配配置的在线 Worker"
         service = "OFFLINE"
@@ -392,12 +395,19 @@ def monitor(ctx, q, key):
             "模型清单不可达" if model_status == "UNAVAILABLE" else "未提供配置的模型"
         )
         service = "OFFLINE"
+    elif ctx.config.protocol == "sglang" and model_status is None:
+        state = "SGLang · 等待 Worker 核实模型清单"
+        service = "NO_RECENT_RESULT"
     elif ctx.config.protocol == "sglang" and model_status != "READY":
         state = "SGLang 协议 · 服务标识未核实"
-    elif not last or last.finished_at < now() - timedelta(minutes=5):
-        state = f"{inference_mode} · 暂无近期推理记录"
-        if model_status == "READY":
-            state = "SGLang · 模型清单已核实，暂无近期推理记录"
+    elif not last or last.finished_at < observed - timedelta(minutes=5):
+        # Neither a fresh heartbeat nor a successful model listing proves a
+        # generation succeeded. No synthetic workload is needed to check either.
+        service = "NO_RECENT_RESULT"
+        detail = "模型清单已核实，" if model_status == "READY" else ""
+        state = f"{inference_mode} · {detail}近 5 分钟无已完成的推理记录"
+        if last and last.error:
+            state += f" · 上次未采用（{last.error}）"
     elif model_status == "READY" and last.error == "TIMEOUT":
         state = "SGLang · 模型清单可达，最近生成请求超时"
     elif last.error == "STALE_INPUT" and (last.transport or {}).get("model_reply"):
@@ -423,7 +433,7 @@ def monitor(ctx, q, key):
                 if heartbeat
                 else "未收到心跳"
             ),
-            "status": "ONLINE" if alive else "OFFLINE",
+            "status": "ONLINE" if alive else "OFFLINE" if ctx.ai else "INACTIVE",
         },
         {"name": "推理服务", "description": state, "status": service},
     ]

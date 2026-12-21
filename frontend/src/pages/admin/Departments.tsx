@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { Button, Card, Form, Input, Modal, Select, Table, Tree } from '@arco-design/web-react'
+import { Alert, Button, Card, Form, Input, Modal, Select, Table, Tree } from '@arco-design/web-react'
+import type { SelectProps } from '@arco-design/web-react'
 import type { TreeDataType } from '@arco-design/web-react/es/Tree/interface'
 import { IconPlus } from '@arco-design/web-react/icon'
 import { useAction, useData } from '@/hooks/data'
@@ -9,34 +10,73 @@ import type { Input as Request } from '@/contracts/api'
 import { Info, PageTitle, col, Status, Blank } from '@/components/common/Views'
 import { Async } from '@/pages/exception/Exception'
 import { roleNames } from '@/contracts/base'
+
+type CoverageRole = 'DOCTOR' | 'NURSE'
+function assignment(
+  person: DepartmentMember | undefined,
+  role: CoverageRole,
+  label = person?.name ?? '原成员',
+) {
+  if (!person?.coverageRoles) return label + '（资格待核实）'
+  return person.coverageRoles.includes(role) ? label : label + '（资格已失效）'
+}
+
 function tree(items: Department[], id: string | null = null): TreeDataType[] {
   return items
     .filter((d) => d.parentId === id)
     .map((d) => ({ key: d.id, title: d.name, children: tree(items, d.id) }))
 }
+function parentOptions(items: Department[], current?: string) {
+  const parents = new Map(items.map((d) => [d.id, d.parentId]))
+  return items
+    .filter((d) => {
+      const seen = new Set<string>()
+      for (let id: string | null | undefined = d.id; id; id = parents.get(id)) {
+        if (id === current || seen.has(id)) return false
+        seen.add(id)
+      }
+      return true
+    })
+    .map((d) => ({ value: d.id, label: d.name }))
+}
 function Edit({
   d,
   items,
-  people,
+  members,
   close,
 }: {
   d?: Department
   items: Department[]
-  people: DepartmentMember[]
+  members: ReadonlyMap<string, DepartmentMember>
   close: (id?: string) => void
 }) {
   const [form] = Form.useForm<Request<'createDepartment'>>(),
     action = useAction()
-  const eligible = people.filter(
-    (u) => u.enabled && u.departmentId === d?.id && u.roles.some((r) => r === 'DOCTOR' || r === 'NURSE'),
-  )
-  const opts = (u: DepartmentMember) => ({ label: u.name, value: u.id })
+  const [original] = useState(d)
+  const changed = original?.id !== d?.id || original?.version !== d?.version
+  // A role policy can change eligibility without changing the department version.
+  // Keep previous selections removable until the administrator resolves them.
+  const managers = Form.useWatch('managerIds', form) ?? original?.managerIds ?? []
+  const nurses = Form.useWatch('dutyIds', form) ?? original?.dutyIds ?? []
+  const conflict =
+    managers.some((id) => !members.get(id)?.coverageRoles?.includes('DOCTOR')) ||
+    nurses.some((id) => !members.get(id)?.coverageRoles?.includes('NURSE'))
+  const choices = (role: CoverageRole): Pick<SelectProps, 'options' | 'renderFormat'> => ({
+    options: [...members.values()]
+      .filter((u) => u.coverageRoles?.includes(role))
+      .map((u) => ({ label: u.name + ' · ' + u.account, value: u.id })),
+    renderFormat: (option, id) => {
+      const u = members.get(String(id))
+      return option?.children ?? assignment(u, role, u && u.name + ' · ' + u.account)
+    },
+  })
   return (
     <Modal
       visible
       title={d ? '编辑科室与值守' : '新建科室'}
       onCancel={() => close()}
       confirmLoading={action.busy}
+      okButtonProps={{ disabled: changed || conflict }}
       onOk={() => form.submit()}
     >
       <Form
@@ -50,6 +90,7 @@ function Edit({
           dutyIds: d?.dutyIds ?? [],
         }}
         onSubmit={(v) => {
+          if (changed || conflict) return
           const b = {
             ...v,
             parentId: v.parentId || null,
@@ -58,14 +99,22 @@ function Edit({
           }
           void action.run(
             () =>
-              d
-                ? departmentService.update(d.id, { ...b, expectedVersion: d.version })
+              original
+                ? departmentService.update(original.id, { ...b, expectedVersion: original.version })
                 : departmentService.create(b),
             '科室已保存',
             (row) => close(row.id),
           )
         }}
       >
+        {changed && <Alert className="mb" type="warning" content="科室配置已更新，请关闭后重新核对。" />}
+        {!changed && conflict && (
+          <Alert
+            className="mb"
+            type="warning"
+            content="原名单中有成员当前无法承接。请移除标记的成员并核对接替人，或恢复相关权限后重新核对。"
+          />
+        )}
         <Form.Item label="科室名称" field="name" rules={[{ required: true, message: '请填写科室名称' }]}>
           <Input placeholder="请输入科室名称" />
         </Form.Item>
@@ -73,27 +122,23 @@ function Edit({
           <Input placeholder="请输入科室编码" />
         </Form.Item>
         <Form.Item label="上级科室" field="parentId">
-          <Select
-            allowClear
-            options={items.filter((x) => x.id !== d?.id).map((x) => ({ value: x.id, label: x.name }))}
-            placeholder="留空为顶级科室"
-          />
+          <Select allowClear options={parentOptions(items, d?.id)} placeholder="留空为顶级科室" />
         </Form.Item>
         {d && (
           <>
             <Form.Item
-              label="科室管理授权"
+              label="科室协调医生"
               field="managerIds"
-              extra="被授权的医护人员可在所属身份下查看本科室业务。"
+              extra="仅列出本科室具有完整承接权限的医生，负责协调未签收和退回的任务。"
             >
-              <Select mode="multiple" allowClear options={eligible.map(opts)} />
+              <Select mode="multiple" allowClear {...choices('DOCTOR')} />
             </Form.Item>
-            <Form.Item label="值守护士" field="dutyIds">
-              <Select
-                mode="multiple"
-                allowClear
-                options={eligible.filter((u) => u.roles.includes('NURSE')).map(opts)}
-              />
+            <Form.Item
+              label="值守护士"
+              field="dutyIds"
+              extra="仅列出有值守权限的本科室护士。在办任务需要值守时，请先安排接替人。"
+            >
+              <Select mode="multiple" allowClear {...choices('NURSE')} />
             </Form.Item>
           </>
         )}
@@ -107,12 +152,10 @@ export function Departments() {
     [editing, setEditing] = useState<'edit' | 'new'>()
   const d = depts.data?.items.find((x) => x.id === id) ?? depts.data?.items[0]
   const users = useData('department-staff', () => departmentService.members(d!.id), d?.id, !!d)
-  const people = users.data ?? []
-  const names = (ids: string[]) =>
-    people
-      .filter((p) => ids.includes(p.id))
-      .map((u) => u.name)
-      .join('、') || '未配置'
+  const people = users.data?.filter((u) => u.departmentId === d?.id) ?? []
+  const members = new Map(people.map((u) => [u.id, u]))
+  const names = (ids: string[], role: CoverageRole) =>
+    ids.map((key) => assignment(members.get(key), role)).join('、') || '未配置'
   return (
     <div className="stack">
       <PageTitle title="科室管理">
@@ -136,7 +179,7 @@ export function Departments() {
                 <Card
                   title={d.name}
                   extra={
-                    <Button type="outline" onClick={() => setEditing('edit')}>
+                    <Button type="outline" disabled={!users.data} onClick={() => setEditing('edit')}>
                       编辑科室与值守
                     </Button>
                   }
@@ -144,8 +187,8 @@ export function Departments() {
                   <Info
                     items={[
                       ['科室编码', d.code],
-                      ['管理人员', names(d.managerIds)],
-                      ['值守护士', names(d.dutyIds)],
+                      ['协调医生', names(d.managerIds, 'DOCTOR')],
+                      ['值守护士', names(d.dutyIds, 'NURSE')],
                       ['跟进责任', '初次分派尚未签收时，由科室值守队列跟进。'],
                     ]}
                   />
@@ -165,8 +208,8 @@ export function Departments() {
                         '授权',
                         (u) =>
                           [
-                            d.managerIds.includes(u.id) ? '科室管理' : '',
-                            d.dutyIds.includes(u.id) ? '值守' : '',
+                            d.managerIds.includes(u.id) ? assignment(u, 'DOCTOR', '科室管理') : '',
+                            d.dutyIds.includes(u.id) ? assignment(u, 'NURSE', '值守') : '',
                           ]
                             .filter(Boolean)
                             .join('、') || '—',
@@ -183,7 +226,7 @@ export function Departments() {
               <Edit
                 d={editing === 'edit' ? d : undefined}
                 items={data.items}
-                people={people}
+                members={members}
                 close={(value) => {
                   if (value) setId(value)
                   setEditing(undefined)

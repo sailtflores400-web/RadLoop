@@ -5,7 +5,7 @@ import Papa from 'papaparse'
 import { useNavigate } from 'react-router-dom'
 import { systemService } from '@/services'
 import { useList, useAction, client } from '@/hooks/data'
-import { useSession } from '@/stores/session'
+import { useMe, useSession } from '@/stores/session'
 import { PageTitle, DataTable, col, Status, Info } from '@/components/common/Views'
 import { Command } from '@/components/forms/Command'
 import { mockEnabled } from '@/app/config'
@@ -41,7 +41,7 @@ function Importer({ close }: { close: () => void }) {
     const parsed = Papa.parse<Record<string, string>>(csv, {
       header: true,
       skipEmptyLines: 'greedy',
-      transform: (v, field) => (field === 'content' ? v : v.trim()),
+      transform: (v, field) => (field === 'content' && v.trim() ? v : v.trim()),
     })
     if (parsed.errors.length || !parsed.data.length) {
       Message.error('请检查 CSV 表头、列数和数据行')
@@ -119,7 +119,8 @@ export function DataManagement() {
     navigate = useNavigate()
   const [open, setOpen] = useState(false),
     [id, setId] = useState('')
-  const mayImport = mockEnabled || useSession.getState().me?.role === 'DOCTOR'
+  const me = useMe()
+  const mayImport = mockEnabled || (me.role === 'DOCTOR' && me.permissions.includes('report.medicalReview'))
   const batch = list.items.find((x) => x.id === id)
   return (
     <div className="stack">
@@ -178,7 +179,7 @@ export function DataManagement() {
           ),
         ]}
       />
-      {open && <Importer close={() => setOpen(false)} />}
+      {open && mayImport && <Importer close={() => setOpen(false)} />}
       <Drawer title="导入详情" visible={!!batch} width={530} footer={null} onCancel={() => setId('')}>
         {batch && (
           <div className="stack">
@@ -195,19 +196,29 @@ export function DataManagement() {
             </Card>
             {mayImport && !!batch.errors.length && (
               <Card title="失败详情">
+                <p className="small muted mb">
+                  {batch.retryOf
+                    ? '本次仅处理上批失败记录，行号按该子集从 1 重新编号。原始位置请查首批详情。'
+                    : '按数据记录从 1 编号，不计表头和空行。带引号的跨行正文计为一条。'}
+                </p>
                 {batch.errors.map((e, i) => (
                   <p className="danger mb" key={i}>
                     {e}
                   </p>
                 ))}
-                <Command
-                  label="重试失败记录"
-                  submit={() => systemService.retry(batch.id, { expectedVersion: batch.version })}
-                  done={() => setId('')}
-                  success="已重新处理失败记录"
-                >
-                  仅重试未导入的行。格式问题请先更正后重新导入。
-                </Command>
+                <p className="small mb">格式有误时，请只更正并重新导入失败记录。重试会沿用本批原始数据。</p>
+                {batch.canRetry ? (
+                  <Command
+                    label="重试失败记录"
+                    submit={() => systemService.retry(batch.id, { expectedVersion: batch.version })}
+                    done={() => setId('')}
+                    success="已重新处理失败记录"
+                  >
+                    仅用原始数据重试未导入的行。格式问题需更正后重新导入。
+                  </Command>
+                ) : (
+                  batch.canRetry === false && <p className="muted">本批已重试，请查看后续批次。</p>
+                )}
               </Card>
             )}
           </div>

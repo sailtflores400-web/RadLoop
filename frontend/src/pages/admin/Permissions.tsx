@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Alert, Button, Card, Checkbox, Menu, Radio, Table, Tag } from '@arco-design/web-react'
+import { Alert, Button, Card, Checkbox, Menu, Table, Tag } from '@arco-design/web-react'
 import { IconSafe } from '@arco-design/web-react/icon'
 import { permissionService } from '@/services'
 import { useAction, useData } from '@/hooks/data'
@@ -14,18 +14,12 @@ import {
 } from '@/contracts/access'
 import { Async } from '@/pages/exception/Exception'
 import { PageTitle, col } from '@/components/common/Views'
-import { options } from '@/utils/labels'
+import { label } from '@/utils/labels'
 import { menus } from '@/router/navigation'
-const ranges = {
-  PATIENT: ['SELF'],
-  ADMIN: ['ORGANIZATION'],
-  DOCTOR: ['PATIENTS', 'DEPARTMENT'],
-  NURSE: ['TASKS', 'DEPARTMENT'],
-}
 function Matrix({ policy: p }: { policy: Policy }) {
   const [granted, setGranted] = useState(p.permissions),
-    [scope, setScope] = useState(p.scope),
     action = useAction()
+  const readOnly = p.role === 'ADMIN'
   const essential = ['home.read', 'profile.read', 'message.read', 'patient.self', 'admin.permission.manage']
   const effective = effectivePermissions(p.role, granted)
   const pageKeys = menus[p.role].map((n) => n.permission)
@@ -40,9 +34,9 @@ function Matrix({ policy: p }: { policy: Policy }) {
   return (
     <div className="stack">
       <Card title="数据范围">
-        <Radio.Group options={options(...ranges[p.role])} value={scope} onChange={setScope} />
+        <Tag>{label(p.scope)}</Tag>
         <p className="muted small mt">
-          科室管理与个人例外授权可在科室管理、用户管理中设置。角色权限不会突破基础身份边界。
+          {readOnly ? '管理员角色策略仅供查看。' : '数据范围由服务端核定，本页只可调整范围内的业务权限。'}
         </p>
       </Card>
       <Card
@@ -82,7 +76,7 @@ function Matrix({ policy: p }: { policy: Policy }) {
                 <Checkbox
                   aria-label={v.name}
                   checked={granted.includes(v.id)}
-                  disabled={essential.includes(v.id)}
+                  disabled={readOnly || essential.includes(v.id)}
                   onChange={(val) => toggle(v.id, val)}
                 />
               ),
@@ -91,29 +85,28 @@ function Matrix({ policy: p }: { policy: Policy }) {
           ]}
         />
       </Card>
-      <div className="form-bar">
-        <Button
-          onClick={() => {
-            setGranted(p.permissions)
-            setScope(p.scope)
-          }}
-        >
-          还原修改
-        </Button>
-        <Button
-          type="primary"
-          loading={action.busy}
-          onClick={() =>
-            action.run(
-              () =>
-                permissionService.update(p.id, { expectedVersion: p.version, permissions: granted, scope }),
-              '角色授权已更新',
-            )
-          }
-        >
-          保存授权
-        </Button>
-      </div>
+      {!readOnly && (
+        <div className="form-bar">
+          <Button onClick={() => setGranted(p.permissions)}>还原修改</Button>
+          <Button
+            type="primary"
+            loading={action.busy}
+            onClick={() =>
+              action.run(
+                () =>
+                  permissionService.update(p.id, {
+                    expectedVersion: p.version,
+                    permissions: granted,
+                    scope: p.scope,
+                  }),
+                '角色授权已更新',
+              )
+            }
+          >
+            保存授权
+          </Button>
+        </div>
+      )}
     </div>
   )
 }

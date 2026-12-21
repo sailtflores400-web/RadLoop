@@ -1,6 +1,8 @@
 """T2/T5 — each CSV row has its own savepoint, authorization and source."""
 
 import json
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -50,6 +52,10 @@ def test_partial_import_and_authorization(api, ai, database, admin):
         and len(saved["errors"]) == 3
         and saved["status"] == "PARTIAL_FAILED"
     )
+    assert saved["canRetry"]
+    assert "FORBIDDEN" in saved["errors"][0]
+    assert "第 4 行" in saved["errors"][2] and "YYYY-MM-DD" in saved["errors"][2]
+    assert not admin.get("/imports")["items"][0]["canRetry"]
     view = json.dumps(admin.get("/imports"), ensure_ascii=False)
     assert all(
         secret not in view
@@ -60,6 +66,14 @@ def test_partial_import_and_authorization(api, ai, database, admin):
     api.login("docb", database).post(retry, version(a), status=403)
     ai.post(retry, version(a))
     ai.post(retry, version(a), status=409)
+    (original,) = ai.get("/imports", body={"status": "PARTIAL_FAILED", "pageSize": 1})[
+        "items"
+    ]
+    assert original["id"] == a["id"] and not original["canRetry"]
+    ai.post(retry, version(original), status=409)
+    (child,) = ai.get("/imports", body={"status": "FAILED"})["items"]
+    assert child["canRetry"] and child["retryOf"] == a["id"] and child["count"] == 3
+    assert "第 3 行" in child["errors"][-1] and "日期" in child["errors"][-1]
     ai.post("/imports", batch("REPORT", row))
     with Session(engine()) as db:
         for model in (Report, Examination, Job):
@@ -73,6 +87,66 @@ def test_partial_import_and_authorization(api, ai, database, admin):
             )
 
 
+def test_safe_row_locations_and_single_concurrent_retry(doctor, api, database, admin):
+    contact = person()
+    get_record(doctor, contact)
+    record = {
+        "number": contact["number"],
+        "code": "PRIVATE-CODE",
+        "hospital": "内部名称",
+        "date": "2027-01-09",
+        "exam": "胸部 CT",
+        "content": "跨行原文\n不应回显",
+    }
+    doctor.post("/imports", batch("REPORT", dict(record, hospital="  ")), status=422)
+    data = batch(
+        "REPORT",
+        dict(record, date="2027-02-31"),
+        dict(record, hospital=""),
+        dict(record, signedAt="2027-01-09T13:00:00"),
+        dict(record, number="不存在的档案", date="无效"),
+    )
+    item = doctor.post("/imports", data)
+    (view,) = doctor.get("/imports")["items"]
+    assert view["canRetry"] and view["status"] == "FAILED"
+    for i, key in enumerate(["日期", "医院", "签发时间", "FORBIDDEN"], 1):
+        error = view["errors"][i - 1]
+        assert f"第 {i} 行" in error and key in error
+    assert "日期" not in view["errors"][-1]
+    assert all(
+        s not in str(view["errors"])
+        for s in [*record.values(), "跨行原文", "2027-02-31", "不存在的档案"]
+    )
+    (summary,) = admin.get("/imports")["items"]
+    assert (
+        not summary["canRetry"]
+        and not summary["errors"]
+        and summary["fileName"] == "已隐藏"
+    )
+    clients = [doctor, api.login("doc", database)]
+    ready = Barrier(2)
+
+    def competing(i):
+        ready.wait(timeout=10)
+        response = clients[i].api.post(
+            "/api/v1/imports/" + item["id"] + "/retry",
+            json=version(item),
+            headers={
+                "Authorization": "Bearer " + clients[i].token,
+                "Idempotency-Key": "concurrentImport" + str(i),
+            },
+        )
+        return response.status_code
+
+    with ThreadPoolExecutor(2) as pool:
+        assert sorted(pool.map(competing, range(2))) == [200, 409]
+    first = doctor.get("/imports", body={"page": 1, "pageSize": 1})
+    second = doctor.get("/imports", body={"page": 2, "pageSize": 1})
+    assert first["total"] == second["total"] == 2
+    assert first["items"][0]["retryOf"] == item["id"]
+    assert first["items"][0]["canRetry"] and not second["items"][0]["canRetry"]
+
+
 def test_import_existing_booking_and_task(doctor):
     contact = person()
     pid = get_record(doctor, contact)["id"]
@@ -84,6 +158,8 @@ def test_import_existing_booking_and_task(doctor):
     )
     for data in [ap, batch("LEDGER", fields), batch("LEDGER", fields)]:
         doctor.post("/imports", data)
+    success = doctor.get("/imports", body={"status": "SUCCEEDED"})
+    assert success["total"] == 2 and not any(i["canRetry"] for i in success["items"])
     current = doctor.get("/rounds/" + r["id"])
     assert current["task"]["appointment"]["date"] == "2026-09-12"
     with Session(engine()) as db:

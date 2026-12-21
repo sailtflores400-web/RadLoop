@@ -133,13 +133,16 @@ export const systemHandlers: Handlers<
     return reference(db.settings)
   },
   imports({ db }, q) {
+    const retried = new Set(db.imports.map((b) => b.retryOf))
     return paginate(
-      db.imports.filter(
-        (b) =>
-          matches(q, b.fileName, b.coverage) &&
-          (!q.status || b.status === q.status) &&
-          (!q.kind || b.source === q.kind),
-      ),
+      db.imports
+        .filter(
+          (b) =>
+            matches(q, b.fileName, b.coverage) &&
+            (!q.status || b.status === q.status) &&
+            (!q.kind || b.source === q.kind),
+        )
+        .map((b) => ({ ...b, canRetry: !!db.failedRows[b.id]?.length && !retried.has(b.id) })),
       q,
     )
   },
@@ -148,7 +151,7 @@ export const systemHandlers: Handlers<
     const batch = requireRow(ctx.db.imports, id)
     checkVersion(batch, b.expectedVersion)
     const rows = ctx.db.failedRows[id]
-    ensure(rows?.length, '没有可重试的数据')
+    ensure(rows?.length && !ctx.db.imports.some((b) => b.retryOf === id), '没有可重试的数据')
     touch(batch)
     return runBatch(ctx, { source: batch.source, fileName: batch.fileName, rows }, id)
   },

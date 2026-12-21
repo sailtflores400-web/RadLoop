@@ -119,6 +119,41 @@ export const dependencies: Partial<Record<Permission, Permission[]>> = {
   'audit.create': ['audit.read'],
   'audit.review': ['audit.read', 'report.medicalReview'],
 }
+// Shared with the server via the contract. Coverage adds one permission to
+// the ones needed for ordinary assignment in the same department.
+export const staffRequirements: Record<
+  (typeof staff)[number],
+  { required: Permission[]; coverage: Permission }
+> = {
+  DOCTOR: {
+    required: [
+      'patient.read',
+      'followup.plan',
+      'followup.register',
+      'followup.complete',
+      'followup.assign',
+      'audit.review',
+      'feedback.manage',
+      'appointment.read',
+    ],
+    coverage: 'patient.transfer',
+  },
+  NURSE: {
+    required: [
+      'followup.accept',
+      'appointment.manage',
+      'contact.create',
+      'report.verifyMaterials',
+      'feedback.manage',
+      'handover.accept',
+    ],
+    coverage: 'followup.duty',
+  },
+}
+export function hasCoveragePermissions(role: (typeof staff)[number], effective: Permission[]) {
+  const { required, coverage } = staffRequirements[role]
+  return effective.includes(coverage) && required.every((p) => effective.includes(p))
+}
 export function effectivePermissions(role: Role, items: Permission[], denied: Permission[] = []) {
   const allowed = new Set(items.filter((p) => ceilings[role].includes(p) && !denied.includes(p)))
   let changed = true
@@ -186,7 +221,14 @@ export const staffRef = z.strictObject({
   roles: z.array(role),
 })
 export const departmentOption = department.pick({ id: true, name: true })
-export const departmentMember = staffRef.extend({ account: name, enabled: z.boolean() })
+export const departmentMember = staffRef.extend({
+  account: name,
+  enabled: z.boolean(),
+  coverageRoles: z
+    .array(z.enum(['DOCTOR', 'NURSE']))
+    .optional()
+    .describe('当前可在本科室承担协调或值守的身份，保存时重新核实'),
+})
 export type DepartmentMember = z.infer<typeof departmentMember>
 export type DepartmentOption = z.infer<typeof departmentOption>
 export const patientRef = z.strictObject({

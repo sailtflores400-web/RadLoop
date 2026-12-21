@@ -133,6 +133,7 @@ export function contract() {
     openapi: '3.1.0',
     'x-permission-dependencies': dependencies,
     'x-role-ceilings': ceilings,
+    'x-staff-requirements': access.staffRequirements,
     info: {
       title: 'RadLoop 影迹 · 业务 API',
       version: '1.1.0',

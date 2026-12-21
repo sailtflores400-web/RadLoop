@@ -95,7 +95,13 @@ export const monitor = z.strictObject({
     })
     .optional(),
   services: z.array(
-    z.strictObject({ name, description: text, status: z.enum(['ONLINE', 'OFFLINE', 'DEGRADED']) }),
+    z.strictObject({
+      name,
+      description: text,
+      status: z
+        .enum(['ONLINE', 'OFFLINE', 'DEGRADED', 'NO_RECENT_RESULT', 'INACTIVE'])
+        .describe('无近期结果时生成能力待验证。未启用、不可用和异常分别展示。'),
+    }),
   ),
   resources: z.array(series),
   throughput: z.array(series),
@@ -128,6 +134,10 @@ export const batch = z.strictObject({
   count: z.number().int(),
   errors: z.array(text),
   retryOf: id.nullable(),
+  canRetry: z
+    .boolean()
+    .describe('本人有重试权限，本批有失败行且未生成重试批次。提交时仍逐行核验授权。')
+    .optional(),
 })
 // Preserve the CSV cell contents, including missing or malformed field values.
 // Source-specific requirements are checked per row so partial success is meaningful.

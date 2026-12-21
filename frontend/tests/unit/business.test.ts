@@ -392,7 +392,16 @@ describe('业务一致性与人工闭环', () => {
     })
     const item = (await ok('imports', admin)).items[0]
     expect(item.status).toBe('PARTIAL_FAILED')
+    expect(item.canRetry).toBe(true)
     await ok('retryImport', admin, { expectedVersion: b.version }, b.id)
+    const [parent] = (await ok('imports', admin, { status: 'PARTIAL_FAILED' })).items
+    expect(parent.canRetry).toBe(false)
+    expect((await send('retryImport', admin, { expectedVersion: parent.version }, parent.id)).status).toBe(
+      409,
+    )
+    const [child] = (await ok('imports', admin, { status: 'FAILED' })).items
+    expect(child.retryOf).toBe(parent.id)
+    expect(child.canRetry).toBe(true)
     const docs = await ok('documents', d, { keyword: 'T1' })
     expect(docs.items.filter((x) => x.code === 'T1')).toHaveLength(1)
     await scan(d, 'patient0')
