@@ -312,7 +312,9 @@ export function MaterialActions({ d, active }: { d: ReportView; active: boolean 
         submit={(v) =>
           reportService.requestSupplement(d.id, { expectedVersion: d.version, reason: v.reason })
         }
-      />
+      >
+        请说明同次检查还缺哪些材料。退回不能更换医院、检查日期或关联任务。登记有误时，请向主管医生上报异常。
+      </Command>
       <Modal
         title="材料核对"
         visible={!!opened}

@@ -130,6 +130,16 @@ test('T1 关闭推理 · 真实数据库四端从零建档到完成', async ({ p
   await expect(p.locator('main')).toContainText('材料已收到，待核对')
   await expect(p.getByRole('button', { name: '另交其他材料' })).toBeEnabled()
   const pendingRound = p.url()
+  await click(p, '反馈登记或材料问题')
+  const issue = modal(p)
+  await expect(issue).toContainText('2026-09-12')
+  await select(p, issue.locator('.arco-select'), '报告或附件传错')
+  await confirm(p, '请核实本次附件是否缺页')
+  await expect(p.locator('main')).toContainText(
+    '【报告或附件传错】登记检查日 2026-09-12。请核实本次附件是否缺页',
+  )
+  await p.goto(pendingRound)
+  await expect(p.locator('main')).toContainText('材料已收到，待核对')
   await click(p, '另交其他材料')
   await expect(p.getByPlaceholder('不关联时作为独立复查报告')).toBeVisible()
   await expect(p.getByPlaceholder('请输入检查医院')).toBeVisible()

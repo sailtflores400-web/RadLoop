@@ -208,7 +208,10 @@ function UploadForm({ round: r, label }: { round: RoundDetail; label: string }) 
             onChange={setParent}
             allowClear
             placeholder="不关联时作为独立复查报告"
-            options={parents.map((d) => ({ label: d.code + ' · ' + d.examDate, value: d.current.id }))}
+            options={parents.map((d) => ({
+              label: d.code + ' · V' + d.current.version + ' · ' + d.examDate,
+              value: d.current.id,
+            }))}
           />
         </div>
       )}
@@ -250,6 +253,9 @@ function UploadForm({ round: r, label }: { round: RoundDetail; label: string }) 
         {source ? (
           <div className="note-box mb">
             <b>沿用原检查信息</b>
+            <p>
+              对应报告　{source.code} · V{source.current.version}
+            </p>
             <p>检查医院　{source.hospital}</p>
             <p>检查日期　{source.examDate}</p>
             <p>补充报告的签发时间请在下方单独填写。若原检查信息有误，请先联系医护人员核实。</p>

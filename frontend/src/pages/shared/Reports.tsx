@@ -115,7 +115,7 @@ function ReportPage({ report: d }: { report: ReportWithReview }) {
           me.permissions.includes('followup.plan') &&
           currentPlanSource(d) &&
           !changed && <Link to={reportPlanPath(d.id, d.current.id)}>人工制定计划</Link>}
-        {doctor && d.status !== 'STALE' && me.permissions.includes('report.medicalReview') && (
+        {doctor && !changed && d.status !== 'STALE' && me.permissions.includes('report.medicalReview') && (
           <Command
             label="更正报告"
             fields={[
@@ -142,6 +142,9 @@ function ReportPage({ report: d }: { report: ReportWithReview }) {
               })
             }
           >
+            <p>
+              更正 {d.code} · V{d.current.version} 的正文。检查登记和任务关联不变，原附件保留在原版。
+            </p>
             保留原文与历史版本。请标明受影响的目标，即使原句仍保留。未指定范围时，引用该版本的结案结果均暂停公开，等待医生复核。
           </Command>
         )}
