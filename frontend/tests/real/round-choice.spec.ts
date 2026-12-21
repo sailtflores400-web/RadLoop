@@ -91,6 +91,23 @@ test('同一原件分别办理，两项安排不串用上传和留言草稿', as
   await expect(patient.locator('input[type=file]')).toHaveCount(0)
   await select(patient, patient.locator('.arco-select').first(), right)
   await expect(patient.locator('.arco-card').last()).toContainText(right)
+  const uploads: string[] = []
+  patient.on('request', (req) => {
+    if (new URL(req.url()).pathname.startsWith('/api/v1/files')) uploads.push(req.method())
+  })
+  await patient.locator('input[type=file]').setInputFiles({
+    name: 'right-only.txt',
+    mimeType: 'text/plain',
+    buffer: Buffer.from('只属于右侧的文件'),
+  })
+  await expect(patient.getByText('right-only.txt')).toBeVisible()
+  await select(patient, patient.locator('.arco-select').first(), left)
+  await expect(patient.locator('.arco-card').last()).toContainText(left)
+  await expect(patient.getByText('right-only.txt')).toHaveCount(0)
+  await patient.reload()
+  await expect(patient.locator('main')).toContainText('有多项随访')
+  expect(uploads).toEqual([])
+  await select(patient, patient.locator('.arco-select').first(), right)
   await fit(patient)
   await click(doc, '要求补证')
   await confirm(doc, '请补充左肺下叶结节资料')

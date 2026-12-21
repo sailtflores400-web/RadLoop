@@ -12,6 +12,11 @@ test('T1/T4 病例版本及回执、编辑草稿、交接前后授权、撤回�
   await bind(p, doc, profile)
   await sign(doc, 'ROT-1', '虚构原件，右肺上叶结节建议复查。')
   const archive = doc.url()
+  const fileWrites: string[] = []
+  doc.on('request', (req) => {
+    if (new URL(req.url()).pathname.startsWith('/api/v1/files') && req.method() !== 'GET')
+      fileWrites.push(req.method())
+  })
   await click(doc, '新建病例单')
   await select(doc, doc.locator('.arco-select').nth(1), 'ROT-1')
   await doc.getByPlaceholder('请填写面向患者的医生意见').fill('请按安排复查。')
@@ -22,6 +27,7 @@ test('T1/T4 病例版本及回执、编辑草稿、交接前后授权、撤回�
   await click(doc, '预览')
   await expect(modal(doc)).toContainText('虚构原件')
   await confirm(doc)
+  expect(fileWrites).toEqual([])
   await click(doc, '保存草稿')
   await click(doc, '发布')
   await confirm(doc)
@@ -42,6 +48,7 @@ test('T1/T4 病例版本及回执、编辑草稿、交接前后授权、撤回�
   await expect(p.locator('main')).toContainText('更正后，请携带原件')
   await expect(p.locator('main')).not.toContainText('内部修改依据')
   await expect(p.getByText('确认接收', { exact: true })).toBeVisible()
+  expect(fileWrites).toEqual(['POST'])
   await click(doc, '撤回')
   await confirm(doc, '核实后撤回')
   await expect(p.locator('main')).toContainText('没有访问权限', { timeout: 15000 })

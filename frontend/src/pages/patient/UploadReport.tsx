@@ -16,7 +16,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useAction, useData } from '@/hooks/data'
 import { followupPlanService, reportService } from '@/services'
 import { mockEnabled } from '@/app/config'
-import { useFiles } from '@/components/business/Attachments'
+import { useFiles } from '@/components/business/useFiles'
 import { Async } from '@/pages/exception/Exception'
 import { Blank, Info, More, PageTitle } from '@/components/common/Views'
 import { useMe } from '@/stores/session'
@@ -87,13 +87,13 @@ function ChooseRound({ initial }: { initial?: string }) {
     </div>
   )
 }
-type Submission = HttpInput<'submitReport'>
+type Submission = Omit<HttpInput<'submitReport'>, 'fileIds'>
 
 function UploadForm({ round: r, label }: { round: RoundDetail; label: string }) {
   const [form] = Form.useForm(),
     navigate = useNavigate(),
     action = useAction(),
-    upload = useFiles(),
+    upload = useFiles(action.busy),
     me = useMe()
   const sample = useData(
     'samples',
@@ -129,7 +129,7 @@ function UploadForm({ round: r, label }: { round: RoundDetail; label: string }) 
     if (stale || upload.busy || action.busy) return
     setPreview(undefined)
     void action.run(
-      () => reportService.submit(body),
+      async () => reportService.submit({ ...body, fileIds: await upload.fileIds() }),
       '材料已提交，等待护士核对',
       () => navigate(me.role === 'PATIENT' ? roundPath(r.id) : '/nurse/tasks/' + r.id, { replace: true }),
     )
@@ -221,8 +221,8 @@ function UploadForm({ round: r, label }: { round: RoundDetail; label: string }) 
         initialValues={{ examDate: r.examinedAt ?? undefined }}
         onSubmit={(b) => {
           if (stale || upload.busy || action.busy || preview) return
-          if (!upload.ids.length) {
-            Message.error('请先上传报告附件')
+          if (!upload.files.length) {
+            Message.error('请先选择报告附件')
             return
           }
           const body: Submission = {
@@ -232,7 +232,6 @@ function UploadForm({ round: r, label }: { round: RoundDetail; label: string }) 
             examDate: source?.examDate ?? b.examDate,
             signedAt: b.signedAt ? b.signedAt.replace(' ', 'T') + '+08:00' : null,
             content: b.content,
-            fileIds: upload.ids,
             supplementsVersionId: sourceId ?? null,
           }
           if (!r.examinedAt && !sourceId) setPreview(body)
@@ -339,6 +338,7 @@ function UploadForm({ round: r, label }: { round: RoundDetail; label: string }) 
                 ['检查项目', r.plan.exam],
                 ['检查医院', preview.hospital],
                 ['检查日期', preview.examDate],
+                ['报告附件', upload.files.map((f) => f.name).join('、')],
               ]}
             />
             <Alert

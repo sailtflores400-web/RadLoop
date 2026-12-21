@@ -1,7 +1,7 @@
 import type { HttpOperation as Operation } from '@/contracts/phase2'
 
 const uncertain = new Map<string, { key: string; until: number }>()
-async function fingerprint(bytes: ArrayBuffer) {
+export async function fingerprint(bytes: ArrayBuffer) {
   const digest = await crypto.subtle.digest('SHA-256', bytes)
   return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('')
 }
