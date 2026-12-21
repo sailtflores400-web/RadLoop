@@ -1,11 +1,13 @@
 import { useState } from 'react'
 import { Alert, Button, Drawer, Form, Input, Select, Tag } from '@arco-design/web-react'
+import type { SelectProps } from '@arco-design/web-react'
 import { IconPlus } from '@arco-design/web-react/icon'
 import {
   ceilings,
   permissions,
   effectivePermissions,
   hasCoveragePermissions,
+  type Permission,
   type User,
   type DepartmentOption,
 } from '@/contracts/access'
@@ -32,6 +34,9 @@ function EmployeeForm({
     action = useAction()
   const roles = item?.roles.filter((r) => r !== 'PATIENT')
   const selected = Form.useWatch('roles', form) ?? roles ?? []
+  const department = Form.useWatch('departmentId', form) ?? item?.departmentId
+  const changedRole =
+    roles && (selected.length !== roles.length || roles.some((r) => !selected.includes(r)))
   const identity = item ? roles : selected
   const roleOptions = identity?.includes('ADMIN')
     ? options('ADMIN')
@@ -108,6 +113,19 @@ function EmployeeForm({
         >
           <Select mode="multiple" placeholder="请选择授权身份" options={roleOptions} />
         </Form.Item>
+        {item &&
+          (item.grants.length > 0 || item.denials.length > 0) &&
+          (department !== item.departmentId || changedRole) && (
+            <Alert
+              className="mb"
+              type="warning"
+              content={
+                department !== item.departmentId
+                  ? '调科会清除原有个人授权、撤销项和额外科室管理范围。'
+                  : '本科室换岗会保留个人授权和撤销项。恢复原身份时相关权限可能重新生效，请核对权限分配。'
+              }
+            />
+          )}
         {!item && (
           <Form.Item
             label="临时密码"
@@ -138,15 +156,20 @@ function Grants({ u, depts, close }: { u: User; depts: DepartmentOption[]; close
       'DOCTOR',
       effectivePermissions('DOCTOR', [...policy.permissions, ...grants], denials),
     )
-  const conflict = managed.length > 0 && !coordinator
-  const choices = [...new Set(u.roles.flatMap((r) => ceilings[r]))].map((value) => ({
+  const coverageConflict = managed.length > 0 && !coordinator
+  const allowed = new Set(u.roles.flatMap((r) => ceilings[r]))
+  const outsideRole = [...grants, ...denials].some((p) => !allowed.has(p))
+  const conflict = coverageConflict || outsideRole
+  const choices = [...allowed].map((value) => ({
     value,
     label: permissions[value],
   }))
+  const showPermission: SelectProps['renderFormat'] = (option, id) =>
+    option?.children ?? (permissions[id as Permission] ?? '原权限') + '（不适用）'
   return (
     <Drawer
       visible
-      title={'权限分配 · ' + u.name}
+      title={'权限分配 · ' + u.name + ' · ' + u.account}
       width={530}
       onCancel={close}
       onOk={() => form.submit()}
@@ -174,11 +197,19 @@ function Grants({ u, depts, close }: { u: User; depts: DepartmentOption[]; close
         }
       >
         <Alert className="mb" content="个人权限在基础身份的上限内生效。同一项不能同时授权和撤销。" />
+        {outsideRole && (
+          <Alert
+            className="mb"
+            type="warning"
+            content="原配置中有当前身份不适用的权限。请逐项核对，移除标记的授权或撤销项后再保存。"
+          />
+        )}
         <Form.Item label="额外授权" field="grants">
           <Select
             mode="multiple"
             allowClear
             options={choices.filter((x) => !denials.includes(x.value))}
+            renderFormat={showPermission}
             placeholder="选择允许的权限"
           />
         </Form.Item>
@@ -186,6 +217,7 @@ function Grants({ u, depts, close }: { u: User; depts: DepartmentOption[]; close
           <Select
             mode="multiple"
             allowClear
+            renderFormat={showPermission}
             options={choices.filter(
               (x) =>
                 !grants.includes(x.value) &&
@@ -209,7 +241,7 @@ function Grants({ u, depts, close }: { u: User; depts: DepartmentOption[]; close
             placeholder={coordinator ? '按本科室授权' : '当前账号不适用'}
           />
         </Form.Item>
-        {conflict && (
+        {coverageConflict && (
           <Alert
             type="warning"
             content={
