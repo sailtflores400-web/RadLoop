@@ -215,6 +215,12 @@ python -m scripts.demo --browser --config inference/examples/fixture.toml
 python -m scripts.demo --browser --unavailable
 ```
 
+### 登记与附件回归
+
+在上述隔离环境中运行 `python -B -m pytest -q backend/tests/test_material_recovery.py backend/tests/test_attachment_references.py`。前者覆盖任务与检查不匹配、并发补交和未结反馈，后者在临时库构造历史引用，验证缺少正向关联时的保护。切勿在已有业务库构造这些状态。
+
+运行完整 `sh scripts/check.sh browser` 时，人工模式还要核对多份原件选择、反馈与答复、本地预览、取消和部分成功后重试。检查请求时区分选择、上传、业务提交三步，成功上传只代表暂存。见[登记差异与附件重试](phase4-followup.md#登记差异与附件重试)。
+
 ### 持续集成
 
 [RadLoop 工作流](../.github/workflows/radloop.yml) 面向所有 PR、推送到 `main`、`feature/phase2-backend`、`feature/phase3-sglang` 和手动触发。按事件和 PR 号或分支取消旧任务。不配置路径过滤。两个只读作业在 Ubuntu 24.04 并行运行，缓存按依赖声明和锁文件失效。

@@ -63,6 +63,9 @@ erDiagram
 - [责任变更](../backend/services/responsibility.py)在同一事务关闭旧责任、安排接管和撤销失效凭据。执行任务按轮次加目的去重，推理按语义、输入版本及配置去重，待办按档案、对象和问题签名去重，不能用一个通用 ID 覆盖这三层。
 - [Worker](../backend/worker.py)领取使用 `FOR UPDATE SKIP LOCKED` 与租约令牌。推理外调不持有数据库事务，结果落库前重验租约、版本和映射。`candidate_set` 和转入核对在同一事务，核对失败不重复提取。看 `job_attempt.stage`、等待时间、耗时及错误。索引 `claim_ready` 对应状态、可领取时间和租约。业务变化复用候选，改原文或对照则保留旧快照并重新提取。
 
+- 同轮补交须重查当前责任、任务版本、指定原件和所属检查。报告与任务的检查标识不一致时拒绝补交。反馈沿用任务活动和审计记录，不改变检查或既有决定。
+- [附件服务](../backend/services/files.py)按序锁定拟使用的附件，并批量核对病例版本 `data.fileIds` 与报告版本 `file_ids` 的历史引用。即使附件侧关联为空，也要拦截已被任一版本引用的暂存件重用或移除。页面取消选择不调用删除接口。没有按时间清理的任务。
+
 ## 业务对象与实际表映射
 
 下面各表名对应 [SQLAlchemy 映射](../backend/models) 及 [Alembic 迁移](../backend/migrations/versions)。共 39 张业务表，行标识和版本独立。一个对象可有多个时间事实，保留历史，不按页面或状态分库。括号内的操作名可在 [HTTP 契约](../frontend/src/contracts/phase2.ts) 及 [OpenAPI](../frontend/contracts/openapi.yaml) 搜索。真实请求前缀为 /api/v1。
