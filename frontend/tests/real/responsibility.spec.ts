@@ -102,3 +102,78 @@ test('T4 真实值守、拒收回队、双停用、限制协调和主管移交',
   await fit(coordinator)
   expect(errors.flat()).toEqual([])
 })
+
+test('责任记录先失权时，原主管档案和报告计划只自动拒绝一次，主动重试仍重新鉴权', async ({
+  page: doc,
+  context,
+}) => {
+  test.skip(process.env.RADLOOP_TEST_MODE !== 'manual')
+  const [draft, next] = await Promise.all([context.newPage(), context.newPage()])
+  const errors = [doc, draft, next].map(track)
+  const profile = { name: '虚构季女士', number: 'F-TRANSFER-810', phone: '13900000810' }
+  await login(doc, 'doc')
+  await openRecord(doc, profile)
+  const archive = doc.url()
+  await sign(doc, 'TRANSFER-1', '虚构移交前的签署记录。')
+  await click(doc, '检查报告')
+  await click(doc, 'TRANSFER-1')
+  const report = doc.url()
+  await login(draft, 'doc')
+  await draft.goto(report)
+  await click(draft, '人工制定计划')
+  const form = draft.getByPlaceholder('请填写正式复查要求')
+  await form.fill('交接前未提交的要求')
+  await login(next, 'docb')
+  await doc.goto(archive)
+  await expect(doc.locator('main')).toContainText('建档')
+  const detail = '/api/v1/patients/' + archive.split('/').at(-1)
+  const review = '/api/v1/reports/' + report.split('/').at(-1)
+  // Let the authorized server decide both reads. Deliver the history refusal
+  // first, even if the archive response arrives first on a fast machine.
+  const history = doc.waitForResponse(
+    (r) => new URL(r.url()).pathname === detail + '/responsibilities' && r.status() === 403,
+  )
+  await doc.route('**' + detail, async (route) => {
+    const response = await route.fetch()
+    if (response.status() === 403) await history
+    await route.fulfill({ response })
+  })
+  const counts = { archive: 0, draft: 0 }
+  const pages = [
+    [doc, detail, 'archive'],
+    [draft, review, 'draft'],
+  ] as const
+  for (const [page, path, key] of pages) {
+    page.on('response', (r) => {
+      if (new URL(r.url()).pathname === path && r.status() === 403) counts[key]++
+    })
+  }
+  async function transfer(page: Page, to: string) {
+    await click(page, '变更主管医生')
+    await select(page, modal(page).locator('.arco-select'), to)
+    await confirm(page, '虚构轮换记录')
+    await expect(page.locator('main')).toContainText('没有访问权限', { timeout: 18000 })
+    await expect(page.locator('main')).not.toContainText(profile.name)
+  }
+  await transfer(doc, '虚构乙医生')
+  await history
+  await draft.bringToFront()
+  await expect(draft.locator('main')).toContainText('没有访问权限', { timeout: 18000 })
+  await expect(draft.locator('main')).not.toContainText('虚构移交前的签署记录')
+  await expect(form).toHaveCount(0)
+  await expect.poll(() => counts.archive).toBeGreaterThan(0)
+  expect(counts).toEqual({ archive: 1, draft: 1 })
+  for (const [page, path] of pages) {
+    const denied = page.waitForResponse((r) => new URL(r.url()).pathname === path && r.status() === 403)
+    await click(page, '重新加载')
+    await denied
+  }
+  expect(counts).toEqual({ archive: 2, draft: 2 })
+  await next.goto(archive)
+  await transfer(next, '虚构甲医生')
+  await click(doc, '重新加载')
+  await expect(doc.locator('main')).toContainText(profile.name)
+  await click(draft, '重新加载')
+  await expect(form).toHaveValue('')
+  expect(errors.flat()).toEqual([])
+})

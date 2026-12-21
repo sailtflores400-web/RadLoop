@@ -1,16 +1,22 @@
 import { mockEnabled } from '@/app/config'
-import { useQuery, QueryClient, QueryCache } from '@tanstack/react-query'
+import { useQuery, QueryClient, QueryCache, type QueryKey } from '@tanstack/react-query'
 import { Message } from '@arco-design/web-react'
 import { useEffect, useRef, useState } from 'react'
 import { useLocation, useSearchParams } from 'react-router-dom'
 import { useSession } from '@/stores/session'
-import { normalizeError } from '@/api/errors'
+import { type ApiError, normalizeError } from '@/api/errors'
 import type { Page, Query } from '@/contracts/base'
 
 export const changes =
   typeof window !== 'undefined' && 'BroadcastChannel' in window
     ? new BroadcastChannel('radloop-events')
     : null
+
+// A refresh carries only an opaque event ID. If several tabs lose access in
+// the same transfer they can identify the repeated check, without sharing
+// account, resource, or session information.
+const checking = new WeakMap<QueryKey, { event: string; refusal: Promise<ApiError | undefined> }>()
+let dispatching: string | undefined
 
 export const client = new QueryClient({
   queryCache: new QueryCache({
@@ -31,7 +37,7 @@ export const client = new QueryClient({
       }
       // A withdrawal from a different browser has no local mutation event.
       // Let other tabs discard pending reads and check their own authorization.
-      changes?.postMessage('refresh')
+      changes?.postMessage(checking.get(query.queryKey)?.event ?? crypto.randomUUID())
     },
   }),
   defaultOptions: {
@@ -41,9 +47,10 @@ export const client = new QueryClient({
 })
 useSession.subscribe((state, previous) => {
   if (state.token !== previous.token || state.accessRevision !== previous.accessRevision) client.clear()
-  if (!mockEnabled && previous.token && !state.token && state.expired) changes?.postMessage('refresh')
+  if (!mockEnabled && previous.token && !state.token && state.expired)
+    changes?.postMessage(crypto.randomUUID())
 })
-async function revalidate() {
+async function revalidate(event?: string) {
   // Invalidation alone reuses an unfinished first fetch with no cached data.
   // A pre-withdrawal response must not populate a newly opened detail page.
   if (!mockEnabled) {
@@ -52,15 +59,47 @@ async function revalidate() {
       predicate: (query) => query.state.data === undefined,
     })
   }
-  return client.invalidateQueries()
+  // invalidateQueries starts active reads synchronously. Independent polling,
+  // focus changes, and subsequent commands each require a fresh authorization.
+  dispatching = event
+  try {
+    return client.invalidateQueries()
+  } finally {
+    dispatching = undefined
+  }
 }
-if (changes) changes.onmessage = () => void revalidate()
+if (changes) changes.onmessage = (e) => void revalidate(typeof e.data === 'string' ? e.data : undefined)
 export function refresh() {
-  changes?.postMessage('refresh')
-  return revalidate()
+  const event = crypto.randomUUID()
+  changes?.postMessage(event)
+  return revalidate(event)
+}
+async function checkDetail<T>(record: QueryKey, load: () => Promise<T>, signal: AbortSignal) {
+  const event = dispatching
+  const pending = checking.get(record)
+  if (!event) {
+    checking.delete(record)
+    return load()
+  }
+  if (pending?.event === event) {
+    // Only a refusal is reusable. Never return data from a cancelled check.
+    const denied = await pending.refusal
+    signal.throwIfAborted()
+    if (denied) throw denied
+  }
+  const request = load()
+  const refusal = request.then(
+    () => undefined,
+    (error) => {
+      const denied = normalizeError(error)
+      return denied.status === 403 ? denied : undefined
+    },
+  )
+  checking.set(record, { event, refusal })
+  return request
 }
 export function useData<T>(
-  key: string,
+  view: string | [resource: string, view: string],
   load: () => Promise<T>,
   args: unknown = null,
   enabled = true,
@@ -69,17 +108,25 @@ export function useData<T>(
   const token = useSession((s) => s.token)
   const accessRevision = useSession((s) => s.accessRevision)
   const entry = useLocation().key
-  const denialKey = !mockEnabled && typeof args === 'string' ? ['denied', entry, key, args] : undefined
+  // Two views can depend on the same permission to read one record. Only
+  // share the refusal across the reset, never the data or different parameters.
+  const key = typeof view === 'string' ? view : view[0]
+  const denialKey =
+    !mockEnabled && (typeof args === 'string' || Array.isArray(args))
+      ? ['denied', entry, key, args]
+      : undefined
   // Recheck every visible clinical projection. File bytes follow the parent record's
   // authorization and are released when its list changes or the preview unmounts.
   const live =
     !mockEnabled && !['attachment', 'demo', 'settings', 'policies', 'department-options'].includes(key)
   return useQuery({
-    queryKey: [token, accessRevision, key, args],
+    queryKey: [token, accessRevision, view, args],
     meta: { denialKey },
-    queryFn: () => {
+    queryFn: (context) => {
       const denied = denialKey && client.getQueryData(denialKey)
       if (denied) throw denied
+      if (denialKey && client.getQueryState(context.queryKey)?.data !== undefined)
+        return checkDetail(context.queryKey, load, context.signal)
       return load()
     },
     // Keep the denial visible and allow explicit refetch. Polling, focus and
