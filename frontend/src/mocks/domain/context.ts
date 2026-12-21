@@ -4,7 +4,7 @@ import type { Me, Patient, Permission, User } from '@/contracts/access'
 import type { Entity, Role, Query, Page } from '@/contracts/base'
 import type { Task, Round } from '@/contracts/clinical'
 import type { AuditLog } from '@/contracts/operations'
-import { effectivePermissions } from '@/contracts/access'
+import { effectivePermissions, hasCoveragePermissions, staff } from '@/contracts/access'
 import {
   allow,
   ensure,
@@ -21,35 +21,40 @@ export type Context = { db: DB; me: Me; token: string; requestId: string; fileBa
 export type Handlers<K extends Operation> = {
   [P in K]: (ctx: Context, body: Payload<P>, id: string) => Output<P>
 }
-export function currentUser(db: DB, user: User, role: Role, expiresAt: string): Me {
+function roleAccess(db: DB, user: User, role: Role) {
   const policy = requireRow(db.policies, role)
   const permissions = effectivePermissions(role, [...policy.permissions, ...user.grants], user.denials)
+  const canCover =
+    (role === 'DOCTOR' || role === 'NURSE') &&
+    user.enabled &&
+    !user.forceChange &&
+    user.roles.includes(role) &&
+    hasCoveragePermissions(role, permissions)
+  return { permissions, scope: policy.scope, canCover }
+}
+export function coverageRoles(db: DB, user: User) {
+  return staff.filter((role) => roleAccess(db, user, role).canCover)
+}
+export function currentUser(db: DB, user: User, role: Role, expiresAt: string): Me {
+  const { permissions, scope, canCover } = roleAccess(db, user, role)
   const patientId =
     role === 'PATIENT' ? (db.bindings.find((b) => b.userId === user.id)?.patientId ?? null) : null
+  const department = canCover && db.departments.find((d) => d.id === user.departmentId)
   const managedDepartments =
-    role === 'DOCTOR' || role === 'NURSE'
-      ? [
-          ...new Set([
-            ...user.managedDepartments,
-            ...db.departments
-              .filter((d) => d.id === user.departmentId && d.managerIds.includes(user.id))
-              .map((d) => d.id),
-          ]),
-        ]
+    role === 'DOCTOR' &&
+    department &&
+    (department.managerIds.includes(user.id) || user.managedDepartments.includes(department.id))
+      ? [department.id]
       : []
   const dutyDepartments =
-    role === 'NURSE'
-      ? db.departments
-          .filter((d) => d.dutyIds.includes(user.id) && user.departmentId === d.id)
-          .map((d) => d.id)
-      : []
+    role === 'NURSE' && department && department.dutyIds.includes(user.id) ? [department.id] : []
   return {
     ...user,
     managedDepartments,
     dutyDepartments,
     permissions,
     role,
-    scope: policy.scope,
+    scope,
     patientId,
     expiresAt,
   }
@@ -69,24 +74,17 @@ export function sessionUser(db: DB, token: string) {
 export function can(ctx: Context, perm: Permission) {
   allow(ctx.me.permissions.includes(perm))
 }
-export function inDepartment(me: Me, departmentId: string) {
-  return (
-    (me.scope === 'DEPARTMENT' && departmentId === me.departmentId) ||
-    me.managedDepartments.includes(departmentId)
-  )
-}
 export function taskAllowed(me: Me, t: Task) {
   return (
     me.role === 'NURSE' &&
-    (inDepartment(me, t.departmentId) ||
-      (me.departmentId === t.departmentId &&
-        (t.ownerId === me.id || (!t.ownerId && t.assignedId === me.id))))
+    me.departmentId === t.departmentId &&
+    (t.ownerId === me.id || (!t.ownerId && t.assignedId === me.id))
   )
 }
 export function patientAllowed({ db, me }: Context, p: Patient) {
   if (me.role === 'PATIENT') return me.patientId === p.id
   if (me.role === 'ADMIN') return false
-  if (inDepartment(me, p.departmentId)) return true
+  if (me.departmentId !== p.departmentId) return false
   if (me.role === 'DOCTOR') return me.id === p.doctorId
   return db.tasks.some((t) => t.patientId === p.id && taskAllowed(me, t))
 }

@@ -1,4 +1,4 @@
-import { ceilings, staff, hasCoveragePermissions, type User } from '@/contracts/access'
+import { ceilings, type User } from '@/contracts/access'
 import type { Role } from '@/contracts/base'
 import { demoInfo, samples } from '../fixtures/seed'
 import {
@@ -13,7 +13,16 @@ import {
   valid,
   type DB,
 } from '../repositories/schema'
-import { currentUser, log, matches, notify, paginate, type Context, type Handlers } from './context'
+import {
+  coverageRoles,
+  currentUser,
+  log,
+  matches,
+  notify,
+  paginate,
+  type Context,
+  type Handlers,
+} from './context'
 function issue(ctx: Context, user: User, role: Role) {
   const { db } = ctx
   allow(user.enabled, '账号已停用，请联系管理员')
@@ -150,13 +159,6 @@ function validateStaff(db: DB, phone: string | null, departmentId: string, roles
   valid(!roles.includes('ADMIN') || roles.length === 1, '管理员不得兼任医疗身份')
   return requireRow(db.departments, departmentId)
 }
-function coverageRoles(db: DB, u: User) {
-  return staff.filter((role) => {
-    if (!u.enabled || u.forceChange || !u.roles.includes(role)) return false
-    const { permissions } = currentUser(db, u, role, '')
-    return hasCoveragePermissions(role, permissions)
-  })
-}
 function assertUnassigned(db: DB, id: string, remaining: Role[] = []) {
   const nurse =
     !remaining.includes('NURSE') &&
@@ -168,13 +170,13 @@ function assertUnassigned(db: DB, id: string, remaining: Role[] = []) {
   ensure(!nurse && !doctor, '该员工仍有未移交的责任，请先处理患者或任务交接')
 }
 function updateMembership(ctx: Context, u: User, previousDepartment: string | null) {
+  if (previousDepartment !== u.departmentId) {
+    u.grants = []
+    u.denials = []
+    u.managedDepartments = []
+  }
   const eligible = coverageRoles(ctx.db, u)
-  const available = u.roles.flatMap((role) => ceilings[role])
-  u.grants = u.grants.filter((p) => available.includes(p))
-  u.denials = u.denials.filter((p) => available.includes(p))
   if (!eligible.includes('DOCTOR')) u.managedDepartments = []
-  if (previousDepartment !== u.departmentId)
-    u.managedDepartments = u.managedDepartments.filter((d) => d !== previousDepartment)
   for (const d of ctx.db.departments) {
     const member = u.enabled && d.id === u.departmentId
     const revokeManager = d.managerIds.includes(u.id) && (!member || !eligible.includes('DOCTOR'))

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { api, type Operation } from '../../src/contracts/api'
+import { api, type Input, type Operation } from '../../src/contracts/api'
 import { transaction } from '../../src/mocks/repositories/store'
 import { setup, ok, send, login } from './client'
 setup()
@@ -179,6 +179,9 @@ describe('员工档案与责任有效期', () => {
       422,
     )
     const changed = await ok('transferDoctor', manager, data, before.id)
+    expect((await ok('me', manager)).managedDepartments).toContain(before.departmentId)
+    expect((await send('patient', manager, {}, before.id)).status).toBe(403)
+    expect((await send('responsibilities', manager, {}, before.id)).status).toBe(403)
     const history = await ok('responsibilities', doctor, {}, before.id)
     const last = history.filter((h) => h.role === 'DOCTOR')
     expect(last).toHaveLength(2)
@@ -316,6 +319,85 @@ it('科室协调、值守分别核验身份和权限，角色范围和管理员�
   )
 })
 
+it('个人权限在同科室换岗后受当前身份限制，调科时清除旧配置', async () => {
+  const admin = await login('admin')
+  const staff = { name: '轮岗员工', phone: null, departmentId: 'dep0' }
+  const user = await ok('createUser', admin, {
+    ...staff,
+    roles: ['DOCTOR'],
+    account: 'rolechange',
+    password: 'Start1234',
+  })
+  const original = {
+    grants: ['patient.transfer'],
+    denials: ['audit.review'],
+    managedDepartments: [],
+  } satisfies Omit<Input<'grant'>, 'expectedVersion'>
+  const granted = await ok('grant', admin, { ...original, expectedVersion: user.version }, user.id)
+  const nurse = await ok(
+    'updateUser',
+    admin,
+    { ...staff, roles: ['NURSE'], expectedVersion: granted.version },
+    user.id,
+  )
+  expect(await ok('user', admin, {}, user.id)).toMatchObject(original)
+  const session = await login('rolechange', 'Start1234')
+  expect((await ok('me', session)).permissions).not.toContain('patient.transfer')
+  expect(
+    (await send('grant', admin, { ...original, expectedVersion: nurse.version }, user.id)).status,
+  ).toBe(422)
+  await ok(
+    'updateUser',
+    admin,
+    { ...staff, roles: ['DOCTOR'], departmentId: 'dep1', expectedVersion: nurse.version },
+    user.id,
+  )
+  expect(await ok('user', admin, {}, user.id)).toMatchObject({ grants: [], denials: [] })
+})
+
+it('有协调资格的双身份员工切换到护士后不继承医生管理范围', async () => {
+  const admin = await login('admin')
+  const u = await ok('user', admin, {}, 'zhao')
+  await ok(
+    'grant',
+    admin,
+    { expectedVersion: u.version, grants: [], denials: [], managedDepartments: ['dep0'] },
+    u.id,
+  )
+  const doctor = await login('zhao')
+  expect((await ok('me', doctor)).managedDepartments).toEqual(['dep0'])
+  const nurse = await ok('switchRole', doctor, { role: 'NURSE' })
+  expect((await ok('me', nurse.token)).managedDepartments).toEqual([])
+  expect((await send('patient', nurse.token, {}, 'patient0')).status).toBe(403)
+})
+
+it('角色策略收权后名单不代表当前仍有协调或值守资格', async () => {
+  const admin = await login('admin')
+  for (const policy of await ok('policies', admin)) {
+    if (policy.role !== 'DOCTOR' && policy.role !== 'NURSE') continue
+    const doctor = policy.role === 'DOCTOR'
+    const key = doctor ? 'managedDepartments' : 'dutyDepartments'
+    const account = doctor ? 'chen' : 'zhou'
+    expect((await ok('me', await login(account)))[key]).toEqual(['dep0'])
+    await ok(
+      'updatePolicy',
+      admin,
+      {
+        expectedVersion: policy.version,
+        scope: policy.scope,
+        permissions: policy.permissions.filter(
+          (id) => id !== (doctor ? 'patient.transfer' : 'followup.duty'),
+        ),
+      },
+      policy.id,
+    )
+    expect(
+      (await ok('departmentMembers', admin, {}, 'dep0')).find((u) => u.id === account)?.coverageRoles,
+    ).toEqual([])
+    expect((await ok('me', await login(account)))[key]).toEqual([])
+  }
+})
+
 it('调科后注销原会话并原子收回科室管理、值守及患者访问范围', async () => {
   const admin = await login('admin')
   const dept = (await ok('departments', admin)).items.find((d) => d.id === 'dep0')!
@@ -343,7 +425,32 @@ it('调科后注销原会话并原子收回科室管理、值守及患者访问�
   }
   const v = await ok('updateDepartment', admin, assignment, dept.id)
   expect((await ok('me', session)).dutyDepartments).toContain(dept.id)
+  expect((await ok('me', session)).managedDepartments).toEqual([])
+  expect((await send('patient', session, {}, 'patient0')).status).toBe(403)
+  // A duty assignment alone cannot authorize the chart. Establish and hand
+  // over a real nursing responsibility before transferring the employee.
+  const doctor = await login('chen')
+  const round = await ok('round', doctor, {}, 'round0')
+  const task = await ok('register', doctor, {
+    roundId: round.id,
+    planId: round.plan.id,
+    expectedVersion: round.version,
+    comment: '轮转跟进',
+  })
+  const assigned = await ok('assign', doctor, { nurseId: u.id, expectedVersion: task.version }, task.id)
+  const accepted = await ok('accept', session, { expectedVersion: assigned.version }, task.id)
   await ok('patient', session, {}, 'patient0')
+  const handover = await ok('handover', session, {
+    taskId: task.id,
+    expectedVersion: accepted.version,
+    toId: 'li',
+    reason: '即将调科',
+    done: '首次联系',
+    remaining: '后续预约',
+  })
+  await ok('acceptHandover', await login('li'), { expectedVersion: handover.version }, handover.id)
+  expect((await send('patient', session, {}, 'patient0')).status).toBe(403)
+  expect((await ok('me', session)).dutyDepartments).toContain(dept.id)
   await ok(
     'updateUser',
     admin,
