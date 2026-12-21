@@ -92,7 +92,7 @@ def close_threads(ctx, t, b):
         ctx.db,
         Activity,
         Activity.task_id == t.id,
-        Activity.status.in_(["OPEN", "ESCALATED", "SUBMITTED"]),
+        Activity.status.in_(["OPEN", "ESCALATED", "SUBMITTED", "REPLIED"]),
     ):
         if a.kind == "FEEDBACK":
             ctx.to_patient(
@@ -100,7 +100,7 @@ def close_threads(ctx, t, b):
             )
             ctx.change(
                 a,
-                status="REPLIED",
+                status="ESCALATED" if a.dispute else "REPLIED",
                 replies=a.replies
                 + [
                     {

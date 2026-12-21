@@ -4,6 +4,7 @@ import { useSearchParams } from 'react-router-dom'
 import { useAction, useData, useList } from '@/hooks/data'
 import { followupPlanService, feedbackService } from '@/services'
 import { Async } from '@/pages/exception/Exception'
+import { disputeLabel } from '@/components/business/FeedbackReview'
 import { Status } from '@/components/common/Views'
 import { fmt } from '@/utils/period'
 import { useRoundChoice } from './useRoundChoice'
@@ -66,6 +67,11 @@ function FeedbackForm({ initial }: { initial?: string }) {
                     : '由主管医生接收，留言不会改变随访进度。'}
                 </span>
               )}
+              {selected && (
+                <p className="small muted">
+                  普通留言不会暂停审核。登记、材料或评价有误，请从随访详情选择「反馈登记或材料问题」。
+                </p>
+              )}
               <Input.TextArea
                 placeholder="请输入想向医生或护士反馈的问题"
                 maxLength={1000}
@@ -102,10 +108,18 @@ function FeedbackForm({ initial }: { initial?: string }) {
             {d.items.map((f) => (
               <Card key={f.id} title={fmt(f.createdAt)} extra={<Status value={f.status} />}>
                 {byTask.has(f.taskId) && <p className="small muted mb">{byTask.get(f.taskId)}</p>}
+                {f.dispute && (
+                  <p className="small">
+                    {disputeLabel(f)}
+                    {f.status !== 'RESOLVED' && ' · 等待医护核实'}
+                  </p>
+                )}
                 <p className="pre">{f.content}</p>
                 {f.replies.map((x, i) => (
                   <div key={i} className="note-box tint mt">
-                    <b>{x.author}</b>
+                    <b>
+                      {x.author} · {fmt(x.at)}
+                    </b>
                     <p>{x.content}</p>
                   </div>
                 ))}

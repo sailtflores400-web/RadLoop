@@ -9,6 +9,7 @@ import type { FileRecord } from '@/contracts/clinical'
 export type Attachment = Pick<FileRecord, 'id' | 'name' | 'size' | 'type'> & {
   local?: File
   stagedId?: string
+  failure?: string
 }
 
 function Preview({ file }: { file: Attachment }) {
@@ -65,27 +66,34 @@ export function Attachments({ files, remove }: { files: Attachment[]; remove?: (
   return (
     <>
       {files.map((f) => (
-        <div key={f.id} className="between note-box">
-          <button type="button" className="text-link clip" onClick={() => setActive(f.id)}>
-            <IconAttachment /> {f.name}
-          </button>
-          <span className="row">
-            <small style={{ whiteSpace: 'nowrap' }}>
-              {f.local && (f.stagedId ? '已暂存 · ' : '本地 · ')}
-              {Math.ceil(f.size / 1024)} KB
-            </small>
-            {remove && (
-              <Button
-                size="small"
-                type="text"
-                aria-label="移除文件"
-                title="仅从本次选择中移除"
-                status="danger"
-                icon={<IconDelete />}
-                onClick={() => remove(f.id)}
-              />
-            )}
-          </span>
+        <div key={f.id} className="note-box">
+          <div className="between">
+            <button type="button" className="text-link clip" onClick={() => setActive(f.id)}>
+              <IconAttachment /> {f.name}
+            </button>
+            <span className="row">
+              <small style={{ whiteSpace: 'nowrap' }}>
+                {f.local && (f.stagedId ? '已暂存 · ' : f.failure ? '上传失败 · ' : '尚未尝试 · ')}
+                {Math.ceil(f.size / 1024)} KB
+              </small>
+              {remove && (
+                <Button
+                  size="small"
+                  type="text"
+                  aria-label="移除文件"
+                  title="仅从本次选择中移除"
+                  status="danger"
+                  icon={<IconDelete />}
+                  onClick={() => remove(f.id)}
+                />
+              )}
+            </span>
+          </div>
+          {f.failure && (
+            <p className="small danger" role="alert">
+              {f.failure}
+            </p>
+          )}
         </div>
       ))}
       {active && (

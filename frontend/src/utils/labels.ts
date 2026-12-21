@@ -56,7 +56,7 @@ export const labels: Record<string, string> = {
   FULFILLED: '已检查',
   OPEN: '待处理',
   ESCALATED: '已转交医生',
-  REPLIED: '已回复',
+  REPLIED: '已回复 · 待跟进',
   MISSING: '疑似漏登',
   PLAN_CHANGE: '计划变更',
   INSUFFICIENT: '完成依据不足',
@@ -147,7 +147,6 @@ export function tone(key: string) {
       'CONFIRMED',
       'MATCH',
       'FULFILLED',
-      'REPLIED',
       'ACTIVE',
     ].includes(key)
   )

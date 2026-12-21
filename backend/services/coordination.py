@@ -7,6 +7,7 @@ from backend.models.execution import Activity, Appointment, Reschedule, Task
 from backend.models.identity import Patient
 
 from .core import ACTIVE, LIVE, get, one
+from .disputes import flag_signed_results, scope_fields
 from .jobs import recheck
 from .plans import bookings, can_choose_booking, change_plan, current_plan
 from .query import in_period
@@ -213,11 +214,11 @@ def nurse_handles_feedback(task):
     return task.owner_id and task.status in ACTIVE
 
 
-def notify_supervisor(ctx, task):
+def notify_supervisor(ctx, task, *, answered=False):
     ctx.notify(
         get(ctx.db, Patient, task.patient_id).doctor_id,
         "DOCTOR",
-        "反馈待回复",
+        "反馈待核实" if answered else "反馈待回复",
         "/doctor/patients/" + task.patient_id + "?tab=feedback",
         task.patient_id,
         work=True,
@@ -262,8 +263,10 @@ def activity(ctx, b, key):
                 )
             else:
                 notify_supervisor(ctx, t)
+        scope = scope_fields(ctx, t, b) if op == "addFeedback" else {}
         a = ctx.add(
             Activity,
+            **scope,
             task_id=t.id,
             actor_id=ctx.actor,
             kind=b.get("kind", "FEEDBACK"),
@@ -271,12 +274,23 @@ def activity(ctx, b, key):
             status="OPEN" if op == "addFeedback" else "RECORDED",
         )
     else:
+        ctx.can("followup.read")
         a = get(ctx.db, Activity, key)
         t = ctx.task(a.task_id)
-        require(a.kind == "FEEDBACK" and a.status in ("OPEN", "ESCALATED"))
+        require(a.kind == "FEEDBACK" and a.status in ("OPEN", "ESCALATED", "REPLIED"))
         current(a, b)
-        allow((ctx.role == "NURSE" and a.status == "OPEN") or ctx.role == "DOCTOR")
+        allow(ctx.role == "DOCTOR" or a.status != "ESCALATED")
         escalate = op == "escalate"
+        resolve = b.get("resolve", False)
+        scope = scope_fields(ctx, t, b)
+        require(
+            not scope or not (a.dispute or resolve), "不能替换争议范围或同时标记解决"
+        )
+        if resolve and a.dispute:
+            allow(ctx.role == "DOCTOR")
+            ctx.can("report.medicalReview")
+        # Escalated threads stay with the supervisor even after a public answer.
+        supervisor = escalate or a.status == "ESCALATED" or bool(a.dispute or scope)
         reply = {
             "at": now().isoformat(),
             "author": ctx.user.name,
@@ -285,14 +299,22 @@ def activity(ctx, b, key):
         }
         ctx.change(
             a,
-            status="ESCALATED" if escalate else "REPLIED",
+            **scope,
+            status="RESOLVED" if resolve else "ESCALATED" if supervisor else "REPLIED",
             replies=a.replies + [reply],
         )
-        if escalate:
-            notify_supervisor(ctx, t)
-        else:
+        if supervisor and not resolve and ctx.role == "NURSE":
+            notify_supervisor(
+                ctx, t, answered=any(not rep.get("internal") for rep in a.replies)
+            )
+        if not escalate:
             ctx.to_round(get(ctx.db, Round, t.round_id), "医护已回复")
-    if t.status in ACTIVE:
+    if scope:
+        flag_signed_results(ctx, t, a)
+    if t.status in ACTIVE and (
+        op == "contact"
+        or (a.dispute in {"EXAM", "TASK", "TARGET"} and (scope or op == "escalate"))
+    ):
         ctx.change(t)
     return a.ref()
 

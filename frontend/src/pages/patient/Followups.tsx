@@ -21,6 +21,7 @@ import { followupPlanService, appointmentService } from '@/services'
 import { Async } from '@/pages/exception/Exception'
 import { Info, Blank, Status } from '@/components/common/Views'
 import { Command, reasonField } from '@/components/forms/Command'
+import { disputeFields, disputeOptions } from '@/components/business/FeedbackReview'
 import { Attachments } from '@/components/business/Attachments'
 import { fmt, periodText } from '@/utils/period'
 import {
@@ -75,7 +76,7 @@ export function PatientFollowups() {
                       items={[
                         ['关注对象', targetText(r, d.items)],
                         ['复查安排', dateText(r)],
-                        ['主管医生', r.patient.doctorName],
+                        ['当前主管医生', r.patient.doctorName],
                         ['责任护士', r.task?.ownerName ?? '科室值守'],
                         ...(r.published
                           ? [
@@ -172,20 +173,24 @@ function RegistrationFeedback({ round }: { round: RoundDetail }) {
   const { task, examinedAt } = round
   const navigate = useNavigate()
   if (!task || !examinedAt || round.status === 'CANCELLED') return null
-  const choices = ['医院或检查日期有误', '报告或附件传错', '关联了其他任务', '可能重复登记']
+  const choices = disputeOptions(round)
   return (
     <Command
       key={task.id}
       label="反馈登记或材料问题"
       okText="发送给医护"
-      fields={[
-        { key: 'issue', label: '问题类型', options: choices.map((label) => ({ label, value: label })) },
-        reasonField('核实说明'),
-      ]}
+      fields={[{ key: 'issue', label: '问题类型', options: choices }, reasonField('核实说明')]}
       submit={({ issue, reason }) =>
         feedbackService.create({
           taskId: task.id,
-          content: '【' + issue + '】登记检查日 ' + examinedAt + '。' + reason,
+          ...disputeFields(issue),
+          content:
+            '【' +
+            choices.find((c) => c.value === issue)!.label.split(' · ')[0] +
+            '】登记检查日 ' +
+            examinedAt +
+            '。' +
+            reason,
         })
       }
       success="已发送核实请求"
@@ -194,7 +199,7 @@ function RegistrationFeedback({ round }: { round: RoundDetail }) {
       <p>
         {round.target.label} · 第 {round.sequence} 轮 · {round.plan.exam} · {examinedAt}
       </p>
-      请对照原件说明差异，涉及多份材料时注明报告号。反馈不会修改检查或撤销报告，请等待医护答复。
+      请按原件选择问题和报告版本。检查或报告争议可能涉及共用该依据的轮次，相关已完成结果将暂停公开并复核。普通咨询请使用「就本轮联系医护」。
     </Command>
   )
 }
@@ -238,7 +243,7 @@ export function PatientRound() {
                     [a.date, a.slot, a.hospital].join(' · '),
                   ]),
                   ...(r.examinedAt ? [['实际检查日期', r.examinedAt] as [string, string]] : []),
-                  ['主管医生', r.patient.doctorName],
+                  ['当前主管医生', r.patient.doctorName],
                   ['责任护士', r.task?.ownerName ?? '科室值守'],
                   ['医生要求', r.plan.requirements],
                 ]}
@@ -269,14 +274,20 @@ export function PatientRound() {
               <Alert
                 type="warning"
                 title="原结果已暂停使用"
-                content="报告有更正，医护人员正在重新核对。请等待新的审核结果。"
+                content="医护人员正在重新核对结案依据。请等待新的审核结果。"
               />
             )}
             {r.result && (
               <Card title="本轮随访结果" extra={<Status value={r.status} />}>
                 <div className="note-box tint pre">{r.result}</div>
                 <p className="soft mt">
-                  {r.patient.doctorName} · {fmt(r.completedAt)}
+                  {r.resultReview ? (
+                    <>
+                      审核医生　{r.resultReview.name} · 审核时间　{fmt(r.resultReview.at)}
+                    </>
+                  ) : (
+                    '审核署名与时间待核实'
+                  )}
                 </p>
               </Card>
             )}

@@ -155,6 +155,19 @@ def submit_review(ctx, b, key):
     clear_for_review(ctx, t)
     materials(Scope(ctx, r.patient_id), r, b["reportVersionIds"])
     ctx.change(t, status="PENDING_REVIEW")
+    ctx.add(
+        Activity,
+        task_id=t.id,
+        actor_id=ctx.actor,
+        kind="REVIEW_SUBMISSION",
+        status="RECORDED",
+        content=b["comment"],
+        submission={
+            "author": ctx.user.name,
+            "versionIds": b["reportVersionIds"],
+            "taskVersion": t.version,
+        },
+    )
     ctx.change(r)
     ctx.notify(
         get_doctor(ctx, r),

@@ -5939,6 +5939,7 @@ paths:
               - OPEN
               - ESCALATED
               - REPLIED
+              - RESOLVED
             description: 反馈处理状态
       responses:
         "200":
@@ -5983,6 +5984,7 @@ paths:
         - PATIENT
       x-patient-required-permissions:
         - followup.read
+      description: 普通咨询不拦截结案。登记争议按检查、报告版本、任务关联或目标区分，REPORT 须指定当前可见的本轮版本。
       parameters:
         - name: Idempotency-Key
           in: header
@@ -6041,6 +6043,7 @@ paths:
       x-roles:
         - DOCTOR
         - NURSE
+      description: 普通回复仍需跟进。明确 resolve 才解决，依据争议须有医疗审核权限的当前主管核实。普通留言可指定争议范围，不能降级或改挂已有争议。
       parameters:
         - name: id
           in: path
@@ -6103,6 +6106,7 @@ paths:
       x-permission: feedback.manage
       x-roles:
         - NURSE
+      description: 仅在办责任护士可转交。转交说明不公开，可明确普通留言涉及的依据范围。
       parameters:
         - name: id
           in: path
@@ -6122,7 +6126,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/CoordinateRequest"
+              $ref: "#/components/schemas/EscalateRequest"
       responses:
         "200":
           description: 成功
@@ -7517,7 +7521,7 @@ paths:
       x-permission: followup.complete
       x-roles:
         - DOCTOR
-      description: expectedVersion 指轮次版本，evidenceIds 为全部当前有效复查材料的报告版本 ID。待医生审核、计划有效且已核实原目标时方可发布结果。下一轮独立审核。
+      description: expectedVersion 指轮次版本，evidenceIds 为全部当前有效复查材料的报告版本 ID。待医生审核、计划有效、已核实原目标且相关依据无未决争议时方可发布结果。下一轮独立审核。
       parameters:
         - name: id
           in: path
@@ -11105,6 +11109,13 @@ components:
         - kind
         - content
       additionalProperties: false
+    DisputeScope:
+      type: string
+      enum:
+        - EXAM
+        - REPORT
+        - TASK
+        - TARGET
     DutyItem:
       type: object
       properties:
@@ -11169,6 +11180,16 @@ components:
             - OPEN
             - ESCALATED
             - REPLIED
+            - RESOLVED
+        dispute:
+          $ref: "#/components/schemas/DisputeScope"
+        reportVersionId:
+          $ref: "#/components/schemas/Id"
+        reportLabel:
+          type: string
+        origin:
+          type: string
+          description: 争议来源目标与轮次，仅主管医生
         replies:
           type: array
           items:
@@ -11180,6 +11201,8 @@ components:
                 $ref: "#/components/schemas/Name"
               content:
                 $ref: "#/components/schemas/Text"
+              internal:
+                type: boolean
             required:
               - at
               - author
@@ -12348,6 +12371,43 @@ components:
           items:
             $ref: "#/components/schemas/ReportSource"
           description: 历次计划及指定对照所引原件，仅有报告阅读权的主管医生
+        resultReview:
+          type: object
+          properties:
+            name:
+              $ref: "#/components/schemas/Name"
+            at:
+              $ref: "#/components/schemas/Time"
+          required:
+            - name
+            - at
+          additionalProperties: false
+          description: 公开结果对应的正式决定签署人及签署时间
+        submission:
+          type: object
+          properties:
+            author:
+              $ref: "#/components/schemas/Name"
+            at:
+              $ref: "#/components/schemas/Time"
+            versionIds:
+              type: array
+              items:
+                $ref: "#/components/schemas/Id"
+            comment:
+              $ref: "#/components/schemas/Text"
+          required:
+            - author
+            - at
+            - versionIds
+            - comment
+          additionalProperties: false
+          description: 当前送审批次的院内说明，仅授权审核医生
+        disputes:
+          type: array
+          items:
+            $ref: "#/components/schemas/Feedback"
+          description: 影响本轮依据的未决差异，仅获授权的主管
         verification:
           anyOf:
             - type: object
@@ -15745,6 +15805,10 @@ components:
           $ref: "#/components/schemas/Id"
         content:
           $ref: "#/components/schemas/Text"
+        dispute:
+          $ref: "#/components/schemas/DisputeScope"
+        reportVersionId:
+          $ref: "#/components/schemas/Id"
       required:
         - taskId
         - content
@@ -15756,9 +15820,30 @@ components:
           $ref: "#/components/schemas/Version"
         content:
           $ref: "#/components/schemas/Text"
+        resolve:
+          type: boolean
+        dispute:
+          $ref: "#/components/schemas/DisputeScope"
+        reportVersionId:
+          $ref: "#/components/schemas/Id"
       required:
         - expectedVersion
         - content
+      additionalProperties: false
+    EscalateRequest:
+      type: object
+      properties:
+        expectedVersion:
+          $ref: "#/components/schemas/Version"
+        comment:
+          $ref: "#/components/schemas/Text"
+        dispute:
+          $ref: "#/components/schemas/DisputeScope"
+        reportVersionId:
+          $ref: "#/components/schemas/Id"
+      required:
+        - expectedVersion
+        - comment
       additionalProperties: false
     HandoversData:
       type: object
@@ -16689,7 +16774,7 @@ components:
         roundVersion:
           $ref: "#/components/schemas/Version"
         versionIds:
-          minItems: 2
+          minItems: 1
           type: array
           items:
             $ref: "#/components/schemas/Id"

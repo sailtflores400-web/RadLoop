@@ -14,7 +14,7 @@ from .test_records import target
 from .test_target_integrity import correct
 
 
-def pair(doctor, nurse, bound):
+def pair(doctor, nurse, bound, text="右肺上叶结节本次未评价。左肺下叶结节本次未评价。"):
     pid, p = bound
     right, task = setup(doctor, pid, nurse)
     t = target(doctor, pid, "左肺下叶结节")
@@ -30,7 +30,7 @@ def pair(doctor, nurse, bound):
     )
     doctor.post(left + "/publications", version(doctor.get(left)))
     nurse.post(other + "/accept", version(assigned))
-    parent = submit(p, right, "右肺上叶结节本次未评价。左肺下叶结节本次未评价。")
+    parent = submit(p, right, text)
     vid = deliver(nurse, right, task, parent)
     return p, right, task, left, other, vid
 

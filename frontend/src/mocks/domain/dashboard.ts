@@ -124,7 +124,10 @@ function overview(ctx: Context): Dashboard {
       )
     }
     for (const f of feedback.filter(
-      (f) => f.status === 'ESCALATED' || (f.status === 'OPEN' && !requireRow(db.tasks, f.taskId).ownerId),
+      (f) =>
+        f.status === 'ESCALATED' ||
+        (f.status !== 'RESOLVED' &&
+          !['IN_PROGRESS', 'PENDING_REVIEW'].includes(requireRow(db.tasks, f.taskId).status)),
     ))
       add(
         f,
@@ -191,7 +194,7 @@ function overview(ctx: Context): Dashboard {
     if (permitted('handover.read'))
       for (const h of db.handovers.filter((h) => h.toId === me.id && h.status === 'PENDING'))
         add(h, h.fromName + ' · 待接收交接', '任务交接', h.remaining, '/nurse/handovers')
-    for (const f of feedback.filter((f) => f.status === 'OPEN'))
+    for (const f of feedback.filter((f) => f.status === 'OPEN' || f.status === 'REPLIED'))
       add(f, f.patientName + ' · 新反馈', '患者反馈', f.content, '/nurse/feedback')
   }
   if (role === 'PATIENT') {

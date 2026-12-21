@@ -44,10 +44,21 @@ def test_unaccepted_feedback_has_owner_without_disclosing_to_assignee(
         "/feedback/" + asked["id"] + "/escalate", version(asked, comment="仅内部可见")
     )
     assert pending(doctor) == [asked["id"]] and not pending(nurse)
-    doctor.post(
+    answered = doctor.post(
         "/feedback/" + asked["id"] + "/replies", version(shared, content="已核实原件")
     )
-    assert not pending(doctor)
+    assert not pending(doctor)  # The reply queue is distinct from follow-up.
+    assert any(
+        t["id"].startswith(asked["id"]) and t["title"] == "反馈待核实"
+        for t in doctor.get("/dashboard")["todos"]
+    )
+    doctor.post(
+        "/feedback/" + asked["id"] + "/replies",
+        version(answered, content="已复查，无需再提交", resolve=True),
+    )
+    assert not any(
+        t["id"].startswith(asked["id"]) for t in doctor.get("/dashboard")["todos"]
+    )
     assert "仅内部可见" not in str(patient.get("/feedback"))
     assert "已核实原件" in str(patient.get("/feedback"))
 

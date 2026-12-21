@@ -292,18 +292,30 @@ def overview(ctx, *, include_report_checks=False):
                 if a.kind == "FEEDBACK":
                     if not only_todos:
                         out["feedback"].append(feedback_view(s, t, a))
-                    if ctx.role == "DOCTOR" and (
-                        a.status == "ESCALATED"
-                        or (a.status == "OPEN" and not nurse_handles_feedback(t))
+                    if a.status == "RESOLVED" or (
+                        t.status == "CANCELLED" and not a.dispute
                     ):
+                        continue
+                    answered = any(not rep.get("internal") for rep in a.replies)
+                    supervisor = a.status == "ESCALATED" or not nurse_handles_feedback(
+                        t
+                    )
+                    if ctx.role == "DOCTOR" and supervisor:
                         add(
                             a,
-                            "反馈待回复",
+                            "反馈待核实" if answered else "反馈待回复",
                             "患者反馈",
                             "/doctor/patients/" + t.patient_id + "?tab=feedback",
+                            round_label(s, s.rounds[t.round_id]),
                         )
-                    if ctx.role == "NURSE" and a.status == "OPEN":
-                        add(a, "患者反馈", "待回复", "/nurse/feedback")
+                    if ctx.role == "NURSE" and not supervisor:
+                        add(
+                            a,
+                            "患者反馈",
+                            "待跟进" if answered else "待回复",
+                            "/nurse/feedback",
+                            round_label(s, s.rounds[t.round_id]),
+                        )
     if ctx.role == "DOCTOR":
         issues = []
         if "audit.read" in grants:
@@ -543,13 +555,13 @@ def dashboard(ctx, q, key):
         pairs = [
             {
                 "feedback": f,
-                "category": "待回复" if f["status"] == "OPEN" else "已提交医生",
+                "category": "已提交医生" if f["status"] == "ESCALATED" else "待跟进",
                 "candidate": "请核实原文并记录处理结果"
-                if f["status"] == "OPEN"
-                else "待主管医生回复",
+                if f["status"] != "ESCALATED"
+                else "待主管医生核实",
             }
             for f in data["feedback"]
-            if f["status"] != "REPLIED"
+            if f["status"] != "RESOLVED"
         ]
         return {
             "enabled": False,
