@@ -247,7 +247,9 @@ function Disposition({ f }: { f: FindingDetail }) {
               })
             }
           >
-            请逐一核对下方版本及原结案决定。保留原决定和已完成任务，全部更正复核后再显示结论。
+            请逐版核对原件和结案决定。如有依据争议，请先
+            <Link to={'/doctor/followups/' + r.id}>到原轮次核实并解决反馈</Link>
+            。全部复核完成后，患者才能看到更新的结论。
           </Command>
         )}
         <Link to={'/doctor/followups/' + r.id}>原轮次及决定</Link>

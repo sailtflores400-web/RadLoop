@@ -7,7 +7,7 @@ from backend.models.execution import Activity, Appointment, Reschedule, Task
 from backend.models.identity import Patient
 
 from .core import ACTIVE, LIVE, get, one
-from .disputes import flag_signed_results, scope_fields
+from .disputes import flag_signed_results, invalidate_open_reviews, scope_fields
 from .jobs import recheck
 from .plans import bookings, can_choose_booking, change_plan, current_plan
 from .query import in_period
@@ -289,6 +289,7 @@ def activity(ctx, b, key):
         if resolve and a.dispute:
             allow(ctx.role == "DOCTOR")
             ctx.can("report.medicalReview")
+            invalidate_open_reviews(ctx, t, a)
         # Escalated threads stay with the supervisor even after a public answer.
         supervisor = escalate or a.status == "ESCALATED" or bool(a.dispute or scope)
         reply = {
