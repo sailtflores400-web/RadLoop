@@ -6,7 +6,10 @@ import { fileService } from '@/services'
 import { Async } from '@/pages/exception/Exception'
 import type { FileRecord } from '@/contracts/clinical'
 
-export type Attachment = Pick<FileRecord, 'id' | 'name' | 'size' | 'type'> & { local?: File }
+export type Attachment = Pick<FileRecord, 'id' | 'name' | 'size' | 'type'> & {
+  local?: File
+  stagedId?: string
+}
 
 function Preview({ file }: { file: Attachment }) {
   if (file.local) return <FileContents blob={file.local} name={file.name} />
@@ -67,12 +70,16 @@ export function Attachments({ files, remove }: { files: Attachment[]; remove?: (
             <IconAttachment /> {f.name}
           </button>
           <span className="row">
-            <small>{Math.ceil(f.size / 1024)} KB</small>
+            <small style={{ whiteSpace: 'nowrap' }}>
+              {f.local && (f.stagedId ? '已暂存 · ' : '本地 · ')}
+              {Math.ceil(f.size / 1024)} KB
+            </small>
             {remove && (
               <Button
                 size="small"
                 type="text"
                 aria-label="移除文件"
+                title="仅从本次选择中移除"
                 status="danger"
                 icon={<IconDelete />}
                 onClick={() => remove(f.id)}

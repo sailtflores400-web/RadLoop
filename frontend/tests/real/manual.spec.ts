@@ -138,6 +138,11 @@ test('T1 关闭推理 · 真实数据库四端从零建档到完成', async ({ p
   await expect(p.locator('main')).toContainText(
     '【报告或附件传错】登记检查日 2026-09-12。请核实本次附件是否缺页',
   )
+  await nav(n, '患者反馈')
+  await click(n.locator('tr').filter({ hasText: '请核实本次附件是否缺页' }), '查看详情')
+  await click(drawer(n), '回复患者')
+  await confirm(n, '已收到核实请求，原件内容交主管医生核实。')
+  await expect(p.locator('main')).toContainText('已收到核实请求', { timeout: 15000 })
   await p.goto(pendingRound)
   await expect(p.locator('main')).toContainText('材料已收到，待核对')
   await click(p, '另交其他材料')

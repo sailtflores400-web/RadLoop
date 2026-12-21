@@ -9,13 +9,14 @@ import { fileService } from '@/services'
 import { useSession } from '@/stores/session'
 import { Attachments, type Attachment } from './Attachments'
 
-type Selection = Attachment & { digest?: string; stagedId?: string }
+type Selection = Attachment & { digest?: string }
 
 export function useFiles(locked: boolean, initial: FileRecord[] = []) {
   const [files, setFiles] = useState<Selection[]>(initial)
   const [reading, setReading] = useState(false)
   const [error, setError] = useState('')
   const active = useRef(false)
+  const selecting = useRef(false)
   useEffect(() => {
     active.current = true
     return () => {
@@ -24,7 +25,7 @@ export function useFiles(locked: boolean, initial: FileRecord[] = []) {
   }, [])
   const busy = locked || reading
   async function add(file: File) {
-    if (busy) return
+    if (busy || selecting.current) return
     if (!file.size || file.size > 20 * 1024 ** 2) return setError('文件为空或超过 20 MB 限制')
     if (files.length >= 10) return setError('最多选择 10 份附件')
     if (
@@ -32,6 +33,7 @@ export function useFiles(locked: boolean, initial: FileRecord[] = []) {
       !(mockEnabled && ['image/png', 'image/jpeg', 'application/pdf'].includes(file.type))
     )
       return setError('文件类型不支持，请重新选择')
+    selecting.current = true
     setReading(true)
     setError('')
     try {
@@ -43,6 +45,7 @@ export function useFiles(locked: boolean, initial: FileRecord[] = []) {
     } catch {
       setError('无法读取文件，请重新选择')
     } finally {
+      selecting.current = false
       setReading(false)
     }
   }

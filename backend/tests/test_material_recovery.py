@@ -11,7 +11,7 @@ from backend.models.clinical import File, Report, ReportVersion
 from backend.models.execution import Activity, Task
 
 from .test_exam_registration import payload
-from .test_manual import submit
+from .test_manual import completion, deliver, submit, verify
 from .test_plans import setup, version
 from .test_records import file
 
@@ -102,3 +102,40 @@ def test_concurrent_copies_of_a_returned_report_preserve_the_original(
         )
         assert db.get(File, parent["current"]["fileIds"][0]).report_id == parent["id"]
         assert db.get(Report, child.report_id).status == "PENDING_CHECK"
+
+
+def test_unresolved_registration_feedback_blocks_completion(doctor, nurse, bound):
+    pid, patient = bound
+    url, task = setup(doctor, pid, nurse)
+    text = "右肺上叶结节与原片对照稳定。"
+    report = submit(patient, url, text)
+    vid = deliver(nurse, url, task, report)
+    verify(doctor, url, vid, text)
+    before = doctor.get(url)
+    problem = patient.post(
+        "/feedback", {"taskId": before["task"]["id"], "content": "请核实登记日期"}
+    )
+    path = "/feedback/" + problem["id"]
+    for status in ("OPEN", "ESCALATED"):
+        stale = doctor.post(
+            url + "/completion-reviews", completion(doctor.get(url), vid), status=409
+        )
+        assert stale["code"] == "REVIEW_REQUIRED"
+        verify(doctor, url, vid, text)
+        rejected = doctor.post(
+            url + "/completion-reviews", completion(doctor.get(url), vid), status=409
+        )
+        assert "未结患者反馈" in rejected["message"]
+        assert patient.get(url)["status"] == "OPEN" and not patient.get(url)["result"]
+        if status == "OPEN":
+            escalated = nurse.post(
+                path + "/escalate", version(problem, comment="院内核对经过")
+            )
+    doctor.post(
+        path + "/replies", version(escalated, content="已核实原件，登记日期正确")
+    )
+    assert "院内核对经过" not in str(patient.get("/feedback"))
+    assert doctor.get(url)["examinedAt"] == before["examinedAt"]
+    verify(doctor, url, vid, text)
+    doctor.post(url + "/completion-reviews", completion(doctor.get(url), vid))
+    assert patient.get(url)["status"] == "COMPLETED"

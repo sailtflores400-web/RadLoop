@@ -66,6 +66,7 @@ test('已登记后准确补交指定报告，重复选择、取消及失败重�
   await click(p, '提交材料')
   await expect(p.locator('main')).toContainText('与本轮已登记的检查不一致')
   await expect(p.locator('main')).toContainText('已有附件上传到服务器')
+  await expect(p.locator('.note-box').filter({ hasText: 'part.txt' })).toContainText('已暂存')
   expect(calls).toEqual(['POST', 'POST'])
   await hospital.fill('虚构院外')
   await click(p, '提交材料')
