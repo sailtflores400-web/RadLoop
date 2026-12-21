@@ -7,12 +7,31 @@ import { useSession } from '@/stores/session'
 import { normalizeError } from '@/api/errors'
 import type { Page, Query } from '@/contracts/base'
 
+export const changes =
+  typeof window !== 'undefined' && 'BroadcastChannel' in window
+    ? new BroadcastChannel('radloop-events')
+    : null
+
 export const client = new QueryClient({
   queryCache: new QueryCache({
     onError: (error, query) => {
-      if (!mockEnabled && normalizeError(error).status === 403 && query.state.data !== undefined) {
-        useSession.getState().forgetAccess()
+      if (mockEnabled) return
+      const denial = normalizeError(error)
+      if (denial.status !== 403) return
+      const key = query.meta?.denialKey
+      if (Array.isArray(key) && client.getQueryData(key) === error) {
+        client.removeQueries({ queryKey: key, exact: true })
+        return
       }
+      if (query.state.data !== undefined) {
+        useSession.getState().forgetAccess()
+        // Only the refusal survives the access reset. Remounting this same
+        // detail must not repeat the denied request or its security audit.
+        if (Array.isArray(key)) client.setQueryData(key, denial)
+      }
+      // A withdrawal from a different browser has no local mutation event.
+      // Let other tabs discard pending reads and check their own authorization.
+      changes?.postMessage('refresh')
     },
   }),
   defaultOptions: {
@@ -22,11 +41,8 @@ export const client = new QueryClient({
 })
 useSession.subscribe((state, previous) => {
   if (state.token !== previous.token || state.accessRevision !== previous.accessRevision) client.clear()
+  if (!mockEnabled && previous.token && !state.token && state.expired) changes?.postMessage('refresh')
 })
-export const changes =
-  typeof window !== 'undefined' && 'BroadcastChannel' in window
-    ? new BroadcastChannel('radloop-events')
-    : null
 async function revalidate() {
   // Invalidation alone reuses an unfinished first fetch with no cached data.
   // A pre-withdrawal response must not populate a newly opened detail page.
@@ -52,13 +68,20 @@ export function useData<T>(
 ) {
   const token = useSession((s) => s.token)
   const accessRevision = useSession((s) => s.accessRevision)
+  const entry = useLocation().key
+  const denialKey = !mockEnabled && typeof args === 'string' ? ['denied', entry, key, args] : undefined
   // Recheck every visible clinical projection. File bytes follow the parent record's
   // authorization and are released when its list changes or the preview unmounts.
   const live =
     !mockEnabled && !['attachment', 'demo', 'settings', 'policies', 'department-options'].includes(key)
   return useQuery({
     queryKey: [token, accessRevision, key, args],
-    queryFn: load,
+    meta: { denialKey },
+    queryFn: () => {
+      const denied = denialKey && client.getQueryData(denialKey)
+      if (denied) throw denied
+      return load()
+    },
     // Keep the denial visible and allow explicit refetch. Polling, focus and
     // broadcasts must not keep retrying a resource this session can no longer read.
     enabled: (query) =>
