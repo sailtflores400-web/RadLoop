@@ -16,11 +16,12 @@ from backend.models.work import Finding
 
 from .assessment_text import new_contradiction
 from .core import digest, get, one, rows
-from .disputes import require_resolved
+from .disputes import pending_reviews, require_resolved, result_disputes
 from .inference_input import latest
 from .issue_history import retire
 from .jobs import enqueue, recheck
 from .material_lineage import expire_requests, retire_addenda
+from .scope import Scope
 
 
 def affects(db, decision, versions, old, corrected, targets):
@@ -192,11 +193,32 @@ def review(ctx, b, key):
             latest(ctx.db, get(ctx.db, Report, v.report_id)).id == v.id,
             "原件再次更正，请重新核实",
         )
+    reviews = pending_reviews(ctx.db, Finding.round_id == r.id)
+    pending = any(f.id != item.id for f in reviews)
+    # Independent feedback reviews can be signed in either order. Never adopt
+    # a disputed replacement or release a result based on unresolved evidence.
+    if not pending or not item.basis.get("feedback"):
+        s = Scope(ctx, r.patient_id)
+        task = s.task_for.get(r.id)
+        require(task and task.status == "COMPLETED", "请核实原结案任务")
+        signed = rows(
+            ctx.db,
+            Decision,
+            Decision.round_id == r.id,
+            Decision.decision.in_(["CONFIRM_COMPLETE", "REVIEW_CORRECTION"]),
+        )
+        require(
+            any(
+                d.decision == "CONFIRM_COMPLETE" and d.id == item.basis["decision"]
+                for d in signed
+            ),
+            "请核实本轮原结案决定",
+        )
+        require(
+            not result_disputes(s, r, task, signed, [item]),
+            "本轮依据仍有争议，请先到原轮次核实并解决相关反馈，再复核公开结论",
+        )
     ctx.change(item, status="CONFIRMED", note=b["comment"])
-    others = rows(
-        ctx.db, Finding, Finding.round_id == r.id, Finding.status == "PENDING_REVIEW"
-    )
-    pending = any(f.basis.get("decision") for f in others)
     ctx.add(
         Decision,
         doctor_id=ctx.actor,

@@ -69,14 +69,18 @@ def cited(materials, quotes):
     return set(materials) | {q["versionId"] for q in quotes}
 
 
-def current_disputes(s, r, task, active=None, quotes=()):
-    """Use the same comparison in the review page and the locked command."""
-    pending = [
+def unresolved(s):
+    return [
         (a, s.tasks[tid])
         for tid, acts in s.activities.items()
         for a in acts
         if a.kind == "FEEDBACK" and a.dispute and a.status != "RESOLVED"
     ]
+
+
+def current_disputes(s, r, task, active=None, quotes=()):
+    """Use the same comparison in the review page and the locked command."""
+    pending = unresolved(s)
     if not pending:
         return []
     if active is None:
@@ -92,6 +96,82 @@ def current_disputes(s, r, task, active=None, quotes=()):
         if any(v.id in versions for v in revisions)
     )
     return [a for a, origin in pending if affected(a, origin, task, versions, exams)]
+
+
+def result_basis(db, pid, decisions, reviews=()):
+    """Replay signed replacements, then project the proposed report revisions.
+
+    A feedback review confirms a frozen basis. Its historical version list is
+    never a replacement, even if that review is the last step before release.
+    """
+    cited_ids = {
+        d.round_id: list(cited(d.evidence_ids, d.snapshot.get("quotes", [])))
+        for d in decisions
+        if d.decision == "CONFIRM_COMPLETE"
+    }
+    for d in sorted(decisions, key=lambda d: d.snapshot.get("roundVersion", 0)):
+        if (
+            d.decision == "REVIEW_CORRECTION"
+            and d.round_id in cited_ids
+            and not d.snapshot.get("feedback")
+            and d.evidence_ids
+        ):
+            cited_ids[d.round_id].append(d.evidence_ids[-1])
+    for f in reviews:
+        if f.round_id in cited_ids and not f.basis.get("feedback"):
+            cited_ids[f.round_id].append(f.basis["versionIds"][-1])
+
+    # Key by report, not examination. A correction can skip a revision that
+    # only concerned another target. Independent reports must remain intact.
+    ids = {vid for versions in cited_ids.values() for vid in versions}
+    docs = {
+        vid: (doc, exam)
+        for vid, doc, exam in db.execute(
+            select(ReportVersion.id, Report.id, Report.examination_id)
+            .join(Report, Report.id == ReportVersion.report_id)
+            .where(Report.patient_id == pid, ReportVersion.id.in_(ids))
+        )
+    }
+    result = {}
+    for rid, versions in cited_ids.items():
+        latest = {docs[v][0]: v for v in versions if v in docs}
+        result[rid] = {v: docs[v][1] for v in latest.values()}
+    return result
+
+
+def pending_reviews(db, *where):
+    return [
+        f
+        for f in rows(db, Finding, *where, Finding.status == "PENDING_REVIEW")
+        if f.basis.get("decision")
+    ]
+
+
+def invalidate_open_reviews(ctx, task, feedback):
+    """Forms opened before resolution must not sign a newly unblocked result."""
+    reviews = pending_reviews(ctx.db, Finding.patient_id == task.patient_id)
+    affected_rounds = {
+        f.round_id
+        for f in reviews
+        if f.basis.get("feedback") == feedback.id
+        or (
+            not f.basis.get("feedback")
+            and f.basis["versionIds"][-1] == feedback.report_version_id
+        )
+    }
+    for r in rows(ctx.db, Round, Round.id.in_(affected_rounds)):
+        ctx.change(r)
+
+
+def result_disputes(s, r, task, decisions, reviews):
+    versions = result_basis(s.db, r.patient_id, decisions, reviews).get(r.id, {})
+    exams = {task.examination_id, *versions.values()}
+    linked = {f.basis.get("feedback") for f in reviews}
+    return [
+        a
+        for a, origin in unresolved(s)
+        if a.id in linked or affected(a, origin, task, versions, exams)
+    ]
 
 
 def flag_signed_results(ctx, origin, feedback):
@@ -115,41 +195,19 @@ def flag_signed_results(ctx, origin, feedback):
             ctx.db, Round, Round.patient_id == pid, Round.status == "COMPLETED"
         )
     }
-    refs = {
-        d.round_id: cited(d.evidence_ids, d.snapshot.get("quotes", []))
-        for d in signed
-        if d.decision == "CONFIRM_COMPLETE"
-    }
-    # A report correction replaces the cited revision. A feedback review
-    # confirms its frozen basis and must never bring a superseded version back.
-    for d in sorted(signed, key=lambda d: d.snapshot.get("roundVersion", 0)):
-        if d.decision != "REVIEW_CORRECTION" or d.round_id not in refs:
-            continue
-        if d.snapshot.get("feedback") or not d.evidence_ids:
-            continue
-        *prior, updated = d.evidence_ids
-        refs[d.round_id].difference_update(prior)
-        refs[d.round_id].add(updated)
-    ids = set().union(*refs.values())
-    exams = dict(
-        ctx.db.execute(
-            select(ReportVersion.id, Report.examination_id)
-            .join(Report, Report.id == ReportVersion.report_id)
-            .where(Report.patient_id == pid, ReportVersion.id.in_(ids))
-        ).all()
-    )
+    refs = result_basis(ctx.db, pid, signed)
     for d in signed:
         if d.decision != "CONFIRM_COMPLETE" or d.round_id not in tasks:
             continue
         t = tasks[d.round_id]
         r = rounds[d.round_id]
-        versions = refs[r.id].intersection(exams)
+        versions = refs[r.id]
         if not affected(
             feedback,
             origin,
             t,
             versions,
-            {t.examination_id, *(exams[v] for v in versions)},
+            {t.examination_id, *versions.values()},
         ):
             continue
         ctx.change(r, result_under_review=True)

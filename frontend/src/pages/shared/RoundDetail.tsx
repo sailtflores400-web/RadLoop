@@ -86,8 +86,12 @@ export function RoundPage() {
             {r.resultUnderReview && (
               <Alert
                 type="warning"
-                title="原结案依据已更正"
-                content="原审核记录已存档。请在核查事项中复核更正语句及目标，勿重复结案。"
+                title="原结论已暂停公开"
+                content={
+                  r.disputes?.length
+                    ? '请在下方“本轮依据待核实”中逐项处理争议，再到待办事项单独复核结论。'
+                    : '原审核记录已存档。请在待办事项中复核依据及公开结论，勿重复结案。'
+                }
               />
             )}
             {r.result && !r.resultUnderReview && (

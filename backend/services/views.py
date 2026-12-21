@@ -8,7 +8,7 @@ from backend.models.work import Finding
 
 from .cases import case_view
 from .core import LIVE, get, rows
-from .disputes import current_disputes
+from .disputes import current_disputes, pending_reviews, result_disputes
 from .documents import in_round, report_view
 from .evidence import require_verification, review_facts
 from .external_receipt import pending as receipt_pending
@@ -316,7 +316,7 @@ def result_review(s, r):
     return None
 
 
-def review_context(s, r, t, data):
+def review_context(s, r, t, data, decisions):
     if t.status == "PENDING_REVIEW":
         submissions = rows(
             s.db,
@@ -335,22 +335,9 @@ def review_context(s, r, t, data):
     if "feedback.manage" not in s.grants:
         return
     if r.status == "COMPLETED":
-        pending = {
-            f.basis["feedback"]
-            for f in rows(
-                s.db,
-                Finding,
-                Finding.round_id == r.id,
-                Finding.status == "PENDING_REVIEW",
-            )
-            if f.basis.get("feedback")
-        }
-        items = [
-            a
-            for acts in s.activities.values()
-            for a in acts
-            if a.id in pending and a.status != "RESOLVED"
-        ]
+        items = result_disputes(
+            s, r, t, decisions, pending_reviews(s.db, Finding.round_id == r.id)
+        )
     else:
         check = data.get("verification")
         quotes = check["citations"] if check and check["current"] else []
@@ -450,7 +437,7 @@ def round_detail(s, r, *, include_booking_choices=False):
             if staff:
                 data["verification"] = verification(s, r, t, decisions)
                 if t:
-                    review_context(s, r, t, data)
+                    review_context(s, r, t, data, decisions)
     if staff:
         for d in decisions:
             if d.decision in (
