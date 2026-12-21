@@ -1,0 +1,128 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="336" viewBox="0 0 1080 336" role="img" aria-labelledby="title desc">
+  <title id="title">RadLoop 影迹 · 医学影像随访协作系统</title>
+  <desc id="desc">右肺上叶的一点暖光，标记随访目标。双肺为品牌插画。</desc>
+  <defs>
+    <linearGradient id="night" x2="1" y2=".55">
+      <stop stop-color="#062530"/>
+      <stop offset=".55" stop-color="#08343f"/>
+      <stop offset="1" stop-color="#072332"/>
+    </linearGradient>
+    <radialGradient id="glow">
+      <stop stop-color="#1fcfb8" stop-opacity=".32"/>
+      <stop offset="1" stop-color="#0ba8a4" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="gold">
+      <stop stop-color="#ffefaa" stop-opacity=".9"/>
+      <stop offset=".28" stop-color="#ffc65b" stop-opacity=".35"/>
+      <stop offset="1" stop-color="#f9ae49" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="aqua" x1="0" y1="1" x2=".5" y2="0">
+      <stop stop-color="#349aab"/>
+      <stop offset=".54" stop-color="#65e1d3"/>
+      <stop offset="1" stop-color="#a1ffdf"/>
+    </linearGradient>
+    <linearGradient id="fade">
+      <stop stop-color="#0a3340" stop-opacity="0"/>
+      <stop offset="1" stop-color="#7eebd8" stop-opacity=".5"/>
+    </linearGradient>
+    <pattern id="points" width="22" height="22" patternUnits="userSpaceOnUse">
+      <circle cx="1.5" cy="1.5" r="1.35" fill="#84e9e0" opacity=".22"/>
+    </pattern>
+    <clipPath id="frame"><rect width="1080" height="336" rx="24"/></clipPath>
+    <path id="right" d="M-38-103C-51-118-77-109-93-93C-130-58-153 6-155 58C-157 99-150 122-125 119C-100 116-74 99-46 91C-23 84-13 69-13 43C-12 17-24-2-22-32C-21-55-21-83-38-103Z"/>
+    <path id="left" d="M35-103C49-117 69-111 86-97C121-68 151 1 154 58C156 103 150 121 125 119C97 116 77 102 59 96C40 88 30 77 35 62C40 42 19 30 19 7C19-10 25-22 23-48C21-73 25-93 35-103Z"/>
+    <path id="tick" d="M-5 0H5M0-5V5"/>
+    <path id="wave" d="M-40 314C292 220 400 435 641 205S960 8 1120 54"/>
+  </defs>
+
+  <g clip-path="url(#frame)">
+    <rect width="1080" height="336" fill="url(#night)"/>
+    <ellipse cx="822" cy="150" rx="340" ry="266" fill="url(#glow)"/>
+    <rect x="584" width="572" height="336" fill="url(#points)"/>
+    <g fill="none" stroke="url(#fade)" stroke-width="1" opacity=".36">
+      <use href="#wave" transform="translate(0 -13)"/>
+      <use href="#wave" transform="translate(0 -7)"/>
+      <use href="#wave" transform="translate(0 -1)"/>
+      <use href="#wave" transform="translate(0 5)"/>
+      <use href="#wave" transform="translate(0 11)"/>
+      <use href="#wave" transform="translate(0 17)"/>
+      <use href="#wave" transform="translate(0 23)"/>
+      <use href="#wave" transform="translate(0 29)"/>
+      <use href="#wave" transform="translate(0 35)"/>
+      <use href="#wave" transform="translate(0 41)"/>
+      <use href="#wave" transform="translate(0 47)"/>
+      <use href="#wave" transform="translate(0 53)"/>
+      <use href="#wave" transform="translate(0 59)"/>
+      <use href="#wave" transform="translate(0 65)"/>
+      <use href="#wave" transform="translate(0 71)"/>
+    </g>
+    <g fill="none" stroke="#78e7d5" stroke-width="1.2" opacity=".52">
+      <use href="#tick" x="591" y="46"/><use href="#tick" x="1036" y="46"/>
+      <use href="#tick" x="591" y="290"/><use href="#tick" x="1036" y="290"/>
+    </g>
+    <g transform="translate(822 164) scale(1.03)">
+      <g fill="none" stroke="#90efdf">
+        <circle r="195" stroke-opacity=".12"/>
+        <circle r="177" stroke-dasharray="1 8.27" stroke-width="3.5" opacity=".45"/>
+        <circle r="169" stroke-opacity=".24"/>
+      </g>
+      <g fill="#0b4850" fill-opacity=".88">
+        <use href="#right"/><use href="#left"/>
+      </g>
+      <g fill="none" stroke="url(#aqua)" stroke-width="1.6">
+        <use href="#right" transform="translate(0 0.0) scale(1.000)" stroke-opacity="0.90"/>
+        <use href="#right" transform="translate(-6 0.7) scale(0.929)" stroke-opacity="0.51"/>
+        <use href="#right" transform="translate(-12 1.5) scale(0.858)" stroke-opacity="0.49"/>
+        <use href="#right" transform="translate(-18 2.2) scale(0.787)" stroke-opacity="0.46"/>
+        <use href="#right" transform="translate(-24 2.9) scale(0.716)" stroke-opacity="0.43"/>
+        <use href="#right" transform="translate(-30 3.6) scale(0.645)" stroke-opacity="0.41"/>
+        <use href="#right" transform="translate(-37 4.4) scale(0.575)" stroke-opacity="0.38"/>
+        <use href="#right" transform="translate(-43 5.1) scale(0.504)" stroke-opacity="0.36"/>
+        <use href="#right" transform="translate(-49 5.8) scale(0.433)" stroke-opacity="0.33"/>
+        <use href="#right" transform="translate(-55 6.5) scale(0.362)" stroke-opacity="0.30"/>
+        <use href="#right" transform="translate(-61 7.3) scale(0.291)" stroke-opacity="0.28"/>
+        <use href="#right" transform="translate(-67 8.0) scale(0.220)" stroke-opacity="0.25"/>
+        <use href="#left" transform="translate(0 0.0) scale(1.000)" stroke-opacity="0.90"/>
+        <use href="#left" transform="translate(6 0.7) scale(0.929)" stroke-opacity="0.51"/>
+        <use href="#left" transform="translate(12 1.5) scale(0.858)" stroke-opacity="0.49"/>
+        <use href="#left" transform="translate(18 2.2) scale(0.787)" stroke-opacity="0.46"/>
+        <use href="#left" transform="translate(24 2.9) scale(0.716)" stroke-opacity="0.43"/>
+        <use href="#left" transform="translate(30 3.6) scale(0.645)" stroke-opacity="0.41"/>
+        <use href="#left" transform="translate(37 4.4) scale(0.575)" stroke-opacity="0.38"/>
+        <use href="#left" transform="translate(43 5.1) scale(0.504)" stroke-opacity="0.36"/>
+        <use href="#left" transform="translate(49 5.8) scale(0.433)" stroke-opacity="0.33"/>
+        <use href="#left" transform="translate(55 6.5) scale(0.362)" stroke-opacity="0.30"/>
+        <use href="#left" transform="translate(61 7.3) scale(0.291)" stroke-opacity="0.28"/>
+        <use href="#left" transform="translate(67 8.0) scale(0.220)" stroke-opacity="0.25"/>
+      </g>
+      <g fill="none" stroke-linejoin="round" stroke-linecap="round" stroke="#a7fff1">
+        <path d="M-6-116V-53Q-6-35-27-23L-55-6M6-116V-53Q6-35 27-23L55-6" stroke-width="4.5"/>
+        <path d="M-6-108H6M-6-98H6M-6-88H6M-6-78H6M-6-68H6M-6-58H6" stroke-width="3" opacity=".6"/>
+        <g stroke-width="3">
+          <path d="M-43-13L-60-36L-63-66M-60-36L-89-43M-54-7Q-79 8-91 34L-100 66M-88 27L-118 43M-69 5L-58 39L-64 59M-58 39L-45 52M-71 6L-110-3"/>
+          <path d="M38-16L61-44L64-70M61-44L89-54M54-7Q78 11 86 32L91 67M85 28L118 39M70 8L60 41M71 9L108-2"/>
+        </g>
+        <path d="M-101 66L-113 84M-100 63L-92 75M-106-2L-115-16M-81-41L-82-61M-64-64L-54-76M-59 35L-73 54M95 35L115 57M91 60L81 73M91 62L105 81M108-2L118 8M99 1L107-16M64 29L74 48M63-62L53-74M79-50L82-64" stroke-width="1.5" opacity=".9"/>
+      </g>
+      <g transform="translate(-89 -43)">
+        <circle r="43" fill="url(#gold)"/>
+        <circle r="24" fill="none" stroke="#ffde87" stroke-dasharray="28 9.7" stroke-width="1.8" transform="rotate(11)"/>
+        <circle r="10" fill="#fbb953" stroke="#fff4be" stroke-width="3"/>
+      </g>
+    </g>
+    <g transform="translate(62 88) scale(1.68)">
+      <rect width="48" height="48" rx="13" fill="#0f766e"/>
+      <g stroke-linecap="round" fill="none">
+        <path d="M36 14.5C32.5 9.5 25 7.6 18 10.6 10.7 13.7 7 21.2 9.5 29.2c2 6.3 8.4 10.4 15 9.7" stroke="white" stroke-width="4.2"/>
+        <path d="m24.5 38.9 5.4-.9a15.6 15.6 0 0 0 9.3-16.6" stroke="#59ead4" stroke-width="4.2"/>
+        <path d="M24 17.6v13M17.5 24h13" stroke="white" stroke-width="4.3"/>
+      </g>
+      <circle cx="36" cy="14.5" r="4" fill="#63efce"/>
+    </g>
+    <text x="163" y="153" fill="#fff" font-family="Arial, Helvetica, sans-serif" font-size="72" font-weight="700" letter-spacing="-3">RadLoop</text>
+    <g font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif">
+      <text x="478" y="151" font-size="49" font-weight="600" fill="#8af5da">影迹</text>
+      <text x="63" y="241" font-size="39" font-weight="500" letter-spacing="5" fill="#daf9f3">医学影像随访协作系统</text>
+    </g>
+  </g>
+</svg>
