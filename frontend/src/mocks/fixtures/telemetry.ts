@@ -25,7 +25,7 @@ export function telemetry(db: DB): Monitor {
     ].map(([name, description], i) => ({
       name,
       description,
-      status: i >= 3 && !enabled ? 'OFFLINE' : 'ONLINE',
+      status: i >= 3 && !enabled ? 'INACTIVE' : 'ONLINE',
     })),
     resources: [
       { label: 'CPU', value: 24 + running },

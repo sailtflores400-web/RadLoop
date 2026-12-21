@@ -95,7 +95,13 @@ export const monitor = z.strictObject({
     })
     .optional(),
   services: z.array(
-    z.strictObject({ name, description: text, status: z.enum(['ONLINE', 'OFFLINE', 'DEGRADED']) }),
+    z.strictObject({
+      name,
+      description: text,
+      status: z
+        .enum(['ONLINE', 'OFFLINE', 'DEGRADED', 'NO_RECENT_RESULT', 'INACTIVE'])
+        .describe('无近期结果时生成能力待验证。未启用、不可用和异常分别展示。'),
+    }),
   ),
   resources: z.array(series),
   throughput: z.array(series),

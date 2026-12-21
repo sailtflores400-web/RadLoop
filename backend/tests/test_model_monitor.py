@@ -3,6 +3,7 @@
 import json
 import time
 from contextlib import contextmanager
+from datetime import timedelta
 
 from fastapi.testclient import TestClient
 from sqlalchemy import select
@@ -19,6 +20,7 @@ from inference.validation import request
 
 from .conftest import Client
 from .test_inference import add_report, drain, findings, ledger, record
+from .test_worker_recovery import settings
 
 
 @contextmanager
@@ -132,6 +134,81 @@ def test_invalid_generation_is_a_model_reply_but_never_a_candidate(database):
         assert a["succeeded"] == a["issues"] == 0
         assert "INVALID_JSON" in str(monitor["incidents"])
         assert "not json" not in str(monitor)
+
+
+def test_monitor_separates_idle_generation_and_lost_heartbeat(database, monkeypatch):
+    received = []
+
+    def reply(payload):
+        received.append(payload)
+        return response(
+            (ROOT / "inference/examples/responses/schedule.json").read_text()
+        )
+
+    models = b'{"data":[{"id":"local-synthetic","owned_by":"sglang"}]}'
+    with practice(database, reply, models=models) as (cfg, _, admin, _, _):
+        url = "/system/monitor"
+        offline = admin.get(url)
+        assert not offline["configuration"]["workerOnline"]
+        assert offline["services"][-1]["status"] == "OFFLINE"
+        assert "Worker" in offline["services"][-1]["description"]
+        heartbeat(cfg, "ready")
+        initial = admin.get(url)
+        assert initial["configuration"]["modelStatus"] == "READY"
+        assert initial["services"][-1]["status"] == "NO_RECENT_RESULT"
+        assert initial["activity"]["sent"] == 0 and not received
+        drain(cfg)
+        with Session(engine()) as db:
+            last = db.scalar(
+                select(Attempt).where(Attempt.stage == "INFER")
+            ).finished_at
+        monkeypatch.setattr("backend.services.operations.now", lambda: tick)
+        monkeypatch.setattr("backend.worker.now", lambda: tick)
+        tick = last + timedelta(minutes=5)
+        heartbeat(cfg, "ready")
+        recent = admin.get(url)
+        assert recent["services"][-1]["status"] == "ONLINE"
+        tick += timedelta(seconds=1)
+        idle = admin.get(url)
+        assert idle["services"][-1]["status"] == "NO_RECENT_RESULT"
+        assert "5 分钟" in idle["services"][-1]["description"]
+        assert idle["configuration"]["workerOnline"]
+        assert idle["activity"] == recent["activity"]
+        tick += timedelta(seconds=30)
+        gone = admin.get(url)
+        assert all(s["status"] == "OFFLINE" for s in gone["services"][-2:])
+        assert gone["configuration"]["modelStatus"] is None
+        heartbeat(cfg, "ready")
+        settings(admin, False)
+        disabled = admin.get(url)
+        assert disabled["services"][-1]["status"] == "INACTIVE"
+        assert "管理员关闭" in disabled["services"][-1]["description"]
+        assert disabled["configuration"]["modelStatus"] is None
+        assert not disabled["configuration"]["enabled"]
+        assert len(received) == 1
+
+
+def test_missing_provider_and_model_are_different(database, admin, monkeypatch):
+    service = admin.get("/system/monitor")["services"][-1]
+    assert service["status"] == "INACTIVE" and "未配置" in service["description"]
+    with practice(database, lambda _: None, models=b'{"data":[]}') as (
+        cfg,
+        _,
+        manager,
+        _,
+        _,
+    ):
+        heartbeat(cfg, "mismatch")
+        result = manager.get("/system/monitor")
+        assert result["configuration"]["modelStatus"] == "MODEL_MISMATCH"
+        assert result["services"][-1]["status"] == "OFFLINE"
+        assert "未提供配置的模型" in result["services"][-1]["description"]
+        monkeypatch.setattr("backend.worker.model_status", lambda _: "UNAVAILABLE")
+        heartbeat(cfg, "mismatch")
+        result = manager.get("/system/monitor")
+        assert "不可达" in result["services"][-1]["description"]
+        assert result["services"][-1]["status"] == "OFFLINE"
+        assert not result["activity"]["sent"]
 
 
 def test_generation_timeout_with_a_reachable_model_is_degraded(database):

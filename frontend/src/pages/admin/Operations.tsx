@@ -218,6 +218,15 @@ function InferenceActivity({ m }: { m: Monitor }) {
     </Card>
   )
 }
+function InferenceStatus({ m }: { m: Monitor }) {
+  const name = mockEnabled ? 'SGLang' : '推理服务'
+  const service = m.services.find((s) => s.name === name)
+  return (
+    <Status value={service?.status}>
+      {name} · {label(service?.status ?? '')}
+    </Status>
+  )
+}
 export function Inference() {
   const monitor = useData('monitor', () => systemService.getMonitor(), null, true, 5000)
   return (
@@ -225,19 +234,7 @@ export function Inference() {
       {(m) => (
         <div className="stack">
           <PageTitle title="AI 推理中心" sub={simulation}>
-            <Tag
-              color={
-                m.services.find((s) => s.name === (mockEnabled ? 'SGLang' : '推理服务'))?.status ===
-                'ONLINE'
-                  ? 'green'
-                  : 'gray'
-              }
-            >
-              {mockEnabled ? 'SGLang' : '推理服务'} ·{' '}
-              {label(
-                m.services.find((s) => s.name === (mockEnabled ? 'SGLang' : '推理服务'))?.status ?? '',
-              )}
-            </Tag>
+            <InferenceStatus m={m} />
           </PageTitle>
           <Metrics items={m.metrics} ai />
           <div className="section-grid">

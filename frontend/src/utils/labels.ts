@@ -80,7 +80,9 @@ export const labels: Record<string, string> = {
   UNAVAILABLE: '台账不可用',
   PARTIAL: '覆盖不完整',
   ONLINE: '正常',
-  OFFLINE: '已关闭',
+  OFFLINE: '不可用',
+  NO_RECENT_RESULT: '待验证',
+  INACTIVE: '未启用',
   DEGRADED: '异常',
   ACCOUNT: '账号',
   PERMISSION: '权限',
@@ -160,6 +162,7 @@ export function tone(key: string) {
       'REJECTED',
       'ERROR',
       'DEGRADED',
+      'OFFLINE',
       'DISABLED',
       'NEEDS_SUPPLEMENT',
     ].includes(key)
