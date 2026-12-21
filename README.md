@@ -150,7 +150,7 @@ curl --fail --max-time 5 http://127.0.0.1:30000/v1/models
 python -m scripts.demo --config "$HOME/radloop-sglang.toml" --port 18483
 ```
 
-打开[模型演练入口](http://127.0.0.1:18483/)，按[实机案例](docs/phase3-final/demo.md)录入原件。管理员可在「AI 推理中心」核对调用与返回统计。退出演练不会停止独立模型服务。
+打开[模型演练入口](http://127.0.0.1:18483/)，按[实机案例](docs/phase3-final/demo.md)录入原件。管理员可在「AI 推理中心」核对调用与返回统计。模型清单已核实但近五分钟没有完成的推理时，页面显示「待验证」。详见[运行状态说明](docs/development.md#核对人员导入和运行状态)。退出演练不会停止独立模型服务。
 
 ## 架构与开发
 
