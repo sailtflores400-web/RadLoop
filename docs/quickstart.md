@@ -10,7 +10,7 @@
 | 用独立数据库办理一轮 | [真实后端](#真实后端) | Python 3.11、Docker |
 | 验证真实提取 | [本机 SGLang](#本机-sglang) | 真实后端和本机模型服务 |
 
-本仓库为私有项目，请先取得读取权限并完成 GitHub 认证。首次克隆后，从仓库根目录执行所选模式的命令。
+以下命令复现原仓的完整工程，可直接公开克隆。新开发请从 [backend 三仓联调](https://github.com/RadLoop-Team/backend#快速开始)开始。
 
 ```bash
 git clone https://github.com/sailtflores400-web/RadLoop.git
