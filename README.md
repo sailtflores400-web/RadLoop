@@ -1,3 +1,7 @@
+**开发入口**　[frontend · 四端界面](https://github.com/RadLoop-Team/frontend) · [backend · API 与三仓联调](https://github.com/RadLoop-Team/backend) · [inference · 报告提取](https://github.com/RadLoop-Team/inference)
+
+本仓保留项目展示、[历史记录](https://github.com/sailtflores400-web/RadLoop/commits/main/)和[旧版下载](https://github.com/sailtflores400-web/RadLoop/releases)。新开发已转至 [RadLoop-Team](https://github.com/RadLoop-Team)。
+
 ![RadLoop 影迹 · 医学影像随访协作系统](docs/assets/readme/radloop.svg)
 
 <p align="center">
@@ -81,7 +85,7 @@ AI 还提取了 **2027 年 3 月**的复查建议。医生单独审核，本轮�
 
 ## 快速开始
 
-用 Node.js 24 和 npm 预览四端。完成 GitHub 认证并[克隆项目](docs/quickstart.md)后，在仓库根目录执行。
+用 Node.js 24 和 npm 预览四端。[克隆本仓](docs/quickstart.md)后，在仓库根目录执行。
 
 ```bash
 cd frontend
