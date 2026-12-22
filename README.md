@@ -1,12 +1,12 @@
 ![RadLoop 影迹 · 医学影像随访协作系统](docs/assets/readme/radloop.svg)
 
+<h3>✨ 聚合 AI 复查建议提取、疑似漏登任务提示与原病灶核实追踪的放射科随访协作平台 🩺</h3>
+
 <p align="center">
   <a href="#一枚结节的随访"><strong>随访案例</strong></a> ·
   <a href="#验证结果">AI 验证</a> ·
   <a href="#快速开始"><strong>快速开始</strong></a>
 </p>
-
-**RadLoop 影迹** 帮助放射科医护和患者追踪同一处病灶。AI 从文字报告提取复查建议，系统提示**疑似漏登的任务**。患者交回报告后，主管医生核实**复查是否评价了原病灶**。
 
 <p align="center">
   <picture>
